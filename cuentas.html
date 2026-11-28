@@ -29,12 +29,12 @@
       --border-grid: #D5DCE6;
       
       /* Alertas */
-      --bg-alert-red: #FCE8E8;
-      --text-alert-red: #9B1C1C;
-      --bg-alert-green: #EAF7EE;
-      --text-alert-green: #137133;
-      --bg-alert-green-alt: #EBFDF4;
-      --text-alert-green-alt: #065F46;
+      --bg-alert-red: #F7BDBD;
+      --text-alert-red: #7F1111;
+      --bg-alert-green: #BCE8C9;
+      --text-alert-green: #0B5324;
+      --bg-alert-green-alt: #BCE8C9;
+      --text-alert-green-alt: #0B5324;
       --bg-alert-amber: #FFF2CC;
       --text-alert-amber: #A54C0C;
 
@@ -479,23 +479,49 @@
       outline: none;
     }
 
-    /* Badges de Estado */
+    /* Badges de Estado (tonos más definidos y visibles) */
     .status-pagado, .status-exitoso, .status-aldia, .status-ok {
-      background-color: #EAF7EE !important;
-      color: #137133 !important;
+      background-color: #BCE8C9 !important;
+      color: #0B5324 !important;
       font-weight: 700;
+    }
+    .status-pagado select, .status-exitoso select, .status-aldia select {
+      color: #0B5324 !important;
     }
 
     .status-pendiente, .status-nopagado, .status-consaldo {
-      background-color: #FCE8E8 !important;
-      color: #9B1C1C !important;
+      background-color: #F7BDBD !important;
+      color: #7F1111 !important;
       font-weight: 700;
+    }
+    .status-pendiente select, .status-nopagado select, .status-consaldo select {
+      color: #7F1111 !important;
     }
 
     .status-proceso, .status-parcial {
-      background-color: #FFF2CC !important;
-      color: #A54C0C !important;
+      background-color: #FDE08D !important;
+      color: #7C3806 !important;
       font-weight: 700;
+    }
+    .status-proceso select, .status-parcial select {
+      color: #7C3806 !important;
+    }
+
+    /* Toggle para ocultar/mostrar cierres semanales en todas las pestañas */
+    body.hide-weekly-closures tr.week-separator,
+    body.hide-weekly-closures tr.client-week-closure {
+      display: none !important;
+    }
+    .btn-toggle-wk {
+      background: #1E293B;
+      border: 1px solid rgba(255,255,255,0.2);
+    }
+    .btn-toggle-wk.active-wk {
+      background: #0F766E;
+      border-color: #14B8A6;
+    }
+    .btn-toggle-wk:hover {
+      filter: brightness(1.1);
     }
 
     /* Cierre semanal en todas las pestañas */
@@ -694,6 +720,7 @@
         <input type="number" id="globalUsdRate" value="3486.64" step="0.01" onchange="recalculateAll()">
       </div>
       <button class="btn-action" onclick="addRowToActiveTab()">+ Agregar Fila</button>
+      <button class="btn-action btn-toggle-wk active-wk" id="btnToggleWeekly" onclick="toggleWeeklyClosures()">📅 Cierres Semanales: ON</button>
       <button class="btn-action btn-export" onclick="exportToExcelBackup()">📥 Exportar Excel</button>
       <button class="btn-action btn-secondary" onclick="resetToExcelData()">Restaurar Excel</button>
       <button class="btn-action btn-secondary" onclick="clearAllData()">Reiniciar Cuentas</button>
@@ -1557,7 +1584,7 @@
         tr.innerHTML = `
           <td class="editable text-center" contenteditable="true" onblur="updateCell('noRegistros', ${idx}, 'fecha', this.innerText)">${row.fecha}</td>
           <td class="editable text-left" contenteditable="true" onblur="updateCell('noRegistros', ${idx}, 'cliente', this.innerText)">${row.cliente}</td>
-          <td class="editable text-center" contenteditable="true" onblur="updateCell('noRegistros', ${idx}, 'imei', this.innerText)">${row.imei}</td>
+          <td class="editable text-center ${getStatusClass(row.estado)}" contenteditable="true" onblur="updateCell('noRegistros', ${idx}, 'imei', this.innerText)">${row.imei}</td>
           <td class="editable text-center" contenteditable="true" onblur="updateCell('noRegistros', ${idx}, 'operador', this.innerText)">${row.operador}</td>
           <td class="text-center ${getStatusClass(row.estado)}">
             <select class="cell-select" onchange="updateCell('noRegistros', ${idx}, 'estado', this.value)">
@@ -1645,7 +1672,7 @@
         tr.innerHTML = `
           <td class="editable text-center" contenteditable="true" onblur="updateCell('esim', ${idx}, 'fecha', this.innerText)">${row.fecha}</td>
           <td class="editable text-left" contenteditable="true" onblur="updateCell('esim', ${idx}, 'cliente', this.innerText)">${row.cliente}</td>
-          <td class="editable text-left wrap-text" contenteditable="true" onblur="updateCell('esim', ${idx}, 'esim', this.innerText)">${row.esim}</td>
+          <td class="editable text-left wrap-text ${getStatusClass(row.estado)}" contenteditable="true" onblur="updateCell('esim', ${idx}, 'esim', this.innerText)">${row.esim}</td>
           <td class="editable text-center" contenteditable="true" onblur="updateCell('esim', ${idx}, 'operador', this.innerText)">${row.operador}</td>
           <td class="text-center ${getStatusClass(row.estado)}">
             <select class="cell-select" onchange="updateCell('esim', ${idx}, 'estado', this.value)">
@@ -1868,7 +1895,7 @@
               <td class="formula-cell text-center" style="font-weight:600; font-size:8.5pt;">${item.origen}</td>
               <td class="formula-cell text-center">${item.fecha}</td>
               <td class="formula-cell text-left">${item.cliente}</td>
-              <td class="formula-cell text-left">${item.detalle}</td>
+              <td class="formula-cell text-left ${getStatusClass(item.estado)}">${item.detalle}</td>
               <td class="formula-cell text-left">${item.operadorProceso}</td>
               <td class="formula-cell text-center ${getStatusClass(item.estado)}">${item.estado}</td>
               <td class="formula-cell text-right">${fmtCOP(item.costo)}</td>
@@ -1918,7 +1945,7 @@
               <td class="formula-cell text-center" style="font-size:8.5pt; font-weight:600;">${item.origen}</td>
               <td class="formula-cell text-center">${item.fecha}</td>
               <td class="formula-cell text-left">${item.cliente}</td>
-              <td class="formula-cell text-left">${item.detalle}</td>
+              <td class="formula-cell text-left ${getStatusClass(item.estado)}">${item.detalle}</td>
               <td class="formula-cell text-left">${item.operadorProceso}</td>
               <td class="formula-cell text-center ${getStatusClass(item.estado)}">${item.estado}</td>
               <td class="formula-cell text-right">${fmtCOP(item.costo)}</td>
@@ -2081,8 +2108,9 @@
 
         const rightCells = r ? r.html : `<td></td><td></td><td></td><td></td><td></td><td></td>`;
 
+        const rowClass = (!c && r && r.isClosure) ? 'client-week-closure' : '';
         tbody.innerHTML += `
-          <tr style="height:24px;">
+          <tr style="height:24px;" class="${rowClass}">
             ${leftCells}
             <td style="background:#E2E8F0;"></td>
             ${rightCells}
@@ -2712,7 +2740,39 @@
       XLSX.writeFile(wb, `Respaldo_Control_Zona_GSM_${today}.xlsx`);
     }
 
+    /* ==========================================================================
+       MOSTRAR / OCULTAR CIERRES SEMANALES EN TODAS LAS PESTAÑAS
+       ========================================================================== */
+    const WEEKLY_TOGGLE_KEY = 'zona_gsm_show_weekly_v1';
+
+    function applyWeeklyToggleState() {
+      const saved = localStorage.getItem(WEEKLY_TOGGLE_KEY);
+      const show = saved === null ? true : saved === 'true';
+      const btn = document.getElementById('btnToggleWeekly');
+      if (show) {
+        document.body.classList.remove('hide-weekly-closures');
+        if (btn) {
+          btn.classList.add('active-wk');
+          btn.innerText = '📅 Cierres Semanales: ON';
+        }
+      } else {
+        document.body.classList.add('hide-weekly-closures');
+        if (btn) {
+          btn.classList.remove('active-wk');
+          btn.innerText = '📅 Cierres Semanales: OFF';
+        }
+      }
+    }
+
+    function toggleWeeklyClosures() {
+      const isHidden = document.body.classList.toggle('hide-weekly-closures');
+      const show = !isHidden;
+      localStorage.setItem(WEEKLY_TOGGLE_KEY, String(show));
+      applyWeeklyToggleState();
+    }
+
     window.addEventListener('DOMContentLoaded', () => {
+      applyWeeklyToggleState();
       renderAll();
       initColumnResizers();
     });
