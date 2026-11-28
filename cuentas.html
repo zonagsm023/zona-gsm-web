@@ -498,15 +498,40 @@
       font-weight: 700;
     }
 
-    /* Separador semanal en Consolidado */
+    /* Cierre semanal en todas las pestañas */
     tr.week-separator td {
-      background-color: #F1F5F9 !important;
-      color: var(--brand-crimson-dark) !important;
+      background-color: #1E293B !important;
+      color: #FFFFFF !important;
       font-family: 'Montserrat', sans-serif;
       font-weight: 700;
-      font-size: 9pt;
-      text-align: center;
-      height: 24px !important;
+      font-size: 8.8pt;
+      text-align: left;
+      padding: 0 12px !important;
+      height: 28px !important;
+      border-top: 2px solid var(--brand-crimson) !important;
+      border-bottom: 2px solid #0F172A !important;
+      letter-spacing: 0.2px;
+    }
+    tr.week-separator td .wk-badge {
+      background: var(--brand-crimson);
+      color: #FFFFFF;
+      padding: 2px 8px;
+      border-radius: 3px;
+      margin-right: 10px;
+      font-size: 8.5pt;
+    }
+    tr.week-separator td .wk-stat {
+      color: #E2E8F0;
+      margin-right: 14px;
+      font-weight: 600;
+    }
+    tr.week-separator td .wk-stat strong {
+      color: #FFFFFF;
+      font-weight: 700;
+    }
+    tr.week-separator td .wk-gan {
+      color: #4ADE80;
+      font-weight: 700;
     }
 
     /* ============================================================
@@ -590,30 +615,56 @@
       background-color: #DCE6F2;
     }
     table.gs-grid tbody tr.week-separator td {
-      background-color: #D5E0ED !important;
-      color: var(--brand-crimson-dark) !important;
+      background-color: #1E293B !important;
+      color: #FFFFFF !important;
     }
 
-    /* Redimensionamiento de columnas con el mouse */
+    /* Redimensionamiento libre de columnas y panel lateral con el mouse */
+    table.gs-grid {
+      width: max-content !important;
+      table-layout: fixed !important;
+    }
     .thead-corp th,
     .gp-thead th {
       position: relative;
       user-select: none;
+      overflow: visible !important;
     }
     .col-resizer {
       position: absolute;
       top: 0;
-      right: 0;
-      width: 6px;
+      right: -4px;
+      width: 9px;
       height: 100%;
       cursor: col-resize;
-      z-index: 25;
+      z-index: 40;
       background: transparent;
       transition: background 0.15s;
     }
+    .col-resizer::after {
+      content: '';
+      position: absolute;
+      top: 20%;
+      left: 4px;
+      width: 1px;
+      height: 60%;
+      background: rgba(255, 255, 255, 0.35);
+    }
     .col-resizer:hover,
     .col-resizer.resizing {
-      background: rgba(255, 255, 255, 0.55);
+      background: rgba(255, 255, 255, 0.45);
+    }
+    .sidebar-resizer {
+      width: 6px;
+      background: #0F172A;
+      cursor: col-resize;
+      flex-shrink: 0;
+      transition: background 0.15s;
+      z-index: 35;
+    }
+    .sidebar-resizer:hover,
+    .sidebar-resizer.resizing {
+      background: var(--brand-crimson);
     }
 
     .btn-export {
@@ -724,13 +775,7 @@
           <span class="tab-counter-badge" id="count-gastos">0</span>
         </button>
 
-        <button class="side-tab-btn" data-target="tab-semanal" onclick="switchTab(this)">
-          <span class="tab-label-group">
-            <span class="tab-indicator"></span>
-            <span class="tab-name-text">RESUMEN SEMANAL</span>
-          </span>
-          <span class="tab-counter-badge" id="count-semanal">0</span>
-        </button>
+
       </nav>
 
       <div class="sidebar-footer">
@@ -738,6 +783,7 @@
         <strong id="sidebar-total-global">0</strong>
       </div>
     </aside>
+    <div class="sidebar-resizer" id="sidebarResizer" title="Arrastra para ajustar el ancho del panel de pestañas"></div>
 
     <!-- ÁREA PRINCIPAL DE HOJAS DE CÁLCULO -->
     <main class="sheet-viewport">
@@ -862,19 +908,18 @@
       <section id="tab-servicios" class="tab-panel">
         <table class="gs-grid" id="table-servicios">
           <colgroup>
-            <col style="width:171px"><!-- A -->
-            <col style="width:76px"><!-- B -->
-            <col style="width:202px"><!-- C -->
-            <col style="width:441px"><!-- D -->
-            <col style="width:105px"><!-- E -->
-            <col style="width:111px"><!-- F -->
-            <col style="width:133px"><!-- G -->
-            <col style="width:143px"><!-- H -->
-            <col style="width:103px"><!-- I -->
+            <col style="width:165px"><!-- A: FECHA -->
+            <col style="width:185px"><!-- B: CLIENTE -->
+            <col style="width:420px"><!-- C: PROCESO -->
+            <col style="width:110px"><!-- D: ESTADO -->
+            <col style="width:115px"><!-- E: COSTO -->
+            <col style="width:125px"><!-- F: VENTA -->
+            <col style="width:130px"><!-- G: GANANCIA -->
+            <col style="width:115px"><!-- H: PAGADO -->
           </colgroup>
           <thead>
             <tr style="height:30px;" class="sticky-r1">
-              <td colspan="2" class="panel-title-cell">PANEL DE CONTROL</td>
+              <td class="panel-title-cell">PANEL DE CONTROL</td>
               <td class="kpi-label">DÓLAR (USD)</td>
               <td class="kpi-label">SERVICIOS</td>
               <td class="kpi-label">PENDIENTES</td>
@@ -884,7 +929,7 @@
               <td class="kpi-label">POR COBRAR</td>
             </tr>
             <tr style="height:32px;" class="sticky-r2">
-              <td colspan="2" class="panel-subtitle-cell">Zona GSM • Resumen</td>
+              <td class="panel-subtitle-cell">Zona GSM • Resumen</td>
               <td class="kpi-value" id="serv-kpi-usd">$3,110</td>
               <td class="kpi-value" id="serv-kpi-serv">0</td>
               <td class="kpi-value" id="serv-kpi-pend">0</td>
@@ -894,7 +939,6 @@
               <td class="kpi-value" id="serv-kpi-cobrar">$0</td>
             </tr>
             <tr style="height:35px;" class="thead-corp sticky-r3">
-              <th>SEMANA</th>
               <th>FECHA</th>
               <th>CLIENTE</th>
               <th>PROCESO</th>
@@ -1304,69 +1348,6 @@
         </table>
       </section>
 
-      <!-- ==================================================================
-           PESTAÑA 9: RESUMEN SEMANAL
-           ================================================================== -->
-      <section id="tab-semanal" class="tab-panel">
-        <table class="gs-grid" id="table-semanal">
-          <colgroup>
-            <col style="width:160px"><!-- A -->
-            <col style="width:210px"><!-- B -->
-            <col style="width:140px"><!-- C -->
-            <col style="width:130px"><!-- D -->
-            <col style="width:110px"><!-- E -->
-            <col style="width:122px"><!-- F -->
-            <col style="width:130px"><!-- G -->
-            <col style="width:130px"><!-- H -->
-            <col style="width:140px"><!-- I -->
-            <col style="width:140px"><!-- J -->
-            <col style="width:130px"><!-- K -->
-          </colgroup>
-          <thead>
-            <tr style="height:30px;">
-              <td colspan="2" class="panel-title-cell">VERSIÓN 2.3</td>
-              <td class="kpi-label">DÓLAR (USD)</td>
-              <td class="kpi-label">TOTAL SERVICIOS</td>
-              <td class="kpi-label">PENDIENTES</td>
-              <td class="kpi-label">COSTO TOTAL</td>
-              <td class="kpi-label">VENTAS TOTAL</td>
-              <td class="kpi-label">GANANCIA TOTAL</td>
-              <td class="kpi-label">POR COBRAR</td>
-              <td class="kpi-label">MARGEN PROMEDIO</td>
-              <td class="kpi-label">EFECTIVIDAD</td>
-            </tr>
-            <tr style="height:38px;">
-              <td colspan="2" class="panel-subtitle-cell">Zona GSM • Resumen Semanal</td>
-              <td class="kpi-value" id="sem-kpi-usd">$3,110</td>
-              <td class="kpi-value" id="sem-kpi-serv">0</td>
-              <td class="kpi-value" id="sem-kpi-pend">0</td>
-              <td class="kpi-value" id="sem-kpi-costo">$0</td>
-              <td class="kpi-value" id="sem-kpi-venta">$0</td>
-              <td class="kpi-value" id="sem-kpi-gan">$0</td>
-              <td class="kpi-value" id="sem-kpi-cobrar">$0</td>
-              <td class="kpi-value" id="sem-kpi-margen">0.0%</td>
-              <td class="kpi-value" id="sem-kpi-efect">0.0%</td>
-            </tr>
-            <tr style="height:1px;"><td colspan="11"></td></tr>
-            <tr style="height:16px;"><td colspan="11" style="background:#F8FAFC;"></td></tr>
-            <tr style="height:35px;" class="thead-corp">
-              <th>SEMANA</th>
-              <th>RANGO DE FECHAS</th>
-              <th>CORTE DOMINGO</th>
-              <th>TOTAL SERVICIOS</th>
-              <th>EXITOSOS</th>
-              <th>PENDIENTES</th>
-              <th>COSTO TOTAL</th>
-              <th>VENTA TOTAL</th>
-              <th>GANANCIA NETA</th>
-              <th>MARGEN (%)</th>
-              <th>POR COBRAR</th>
-            </tr>
-          </thead>
-          <tbody id="tbody-semanal"></tbody>
-        </table>
-      </section>
-
     </main>
   </div>
 
@@ -1483,6 +1464,28 @@
     }
 
     /* ==========================================================================
+       UTILIDAD DE CIERRE SEMANAL BREVE PARA TODAS LAS PESTAÑAS
+       ========================================================================== */
+    function getWeekKey(dateStr) {
+      if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return '';
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const date = new Date(Date.UTC(y, m - 1, d));
+      if (isNaN(date.getTime())) return '';
+      const dayNum = date.getUTCDay() || 7;
+      const monday = new Date(date);
+      monday.setUTCDate(date.getUTCDate() - dayNum + 1);
+      return monday.toISOString().slice(0, 10);
+    }
+
+    function buildWeeklyClosureBanner(wkLabel, stats) {
+      return `<span class="wk-badge">CIERRE ${wkLabel.toUpperCase()}</span>` +
+             `<span class="wk-stat">Total Servicios: <strong>${fmtNum(stats.count)}</strong></span>` +
+             `<span class="wk-stat">Costo: <strong>${fmtCOP(stats.costo)}</strong></span>` +
+             `<span class="wk-stat">Venta: <strong>${fmtCOP(stats.venta)}</strong></span>` +
+             `<span class="wk-stat">Ganancia: <span class="wk-gan">${fmtCOP(stats.ganancia)}</span></span>`;
+    }
+
+    /* ==========================================================================
        NAVEGACIÓN DE PESTAÑAS EN PANEL LATERAL
        ========================================================================== */
     function switchTab(btn) {
@@ -1500,21 +1503,54 @@
       else if (activeTabId === 'tab-servicios') appState.servicios.push({ fecha:'', cliente:'', proceso:'', estado:'', costo:'', venta:'', pagado:'' });
       else if (activeTabId === 'tab-deudas') appState.deudas.push({ fecha:'', acreedor:'', concepto:'', moneda:'COP', valor:'', abonos:'', estado:'', pagado:'', notas:'' });
       else if (activeTabId === 'tab-gastos') appState.gastos.push({ fecha:'', tipo:'', categoria:'', concepto:'', metodo:'', monto:'', notas:'' });
-      else if (activeTabId === 'tab-semanal') appState.semanalCortes.push({ semana: `Semana ${appState.semanalCortes.length + 1}`, corteDomingo: '' });
       saveState();
       renderAll();
     }
 
     /* ==========================================================================
-       RENDERIZADO DE PESTAÑAS OPERATIVAS (1, 2, 3)
+       RENDERIZADO DE PESTAÑAS OPERATIVAS CON CIERRE SEMANAL BREVE (1, 2, 3)
        ========================================================================== */
     function renderNoRegistros() {
       const tbody = document.getElementById('tbody-noregistros');
       tbody.innerHTML = '';
+
+      let currentWkKey = '';
+      let currentWkLabel = '';
+      let wkStats = { count: 0, costo: 0, venta: 0, ganancia: 0 };
+
+      const flushWeekClosure = () => {
+        if (!currentWkKey || wkStats.count === 0) return;
+        const trClose = document.createElement('tr');
+        trClose.className = 'week-separator';
+        trClose.innerHTML = `<td colspan="11">${buildWeeklyClosureBanner(currentWkLabel, wkStats)}</td>`;
+        tbody.appendChild(trClose);
+        wkStats = { count: 0, costo: 0, venta: 0, ganancia: 0 };
+      };
+
       appState.noRegistros.forEach((row, idx) => {
+        const hasData = row.fecha || row.cliente || row.imei || row.operador || row.costo !== '' || row.venta !== '';
+        const wkKey = getWeekKey(row.fecha);
+        if (hasData && wkKey) {
+          if (currentWkKey && wkKey !== currentWkKey) {
+            flushWeekClosure();
+          }
+          currentWkKey = wkKey;
+          currentWkLabel = getIsoWeekLabel(row.fecha);
+        } else if (!hasData && currentWkKey) {
+          flushWeekClosure();
+          currentWkKey = '';
+        }
+
         const costo = row.costo !== '' ? parseNum(row.costo) : '';
         const venta = row.venta !== '' ? parseNum(row.venta) : '';
         const ganancia = row.fecha !== '' ? (venta === '' ? -Number(costo || 0) : Number(venta || 0) - Number(costo || 0)) : '';
+
+        if (hasData && wkKey) {
+          wkStats.count += 1;
+          wkStats.costo += Number(costo || 0);
+          wkStats.venta += Number(venta || 0);
+          wkStats.ganancia += Number(ganancia || 0);
+        }
 
         const tr = document.createElement('tr');
         tr.style.height = '27px';
@@ -1554,14 +1590,41 @@
         `;
         tbody.appendChild(tr);
       });
+      flushWeekClosure();
     }
 
     function renderEsim() {
       const tbody = document.getElementById('tbody-esim');
       tbody.innerHTML = '';
-      const usdRate = parseFloat(document.getElementById('globalUsdRate').value) || 3109.73;
+      const usdRate = parseFloat(document.getElementById('globalUsdRate').value) || 3486.64;
+
+      let currentWkKey = '';
+      let currentWkLabel = '';
+      let wkStats = { count: 0, costo: 0, venta: 0, ganancia: 0 };
+
+      const flushWeekClosure = () => {
+        if (!currentWkKey || wkStats.count === 0) return;
+        const trClose = document.createElement('tr');
+        trClose.className = 'week-separator';
+        trClose.innerHTML = `<td colspan="9">${buildWeeklyClosureBanner(currentWkLabel, wkStats)}</td>`;
+        tbody.appendChild(trClose);
+        wkStats = { count: 0, costo: 0, venta: 0, ganancia: 0 };
+      };
 
       appState.esim.forEach((row, idx) => {
+        const hasData = row.fecha || row.cliente || row.esim || row.operador || row.costo !== '' || row.venta !== '';
+        const wkKey = getWeekKey(row.fecha);
+        if (hasData && wkKey) {
+          if (currentWkKey && wkKey !== currentWkKey) {
+            flushWeekClosure();
+          }
+          currentWkKey = wkKey;
+          currentWkLabel = getIsoWeekLabel(row.fecha);
+        } else if (!hasData && currentWkKey) {
+          flushWeekClosure();
+          currentWkKey = '';
+        }
+
         let autoCosto = row.costo;
         if (row.operador && row.operador.trim().toUpperCase() === 'CLARO' && row.costo === '') {
           autoCosto = Math.round(3.3 * usdRate);
@@ -1569,6 +1632,13 @@
         const costo = autoCosto !== '' ? parseNum(autoCosto) : '';
         const venta = row.venta !== '' ? parseNum(row.venta) : '';
         const ganancia = row.fecha !== '' ? (venta === '' ? -Number(costo || 0) : Number(venta || 0) - Number(costo || 0)) : '';
+
+        if (hasData && wkKey) {
+          wkStats.count += 1;
+          wkStats.costo += Number(costo || 0);
+          wkStats.venta += Number(venta || 0);
+          wkStats.ganancia += Number(ganancia || 0);
+        }
 
         const tr = document.createElement('tr');
         tr.style.height = '27px';
@@ -1600,21 +1670,57 @@
         `;
         tbody.appendChild(tr);
       });
+      flushWeekClosure();
     }
 
     function renderServicios() {
       const tbody = document.getElementById('tbody-servicios');
       tbody.innerHTML = '';
+
+      let currentWkKey = '';
+      let currentWkLabel = '';
+      let wkStats = { count: 0, costo: 0, venta: 0, ganancia: 0 };
+
+      const flushWeekClosure = () => {
+        if (!currentWkKey || wkStats.count === 0) return;
+        const trClose = document.createElement('tr');
+        trClose.className = 'week-separator';
+        trClose.innerHTML = `<td colspan="8">${buildWeeklyClosureBanner(currentWkLabel, wkStats)}</td>`;
+        tbody.appendChild(trClose);
+        wkStats = { count: 0, costo: 0, venta: 0, ganancia: 0 };
+      };
+
       appState.servicios.forEach((row, idx) => {
-        const semana = getIsoWeekLabel(row.fecha);
+        // Ignorar filas antiguas de cierre manual del Excel si existieran
+        if (!row.fecha && row.cliente && row.cliente.toUpperCase().includes('CIERRE SEMANA')) return;
+
+        const hasData = row.fecha || row.cliente || row.proceso || row.costo !== '' || row.venta !== '';
+        const wkKey = getWeekKey(row.fecha);
+        if (hasData && wkKey) {
+          if (currentWkKey && wkKey !== currentWkKey) {
+            flushWeekClosure();
+          }
+          currentWkKey = wkKey;
+          currentWkLabel = getIsoWeekLabel(row.fecha);
+        } else if (!hasData && currentWkKey) {
+          flushWeekClosure();
+          currentWkKey = '';
+        }
+
         const costo = row.costo !== '' ? parseNum(row.costo) : '';
         const venta = row.venta !== '' ? parseNum(row.venta) : '';
         const ganancia = row.fecha !== '' ? (venta === '' ? -Number(costo || 0) : Number(venta || 0) - Number(costo || 0)) : '';
 
+        if (hasData && wkKey) {
+          wkStats.count += 1;
+          wkStats.costo += Number(costo || 0);
+          wkStats.venta += Number(venta || 0);
+          wkStats.ganancia += Number(ganancia || 0);
+        }
+
         const tr = document.createElement('tr');
         tr.style.height = '27px';
         tr.innerHTML = `
-          <td class="formula-cell text-center" style="font-size:8.5pt;">${semana}</td>
           <td class="editable text-center" contenteditable="true" onblur="updateCell('servicios', ${idx}, 'fecha', this.innerText)">${row.fecha}</td>
           <td class="editable text-left" contenteditable="true" onblur="updateCell('servicios', ${idx}, 'cliente', this.innerText)">${row.cliente}</td>
           <td class="editable text-left" contenteditable="true" onblur="updateCell('servicios', ${idx}, 'proceso', this.innerText)">${row.proceso}</td>
@@ -1641,6 +1747,7 @@
         `;
         tbody.appendChild(tr);
       });
+      flushWeekClosure();
     }
 
     function updateCell(collection, idx, field, rawVal) {
@@ -1650,14 +1757,14 @@
       }
       appState[collection][idx][field] = val;
       saveState();
-      recalculateAll();
+      renderAll();
     }
 
     /* ==========================================================================
-       CONSOLIDACIÓN DINÁMICA (PESTAÑAS 4, 5, 6, 9)
+       CONSOLIDACIÓN DINÁMICA (PESTAÑAS 4, 5, 6)
        ========================================================================== */
     function getConsolidatedRecords() {
-      const usdRate = parseFloat(document.getElementById('globalUsdRate').value) || 3109.73;
+      const usdRate = parseFloat(document.getElementById('globalUsdRate').value) || 3486.64;
       const list = [];
 
       // 1. NO REGISTROS
@@ -1702,6 +1809,7 @@
 
       // 3. SERVICIOS
       appState.servicios.forEach(r => {
+        if (!r.fecha && r.cliente && r.cliente.toUpperCase().includes('CIERRE SEMANA')) return;
         if (r.fecha || r.cliente || r.proceso) {
           const costo = parseNum(r.costo);
           const venta = r.venta !== '' ? parseNum(r.venta) : 0;
@@ -1724,7 +1832,7 @@
     }
 
     function renderConsolidadoAndEnProceso(consolidated) {
-      // Pestaña 5: CONSOLIDADO
+      // Pestaña 5: CONSOLIDADO con cierre semanal al final de cada semana
       const tbodyCons = document.getElementById('tbody-consolidado');
       tbodyCons.innerHTML = '';
 
@@ -1733,13 +1841,28 @@
           tbodyCons.innerHTML += `<tr style="height:27px;"><td class="formula-cell"></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`;
         }
       } else {
-        let lastWeek = '';
+        let currentWkKey = '';
+        let currentWkLabel = '';
+        let wkStats = { count: 0, costo: 0, venta: 0, ganancia: 0 };
+
+        const flushConsWeek = () => {
+          if (!currentWkKey || wkStats.count === 0) return;
+          tbodyCons.innerHTML += `<tr class="week-separator"><td colspan="10">${buildWeeklyClosureBanner(currentWkLabel, wkStats)}</td></tr>`;
+          wkStats = { count: 0, costo: 0, venta: 0, ganancia: 0 };
+        };
+
         consolidated.forEach(item => {
-          const wk = getIsoWeekLabel(item.fecha);
-          if (wk && wk !== lastWeek) {
-            lastWeek = wk;
-            tbodyCons.innerHTML += `<tr class="week-separator"><td colspan="10">CIERRE / BLOQUE OPERATIVO • ${wk.toUpperCase()}</td></tr>`;
+          const wkKey = getWeekKey(item.fecha);
+          if (wkKey) {
+            if (currentWkKey && wkKey !== currentWkKey) flushConsWeek();
+            currentWkKey = wkKey;
+            currentWkLabel = getIsoWeekLabel(item.fecha);
+            wkStats.count += 1;
+            wkStats.costo += item.costo;
+            wkStats.venta += item.venta;
+            wkStats.ganancia += item.ganancia;
           }
+
           tbodyCons.innerHTML += `
             <tr style="height:27px;">
               <td class="formula-cell text-center" style="font-weight:600; font-size:8.5pt;">${item.origen}</td>
@@ -1755,9 +1878,10 @@
             </tr>
           `;
         });
+        flushConsWeek();
       }
 
-      // Pestaña 4: EN PROCESO
+      // Pestaña 4: EN PROCESO con cierre semanal
       const enProcesoList = consolidated.filter(x => x.estado === 'EN PROCESO' || x.estado === 'PENDIENTE');
       const tbodyEp = document.getElementById('tbody-enproceso');
       tbodyEp.innerHTML = '';
@@ -1767,7 +1891,28 @@
           tbodyEp.innerHTML += `<tr style="height:28px;"><td class="formula-cell"></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`;
         }
       } else {
+        let currentWkKey = '';
+        let currentWkLabel = '';
+        let wkStats = { count: 0, costo: 0, venta: 0, ganancia: 0 };
+
+        const flushEpWeek = () => {
+          if (!currentWkKey || wkStats.count === 0) return;
+          tbodyEp.innerHTML += `<tr class="week-separator"><td colspan="10">${buildWeeklyClosureBanner(currentWkLabel, wkStats)}</td></tr>`;
+          wkStats = { count: 0, costo: 0, venta: 0, ganancia: 0 };
+        };
+
         enProcesoList.forEach(item => {
+          const wkKey = getWeekKey(item.fecha);
+          if (wkKey) {
+            if (currentWkKey && wkKey !== currentWkKey) flushEpWeek();
+            currentWkKey = wkKey;
+            currentWkLabel = getIsoWeekLabel(item.fecha);
+            wkStats.count += 1;
+            wkStats.costo += item.costo;
+            wkStats.venta += item.venta;
+            wkStats.ganancia += item.ganancia;
+          }
+
           tbodyEp.innerHTML += `
             <tr style="height:28px;">
               <td class="formula-cell text-center" style="font-size:8.5pt; font-weight:600;">${item.origen}</td>
@@ -1783,6 +1928,7 @@
             </tr>
           `;
         });
+        flushEpWeek();
       }
 
       const epCosto = enProcesoList.reduce((s, x) => s + x.costo, 0);
@@ -1798,12 +1944,11 @@
       document.getElementById('ep-kpi-cobrar').innerText = fmtCOP(epPorCobrar);
       document.getElementById('ep-kpi-cobrado').innerText = fmtCOP(epCobrado);
 
-      // Actualizar contador lateral de EN PROCESO
       document.getElementById('count-enproceso').innerText = fmtNum(enProcesoList.length);
     }
 
     /* ==========================================================================
-       PESTAÑA 6: CLIENTES (RESUMEN Y AUDITORÍA INDIVIDUAL)
+       PESTAÑA 6: CLIENTES (RESUMEN, AUDITORÍA Y CIERRE SEMANAL EN HISTORIAL)
        ========================================================================== */
     function renderClientesTab(consolidatedParam) {
       const consolidated = consolidatedParam || getConsolidatedRecords();
@@ -1832,8 +1977,6 @@
       document.getElementById('cli-kpi-total').innerText = fmtNum(allClients.length);
       document.getElementById('cli-kpi-consaldo').innerText = fmtNum(conSaldoCount);
       document.getElementById('cli-kpi-aldia').innerText = fmtNum(alDiaCount);
-
-      // Contador lateral CLIENTES
       document.getElementById('count-clientes').innerText = fmtNum(allClients.length);
 
       const auditSelect = document.getElementById('cli-audit-select');
@@ -1864,6 +2007,54 @@
         return r.pagado === filterPagadoAudit;
       });
 
+      // Construir filas derechas (auditoría del cliente o resumen semanal global si no hay cliente seleccionado)
+      const rightRows = [];
+      if (selectedAuditClient) {
+        let curWk = '', curLbl = '', st = { count: 0, costo: 0, venta: 0, ganancia: 0 };
+        const flushAud = () => {
+          if (!curWk || st.count === 0) return;
+          rightRows.push({ isClosure: true, html: `<td colspan="6" style="background:#1E293B; color:#FFF; font-family:'Montserrat'; font-weight:700; font-size:8pt; padding:0 8px;">${buildWeeklyClosureBanner(curLbl, st)}</td>` });
+          st = { count: 0, costo: 0, venta: 0, ganancia: 0 };
+        };
+        clientHistoryFiltered.forEach(h => {
+          const wk = getWeekKey(h.fecha);
+          if (wk) {
+            if (curWk && wk !== curWk) flushAud();
+            curWk = wk; curLbl = getIsoWeekLabel(h.fecha);
+            st.count += 1; st.costo += h.costo; st.venta += h.venta; st.ganancia += h.ganancia;
+          }
+          rightRows.push({
+            isClosure: false,
+            html: `<td class="formula-cell text-center">${h.fecha}</td>
+                   <td class="formula-cell text-center" style="font-size:8.5pt;">${h.origen}</td>
+                   <td class="formula-cell text-left">${h.operadorProceso}</td>
+                   <td class="formula-cell text-center ${getStatusClass(h.estado)}">${h.estado}</td>
+                   <td class="formula-cell text-right">${fmtCOP(h.venta)}</td>
+                   <td class="formula-cell text-center ${getStatusClass(h.pagado)}">${h.pagado}</td>`
+          });
+        });
+        flushAud();
+      } else {
+        // Mostrar cierres semanales globales en el panel derecho cuando no hay cliente seleccionado
+        const weekGroups = {};
+        consolidated.forEach(item => {
+          const wk = getWeekKey(item.fecha);
+          if (!wk) return;
+          if (!weekGroups[wk]) weekGroups[wk] = { label: getIsoWeekLabel(item.fecha), count: 0, costo: 0, venta: 0, ganancia: 0 };
+          weekGroups[wk].count += 1;
+          weekGroups[wk].costo += item.costo;
+          weekGroups[wk].venta += item.venta;
+          weekGroups[wk].ganancia += item.ganancia;
+        });
+        Object.keys(weekGroups).sort().forEach(wk => {
+          const g = weekGroups[wk];
+          rightRows.push({
+            isClosure: true,
+            html: `<td colspan="6" style="background:#1E293B; color:#FFF; font-family:'Montserrat'; font-weight:700; font-size:8pt; padding:0 8px;">${buildWeeklyClosureBanner(g.label, g)}</td>`
+          });
+        });
+      }
+
       const audFact = clientHistoryAll.filter(r => r.estado !== 'RECHAZADO').reduce((s, r) => s + r.venta, 0);
       const audCobr = clientHistoryAll.filter(r => r.estado !== 'RECHAZADO' && r.pagado === 'PAGADO').reduce((s, r) => s + r.venta, 0);
       document.getElementById('audit-serv').innerText = fmtNum(clientHistoryAll.length);
@@ -1872,11 +2063,11 @@
 
       const tbody = document.getElementById('tbody-clientes-combined');
       tbody.innerHTML = '';
-      const maxRows = Math.max(25, filteredClients.length, clientHistoryFiltered.length);
+      const maxRows = Math.max(25, filteredClients.length, rightRows.length);
 
       for (let i = 0; i < maxRows; i++) {
         const c = filteredClients[i];
-        const h = clientHistoryFiltered[i];
+        const r = rightRows[i];
 
         const leftCells = c ? `
           <td class="formula-cell text-left" style="font-weight:600;">${c.nombre}</td>
@@ -1888,17 +2079,10 @@
           <td class="formula-cell text-center ${getStatusClass(c.estado)}">${c.estado}</td>
         ` : `<td></td><td></td><td></td><td></td><td></td><td></td><td></td>`;
 
-        const rightCells = h ? `
-          <td class="formula-cell text-center">${h.fecha}</td>
-          <td class="formula-cell text-center" style="font-size:8.5pt;">${h.origen}</td>
-          <td class="formula-cell text-left">${h.operadorProceso}</td>
-          <td class="formula-cell text-center ${getStatusClass(h.estado)}">${h.estado}</td>
-          <td class="formula-cell text-right">${fmtCOP(h.venta)}</td>
-          <td class="formula-cell text-center ${getStatusClass(h.pagado)}">${h.pagado}</td>
-        ` : `<td></td><td></td><td></td><td></td><td></td><td></td>`;
+        const rightCells = r ? r.html : `<td></td><td></td><td></td><td></td><td></td><td></td>`;
 
         tbody.innerHTML += `
-          <tr style="height:22px;">
+          <tr style="height:24px;">
             ${leftCells}
             <td style="background:#E2E8F0;"></td>
             ${rightCells}
@@ -1912,15 +2096,47 @@
     }
 
     /* ==========================================================================
-       PESTAÑA 7: DEUDAS POR PAGAR
+       PESTAÑA 7: DEUDAS POR PAGAR CON CIERRE SEMANAL
        ========================================================================== */
     function renderDeudas() {
       const tbody = document.getElementById('tbody-deudas');
       tbody.innerHTML = '';
+
+      let currentWkKey = '';
+      let currentWkLabel = '';
+      let wkStats = { count: 0, total: 0, abonos: 0, saldo: 0 };
+
+      const flushDeudaWeek = () => {
+        if (!currentWkKey || wkStats.count === 0) return;
+        const trClose = document.createElement('tr');
+        trClose.className = 'week-separator';
+        trClose.innerHTML = `<td colspan="10"><span class="wk-badge">CIERRE ${currentWkLabel.toUpperCase()}</span><span class="wk-stat">Deudas: <strong>${wkStats.count}</strong></span><span class="wk-stat">Total Deuda: <strong>${fmtCOP(wkStats.total)}</strong></span><span class="wk-stat">Abonado: <strong>${fmtCOP(wkStats.abonos)}</strong></span><span class="wk-stat">Saldo: <span class="wk-gan">${fmtCOP(wkStats.saldo)}</span></span></td>`;
+        tbody.appendChild(trClose);
+        wkStats = { count: 0, total: 0, abonos: 0, saldo: 0 };
+      };
+
       appState.deudas.forEach((row, idx) => {
+        const hasData = row.fecha || row.acreedor || row.concepto || row.valor !== '';
+        const wkKey = getWeekKey(row.fecha);
+        if (hasData && wkKey) {
+          if (currentWkKey && wkKey !== currentWkKey) flushDeudaWeek();
+          currentWkKey = wkKey;
+          currentWkLabel = getIsoWeekLabel(row.fecha);
+        } else if (!hasData && currentWkKey) {
+          flushDeudaWeek();
+          currentWkKey = '';
+        }
+
         const valor = row.valor !== '' ? parseNum(row.valor) : '';
         const abonos = row.abonos !== '' ? parseNum(row.abonos) : '';
         const saldo = valor !== '' ? Number(valor) - Number(abonos || 0) : '';
+
+        if (hasData && wkKey) {
+          wkStats.count += 1;
+          wkStats.total += Number(valor || 0);
+          wkStats.abonos += Number(abonos || 0);
+          wkStats.saldo += Number(saldo || 0);
+        }
 
         const tr = document.createElement('tr');
         tr.style.height = '27px';
@@ -1957,15 +2173,41 @@
         `;
         tbody.appendChild(tr);
       });
+      flushDeudaWeek();
     }
 
     /* ==========================================================================
-       PESTAÑA 8: GASTOS PERSONALES
+       PESTAÑA 8: GASTOS PERSONALES CON CIERRE SEMANAL
        ========================================================================== */
     function renderGastosPersonales() {
       const tbody = document.getElementById('tbody-gastos');
       tbody.innerHTML = '';
+
+      let currentWkKey = '';
+      let currentWkLabel = '';
+      let wkStats = { count: 0, ingresos: 0, gastos: 0, balance: 0 };
+
+      const flushGpWeek = () => {
+        if (!currentWkKey || wkStats.count === 0) return;
+        const trClose = document.createElement('tr');
+        trClose.className = 'week-separator';
+        trClose.innerHTML = `<td colspan="8"><span class="wk-badge">CIERRE ${currentWkLabel.toUpperCase()}</span><span class="wk-stat">Movimientos: <strong>${wkStats.count}</strong></span><span class="wk-stat">Ingresos: <strong>${fmtCOP(wkStats.ingresos)}</strong></span><span class="wk-stat">Gastos: <strong>${fmtCOP(wkStats.gastos)}</strong></span><span class="wk-stat">Balance Neto: <span class="wk-gan">${fmtCOP(wkStats.balance)}</span></span></td><td colspan="7" style="background:#FFFFFF !important; border:none !important;"></td>`;
+        tbody.appendChild(trClose);
+        wkStats = { count: 0, ingresos: 0, gastos: 0, balance: 0 };
+      };
+
       appState.gastos.forEach((row, idx) => {
+        const hasData = row.fecha || row.tipo || row.concepto || row.monto !== '';
+        const wkKey = getWeekKey(row.fecha);
+        if (hasData && wkKey) {
+          if (currentWkKey && wkKey !== currentWkKey) flushGpWeek();
+          currentWkKey = wkKey;
+          currentWkLabel = getIsoWeekLabel(row.fecha);
+        } else if (!hasData && currentWkKey) {
+          flushGpWeek();
+          currentWkKey = '';
+        }
+
         const monto = row.monto !== '' ? parseNum(row.monto) : '';
         let gmf = '';
         if (monto !== '') {
@@ -1973,6 +2215,19 @@
             gmf = Math.round(Number(monto) * 0.004);
           } else {
             gmf = 0;
+          }
+        }
+
+        if (hasData && wkKey && monto !== '') {
+          wkStats.count += 1;
+          const t = (row.tipo || '').toUpperCase();
+          if (t === 'INGRESO') {
+            wkStats.ingresos += Number(monto);
+            wkStats.balance += Number(monto);
+          } else if (t === 'GASTO') {
+            const salida = Number(monto) + Number(gmf || 0);
+            wkStats.gastos += salida;
+            wkStats.balance -= salida;
           }
         }
 
@@ -2001,98 +2256,20 @@
           <td class="editable text-right" contenteditable="true" onblur="updateCell('gastos', ${idx}, 'monto', this.innerText)">${monto !== '' ? fmtCOP(monto) : ''}</td>
           <td class="formula-cell text-right">${gmf !== '' ? fmtCOP(gmf) : ''}</td>
           <td class="editable text-left" contenteditable="true" onblur="updateCell('gastos', ${idx}, 'notas', this.innerText)">${row.notas}</td>
-          <td colspan="7" style="background:#FFFFFF; border:none;"></td>
+          <td colspan="7" style="background:#FFFFFF !important; border:none !important;"></td>
         `;
         tbody.appendChild(tr);
       });
-    }
-
-    /* ==========================================================================
-       PESTAÑA 9: RESUMEN SEMANAL
-       ========================================================================== */
-    function renderResumenSemanal(consolidatedParam) {
-      const consolidated = consolidatedParam || getConsolidatedRecords();
-      const tbody = document.getElementById('tbody-semanal');
-      tbody.innerHTML = '';
-
-      let sumServ = 0, sumExitosos = 0, sumPend = 0, sumCosto = 0, sumVenta = 0, sumGan = 0, sumCobrar = 0, activeWeeks = 0;
-
-      appState.semanalCortes.forEach((row, idx) => {
-        let rango = '';
-        let totServ = 0, exitosos = 0, pendientes = 0, costo = 0, venta = 0, cobrar = 0;
-
-        if (row.corteDomingo && /^\d{4}-\d{2}-\d{2}$/.test(row.corteDomingo)) {
-          activeWeeks++;
-          const [y, m, d] = row.corteDomingo.split('-').map(Number);
-          const sunDate = new Date(Date.UTC(y, m - 1, d));
-          const monDate = new Date(sunDate);
-          monDate.setUTCDate(sunDate.getUTCDate() - 6);
-
-          const startStr = monDate.toISOString().slice(0, 10);
-          const endStr = sunDate.toISOString().slice(0, 10);
-          rango = `${startStr} al ${endStr}`;
-
-          const inWeek = consolidated.filter(item => item.fecha >= startStr && item.fecha <= endStr);
-          totServ = inWeek.length;
-          exitosos = inWeek.filter(x => x.estado === 'EXITOSO').length;
-          pendientes = inWeek.filter(x => x.estado === 'PENDIENTE' || x.estado === 'EN PROCESO').length;
-          costo = inWeek.reduce((s, x) => s + x.costo, 0);
-          venta = inWeek.reduce((s, x) => s + x.venta, 0);
-          cobrar = inWeek.filter(x => x.pagado === 'NO PAGADO' && x.venta > 0).reduce((s, x) => s + x.venta, 0);
-        }
-
-        const ganNeta = venta - costo;
-        const margen = venta > 0 ? (ganNeta / venta) * 100 : 0;
-
-        sumServ += totServ;
-        sumExitosos += exitosos;
-        sumPend += pendientes;
-        sumCosto += costo;
-        sumVenta += venta;
-        sumGan += ganNeta;
-        sumCobrar += cobrar;
-
-        const tr = document.createElement('tr');
-        tr.style.height = '27px';
-        tr.innerHTML = `
-          <td class="editable text-center" style="font-weight:600;" contenteditable="true" onblur="appState.semanalCortes[${idx}].semana=this.innerText; saveState();">${row.semana}</td>
-          <td class="formula-cell text-center">${rango}</td>
-          <td class="editable text-center" contenteditable="true" placeholder="yyyy-mm-dd" onblur="appState.semanalCortes[${idx}].corteDomingo=this.innerText.trim(); saveState(); recalculateAll();">${row.corteDomingo}</td>
-          <td class="formula-cell text-center">${totServ}</td>
-          <td class="formula-cell text-center">${exitosos}</td>
-          <td class="formula-cell text-center">${pendientes}</td>
-          <td class="formula-cell text-right">${fmtCOP(costo)}</td>
-          <td class="formula-cell text-right">${fmtCOP(venta)}</td>
-          <td class="formula-cell text-right">${fmtCOP(ganNeta)}</td>
-          <td class="formula-cell text-center">${margen.toFixed(1)}%</td>
-          <td class="formula-cell text-right">${fmtCOP(cobrar)}</td>
-        `;
-        tbody.appendChild(tr);
-      });
-
-      const margenProm = sumCosto > 0 ? (sumVenta / sumCosto) * 100 : 0;
-      const efectividad = sumServ > 0 ? (sumExitosos / sumServ) * 100 : 0;
-
-      document.getElementById('sem-kpi-serv').innerText = fmtNum(sumServ);
-      document.getElementById('sem-kpi-pend').innerText = fmtNum(sumPend);
-      document.getElementById('sem-kpi-costo').innerText = fmtCOP(sumCosto);
-      document.getElementById('sem-kpi-venta').innerText = fmtCOP(sumVenta);
-      document.getElementById('sem-kpi-gan').innerText = fmtCOP(sumGan);
-      document.getElementById('sem-kpi-cobrar').innerText = fmtCOP(sumCobrar);
-      document.getElementById('sem-kpi-margen').innerText = margenProm.toFixed(1) + '%';
-      document.getElementById('sem-kpi-efect').innerText = efectividad.toFixed(1) + '%';
-
-      // Contador lateral RESUMEN SEMANAL (semanas con corte registrado o servicios semanales)
-      document.getElementById('count-semanal').innerText = fmtNum(activeWeeks);
+      flushGpWeek();
     }
 
     /* ==========================================================================
        RECÁLCULO GLOBAL DE TODOS LOS PANELES DE CONTROL Y CONTADORES LATERALES
        ========================================================================== */
     function recalculateAll() {
-      const usdRate = parseFloat(document.getElementById('globalUsdRate').value) || 3109.73;
+      const usdRate = parseFloat(document.getElementById('globalUsdRate').value) || 3486.64;
 
-      ['nr-kpi-usd', 'esim-kpi-usd', 'serv-kpi-usd', 'ep-kpi-usd', 'cons-kpi-usd', 'cli-kpi-usd', 'deu-kpi-usd', 'sem-kpi-usd'].forEach(id => {
+      ['nr-kpi-usd', 'esim-kpi-usd', 'serv-kpi-usd', 'ep-kpi-usd', 'cons-kpi-usd', 'cli-kpi-usd', 'deu-kpi-usd'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.innerText = fmtCOP(usdRate);
       });
@@ -2146,17 +2323,18 @@
       document.getElementById('count-esim').innerText = fmtNum(esimValid.length);
 
       // 3. SERVICIOS
-      const servValid = appState.servicios.filter(r => r.fecha !== '' || r.cliente !== '' || r.proceso !== '');
-      const servCountFormula = appState.servicios.filter(r => r.fecha !== '').length;
-      const servPend = appState.servicios.filter(r => ['PENDIENTE', 'EN PROCESO'].includes((r.estado||'').toUpperCase())).length;
-      const servCosto = appState.servicios.reduce((s, r) => s + parseNum(r.costo), 0);
-      const servVenta = appState.servicios.reduce((s, r) => s + parseNum(r.venta), 0);
-      const servGan = appState.servicios.reduce((s, r) => {
+      const cleanServicios = appState.servicios.filter(r => !(!r.fecha && r.cliente && r.cliente.toUpperCase().includes('CIERRE SEMANA')));
+      const servValid = cleanServicios.filter(r => r.fecha !== '' || r.cliente !== '' || r.proceso !== '');
+      const servCountFormula = cleanServicios.filter(r => r.fecha !== '').length;
+      const servPend = cleanServicios.filter(r => ['PENDIENTE', 'EN PROCESO'].includes((r.estado||'').toUpperCase())).length;
+      const servCosto = cleanServicios.reduce((s, r) => s + parseNum(r.costo), 0);
+      const servVenta = cleanServicios.reduce((s, r) => s + parseNum(r.venta), 0);
+      const servGan = cleanServicios.reduce((s, r) => {
         if (!r.fecha) return s;
         const c = parseNum(r.costo), v = parseNum(r.venta);
         return s + (r.venta === '' ? -c : v - c);
       }, 0);
-      const servCobrar = appState.servicios.filter(r => (r.pagado||'').toUpperCase() === 'NO PAGADO' && parseNum(r.venta) > 0).reduce((s, r) => s + parseNum(r.venta), 0);
+      const servCobrar = cleanServicios.filter(r => (r.pagado||'').toUpperCase() === 'NO PAGADO' && parseNum(r.venta) > 0).reduce((s, r) => s + parseNum(r.venta), 0);
 
       document.getElementById('serv-kpi-serv').innerText = fmtNum(servCountFormula);
       document.getElementById('serv-kpi-pend').innerText = fmtNum(servPend);
@@ -2184,7 +2362,6 @@
       document.getElementById('cons-kpi-gan').innerText = fmtCOP(consGan);
       document.getElementById('cons-kpi-cobrar').innerText = fmtCOP(consCobrar);
 
-      // Contador lateral CONSOLIDADO y pie de panel
       document.getElementById('count-consolidado').innerText = fmtNum(consolidated.length);
       document.getElementById('sidebar-total-global').innerText = fmtNum(consolidated.length);
 
@@ -2271,9 +2448,6 @@
       document.getElementById('gp-deudas-activas').innerText = fmtCOP(deuSaldo);
       document.getElementById('gp-pend-cobro').innerText = fmtCOP(consCobrar);
       document.getElementById('count-gastos').innerText = fmtNum(gastosValid.length);
-
-      // 9. RESUMEN SEMANAL
-      renderResumenSemanal(consolidated);
     }
 
     function renderAll() {
@@ -2286,11 +2460,37 @@
       recalculateAll();
     }
 
-
     /* ==========================================================================
-       REDIMENSIONAR ANCHO DE COLUMNAS CON EL MOUSE
+       REDIMENSIONAR ANCHO DE COLUMNAS Y PANEL LATERAL CON EL MOUSE
        ========================================================================== */
     function initColumnResizers() {
+      // 1. Resizer para el panel lateral izquierdo de pestañas
+      const sidebar = document.querySelector('.left-sidebar');
+      const sbResizer = document.getElementById('sidebarResizer');
+      if (sidebar && sbResizer) {
+        sbResizer.addEventListener('mousedown', function(e) {
+          e.preventDefault();
+          const startX = e.pageX;
+          const startWidth = sidebar.offsetWidth;
+          sbResizer.classList.add('resizing');
+          document.body.style.cursor = 'col-resize';
+
+          function onMove(ev) {
+            const w = Math.min(450, Math.max(150, startWidth + (ev.pageX - startX)));
+            sidebar.style.width = w + 'px';
+          }
+          function onUp() {
+            sbResizer.classList.remove('resizing');
+            document.body.style.cursor = '';
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', onUp);
+          }
+          document.addEventListener('mousemove', onMove);
+          document.addEventListener('mouseup', onUp);
+        });
+      }
+
+      // 2. Resizers para cada columna de todas las tablas
       document.querySelectorAll('table.gs-grid').forEach(table => {
         const cols = table.querySelectorAll('colgroup col');
         const headerRows = table.querySelectorAll('thead tr.thead-corp, thead tr.gp-thead');
@@ -2308,16 +2508,20 @@
                   e.preventDefault();
                   e.stopPropagation();
                   const startX = e.pageX;
-                  const startWidth = parseInt(targetCol.style.width, 10) || cell.offsetWidth;
+                  const startWidth = targetCol.getBoundingClientRect().width || parseInt(targetCol.style.width, 10) || cell.offsetWidth;
                   resizer.classList.add('resizing');
+                  document.body.style.cursor = 'col-resize';
 
                   function onMouseMove(ev) {
-                    const newWidth = Math.max(45, startWidth + (ev.pageX - startX));
+                    const newWidth = Math.max(40, Math.round(startWidth + (ev.pageX - startX)));
                     targetCol.style.width = newWidth + 'px';
+                    targetCol.style.minWidth = newWidth + 'px';
+                    targetCol.style.maxWidth = newWidth + 'px';
                   }
 
                   function onMouseUp() {
                     resizer.classList.remove('resizing');
+                    document.body.style.cursor = '';
                     document.removeEventListener('mousemove', onMouseMove);
                     document.removeEventListener('mouseup', onMouseUp);
                   }
@@ -2388,15 +2592,15 @@
         });
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(esimRows.length ? esimRows : [{'FECHA':'','CLIENTE':'','E-SIM':'','OPERADOR':'','ESTADO':'','COSTO':'','VENTA':'','GANANCIA':'','PAGADO':''}]), 'E-SIM');
 
-      // 3. SERVICIOS
+      // 3. SERVICIOS (sin columna SEMANA)
       const servRows = appState.servicios
+        .filter(r => !(!r.fecha && r.cliente && r.cliente.toUpperCase().includes('CIERRE SEMANA')))
         .filter(r => r.fecha || r.cliente || r.proceso || r.costo !== '' || r.venta !== '')
         .map(r => {
           const c = r.costo !== '' ? parseNum(r.costo) : 0;
           const v = r.venta !== '' ? parseNum(r.venta) : 0;
           const g = r.venta === '' ? -c : v - c;
           return {
-            'SEMANA': getIsoWeekLabel(r.fecha),
             'FECHA': r.fecha,
             'CLIENTE': r.cliente,
             'PROCESO': r.proceso,
@@ -2407,7 +2611,7 @@
             'PAGADO': r.pagado
           };
         });
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(servRows.length ? servRows : [{'SEMANA':'','FECHA':'','CLIENTE':'','PROCESO':'','ESTADO':'','COSTO':'','VENTA':'','GANANCIA':'','PAGADO':''}]), 'SERVICIOS');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(servRows.length ? servRows : [{'FECHA':'','CLIENTE':'','PROCESO':'','ESTADO':'','COSTO':'','VENTA':'','GANANCIA':'','PAGADO':''}]), 'SERVICIOS');
 
       // 4. EN PROCESO
       const epRows = consolidated
@@ -2503,43 +2707,6 @@
           };
         });
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(gpRows.length ? gpRows : [{'FECHA':'','TIPO':'','CATEGORÍA':'','CONCEPTO':'','MÉTODO DE PAGO':'','MONTO':'','4x1000 (GMF)':'','NOTAS':''}]), 'GASTOS PERSONALES');
-
-      // 9. RESUMEN SEMANAL
-      const semRows = appState.semanalCortes.map(row => {
-        let rango = '', totServ = 0, exitosos = 0, pendientes = 0, costo = 0, venta = 0, cobrar = 0;
-        if (row.corteDomingo && /^\d{4}-\d{2}-\d{2}$/.test(row.corteDomingo)) {
-          const [y, m, d] = row.corteDomingo.split('-').map(Number);
-          const sunDate = new Date(Date.UTC(y, m - 1, d));
-          const monDate = new Date(sunDate);
-          monDate.setUTCDate(sunDate.getUTCDate() - 6);
-          const startStr = monDate.toISOString().slice(0, 10);
-          const endStr = sunDate.toISOString().slice(0, 10);
-          rango = `${startStr} al ${endStr}`;
-          const inWeek = consolidated.filter(item => item.fecha >= startStr && item.fecha <= endStr);
-          totServ = inWeek.length;
-          exitosos = inWeek.filter(x => x.estado === 'EXITOSO').length;
-          pendientes = inWeek.filter(x => x.estado === 'PENDIENTE' || x.estado === 'EN PROCESO').length;
-          costo = inWeek.reduce((s, x) => s + x.costo, 0);
-          venta = inWeek.reduce((s, x) => s + x.venta, 0);
-          cobrar = inWeek.filter(x => x.pagado === 'NO PAGADO' && x.venta > 0).reduce((s, x) => s + x.venta, 0);
-        }
-        const ganNeta = venta - costo;
-        const margen = venta > 0 ? Number(((ganNeta / venta) * 100).toFixed(1)) : 0;
-        return {
-          'SEMANA': row.semana,
-          'RANGO DE FECHAS': rango,
-          'CORTE DOMINGO': row.corteDomingo,
-          'TOTAL SERVICIOS': totServ,
-          'EXITOSOS': exitosos,
-          'PENDIENTES': pendientes,
-          'COSTO TOTAL': costo,
-          'VENTA TOTAL': venta,
-          'GANANCIA NETA': ganNeta,
-          'MARGEN (%)': margen,
-          'POR COBRAR': cobrar
-        };
-      });
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(semRows), 'RESUMEN SEMANAL');
 
       const today = new Date().toISOString().slice(0, 10);
       XLSX.writeFile(wb, `Respaldo_Control_Zona_GSM_${today}.xlsx`);
