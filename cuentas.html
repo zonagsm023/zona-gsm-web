@@ -33,9 +33,11 @@
     .brand { padding: 15px; border-bottom: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center; background: white; }
     .brand img { width: 100%; max-width: 140px; height: auto; object-fit: contain; }
     .nav-list { padding: 10px; display: flex; flex-direction: column; gap: 4px; }
-    .nav-item { padding: 10px 12px; border-radius: 4px; color: rgba(255,255,255,0.8); text-decoration: none; cursor: pointer; font-weight: 600; display: flex; justify-content: space-between; transition: all 0.2s; }
+    .nav-item { padding: 10px 12px; border-radius: 4px; color: rgba(255,255,255,0.8); text-decoration: none; cursor: pointer; font-weight: 600; display: flex; justify-content: space-between; align-items: center; transition: all 0.2s; }
     .nav-item:hover, .nav-item.active { background: rgba(255,255,255,0.15); color: white; }
     .nav-item.active { background: #ffffff; color: #6b0d29; font-weight: 700; }
+    .badge { background: rgba(255,255,255,0.2); padding: 2px 6px; border-radius: 10px; font-size: 10px; font-weight: bold; }
+    .nav-item.active .badge { background: #e2e8f0; color: #0f172a; }
 
     /* --- MAIN CONTENT --- */
     .main-content { flex: 1; display: flex; flex-direction: column; background: white; }
@@ -47,82 +49,51 @@
     .btn:hover { background: #1e293b; }
 
     /* --- CONTENEDORES DE VISTA --- */
-    .vista { display: none; flex: 1; overflow: auto; }
+    .vista { display: none; flex: 1; overflow: auto; padding: 20px; }
     .vista.active { display: block; }
-
-    /* --- TABLA ESTILO EXCEL --- */
-    table { width: 100%; border-collapse: collapse; min-width: 1100px; }
     
-    th { 
-      background: #1e3a5f; 
-      color: white; 
-      font-weight: 700; 
-      font-size: 11px; 
-      padding: 8px 10px; 
-      text-align: left; 
-      border: 1px solid #0f172a; 
-      text-transform: uppercase;
-      position: sticky;
-      top: 0;
-      z-index: 10;
-    }
-
-    td { 
-      padding: 4px 8px; 
-      border: 1px solid var(--border); 
-      vertical-align: middle; 
-      height: 32px;
-    }
-
-    /* Fila Intercalada (Estilo Excel) */
+    /* --- TABLA ESTILO EXCEL --- */
+    table { width: 100%; border-collapse: collapse; min-width: 1000px; background: white; }
+    th { background: #1e3a5f; color: white; font-weight: 700; font-size: 11px; padding: 8px 10px; text-align: left; border: 1px solid #0f172a; text-transform: uppercase; position: sticky; top: 0; z-index: 10; }
+    td { padding: 4px 8px; border: 1px solid var(--border); vertical-align: middle; height: 32px; }
     tbody tr:nth-child(even) { background-color: var(--row-alt); }
     tbody tr:nth-child(odd) { background-color: #ffffff; }
     tbody tr:hover { background-color: #d1d9e6; }
 
     /* Inputs dentro de la tabla */
-    .cell-input {
-      width: 100%;
-      padding: 4px;
-      border: 1px solid transparent;
-      background: transparent;
-      font-size: 11.5px;
-      font-weight: 500;
-      color: var(--text-main);
-      outline: none;
-    }
-    .cell-input:focus, .cell-select:focus {
-      background: white;
-      border: 1px solid var(--accent);
-    }
+    .cell-input { width: 100%; padding: 4px; border: 1px solid transparent; background: transparent; font-size: 11.5px; font-weight: 500; color: var(--text-main); outline: none; }
+    .cell-input:focus, .cell-select:focus { background: white; border: 1px solid var(--accent); }
+    .cell-select { width: 100%; padding: 4px; border: 1px solid transparent; background: transparent; font-size: 11px; font-weight: 700; cursor: pointer; outline: none; appearance: none; -webkit-appearance: none; text-align: center; }
 
-    /* Selectores Desplegables en la tabla */
-    .cell-select {
-      width: 100%;
-      padding: 4px;
-      border: 1px solid transparent;
-      background: transparent;
-      font-size: 11px;
-      font-weight: 700;
-      cursor: pointer;
-      outline: none;
-      appearance: none;
-      -webkit-appearance: none;
-      text-align: center;
-    }
-
-    /* Colores Condicionales (Estado y Pago) */
+    /* Colores Condicionales */
     .status-exitoso, .pago-pagado { background-color: var(--success-bg) !important; color: var(--success) !important; font-weight: 800; }
     .status-rechazado, .pago-no-pagado { background-color: var(--danger-bg) !important; color: var(--danger) !important; font-weight: 800; }
     .status-proceso { background-color: var(--warning-bg) !important; color: var(--warning) !important; font-weight: 800; }
-
-    /* Colores para el IMEI */
     .imei-exitoso { color: var(--success) !important; font-weight: 700; }
     .imei-rechazado { color: var(--danger) !important; font-weight: 700; text-decoration: line-through; }
-
-    /* Texto de moneda */
     .money-text { font-family: monospace; font-size: 11.5px; font-weight: 600; }
-
     .badge-origen { font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 4px; background: #e2e8f0; color: #334155; text-transform: uppercase; }
+
+    /* --- ESTILOS ESPECÍFICOS PARA LA VISTA CLIENTES --- */
+    .clientes-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+    
+    /* Tabla superior de resumen */
+    .clientes-resumen-table th { background: #1e3a5f; color: white; text-align: center; }
+    .clientes-resumen-table td { text-align: center; font-weight: 600; }
+    .clientes-resumen-table td.alert { color: var(--danger); font-weight: 800; }
+
+    /* Panel de auditoría derecha */
+    .auditoria-panel { border: 1px solid var(--border); border-radius: 6px; background: #f8fafc; overflow: hidden; }
+    .auditoria-header { background: #1e3a5f; color: white; padding: 10px; font-size: 12px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+    .auditoria-top { padding: 10px; background: white; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .auditoria-top select { flex: 1; padding: 6px; border: 1px solid var(--border); border-radius: 4px; font-weight: 700; color: var(--primary); }
+    .auditoria-stats { display: flex; gap: 10px; }
+    .auditoria-stat { background: #f1f5f9; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border); font-size: 10px; text-align: center; }
+    .auditoria-stat strong { display: block; font-size: 12px; color: var(--primary); }
+    
+    /* Tabla interior de la auditoría */
+    .auditoria-table th { background: #e2e8f0; color: #0f172a; font-size: 10px; }
+    .auditoria-table td { font-size: 11px; }
   </style>
 </head>
 <body>
@@ -134,10 +105,24 @@
         <img src="logo1.jpg" alt="Zona GSM" onerror="this.src='https://via.placeholder.com/140x50?text=Zona+GSM'">
       </div>
       <nav class="nav-list">
-        <a class="nav-item active" id="tab-noreg" onclick="cambiarVista('noreg', this)">No Registros</a>
-        <a class="nav-item" id="tab-esim" onclick="cambiarVista('esim', this)">E-SIM</a>
-        <a class="nav-item" id="tab-serv" onclick="cambiarVista('serv', this)">Servicios</a>
-        <a class="nav-item" id="tab-cons" onclick="cambiarVista('cons', this)">Consolidado</a>
+        <a class="nav-item active" id="tab-noreg" onclick="cambiarVista('noreg', this)">
+          No Registros <span class="badge" id="badge-noreg">0</span>
+        </a>
+        <a class="nav-item" id="tab-esim" onclick="cambiarVista('esim', this)">
+          E-SIM <span class="badge" id="badge-esim">0</span>
+        </a>
+        <a class="nav-item" id="tab-serv" onclick="cambiarVista('serv', this)">
+          Servicios <span class="badge" id="badge-serv">0</span>
+        </a>
+        <a class="nav-item" id="tab-proceso" onclick="cambiarVista('proceso', this)">
+          En Proceso <span class="badge" id="badge-proceso" style="background:#fef3c7; color:#b45309;">0</span>
+        </a>
+        <a class="nav-item" id="tab-clientes" onclick="cambiarVista('clientes', this)">
+          Clientes
+        </a>
+        <a class="nav-item" id="tab-cons" onclick="cambiarVista('cons', this)">
+          Consolidado
+        </a>
       </nav>
     </aside>
 
@@ -145,140 +130,190 @@
     <main class="main-content">
       <header class="page-header">
         <h1 id="tituloPagina">No Registros</h1>
-        <button class="btn" onclick="agregarFilaActual()">+ Añadir Fila</button>
+        <button class="btn" id="btnAgregar" onclick="agregarFilaActual()">+ Añadir Fila</button>
       </header>
 
       <!-- VISTA 1: NO REGISTROS -->
       <div id="vista-noreg" class="vista active">
         <table>
-          <thead>
-            <tr>
-              <th>Fecha</th><th>Cliente</th><th>IMEI</th><th>Operador</th>
-              <th>Costo</th><th>Venta</th><th>Ganancia</th><th>Estado</th><th>Pagado</th>
-            </tr>
-          </thead>
-          <tbody id="tbody-noreg">
-            <!-- Filas de No Registros se cargarán aquí -->
-          </tbody>
+          <thead><tr><th>Fecha</th><th>Cliente</th><th>IMEI</th><th>Operador</th><th>Costo</th><th>Venta</th><th>Ganancia</th><th>Estado</th><th>Pagado</th></tr></thead>
+          <tbody id="tbody-noreg"></tbody>
         </table>
       </div>
 
       <!-- VISTA 2: E-SIM -->
       <div id="vista-esim" class="vista">
         <table>
-          <thead>
-            <tr>
-              <th>Fecha</th><th>Cliente</th><th>N° E-SIM / QR</th><th>Operador</th>
-              <th>Costo</th><th>Venta</th><th>Ganancia</th><th>Estado</th><th>Pagado</th>
-            </tr>
-          </thead>
-          <tbody id="tbody-esim">
-            <!-- Filas de E-SIM se cargarán aquí -->
-          </tbody>
+          <thead><tr><th>Fecha</th><th>Cliente</th><th>N° E-SIM / QR</th><th>Operador</th><th>Costo</th><th>Venta</th><th>Ganancia</th><th>Estado</th><th>Pagado</th></tr></thead>
+          <tbody id="tbody-esim"></tbody>
         </table>
       </div>
 
       <!-- VISTA 3: SERVICIOS -->
       <div id="vista-serv" class="vista">
         <table>
-          <thead>
-            <tr>
-              <th>Fecha</th><th>Cliente</th><th>Servicio Realizado</th>
-              <th>Costo</th><th>Venta</th><th>Ganancia</th><th>Estado</th><th>Pagado</th>
-            </tr>
-          </thead>
-          <tbody id="tbody-serv">
-            <!-- Filas de Servicios se cargarán aquí -->
-          </tbody>
+          <thead><tr><th>Fecha</th><th>Cliente</th><th>Servicio Realizado</th><th>Costo</th><th>Venta</th><th>Ganancia</th><th>Estado</th><th>Pagado</th></tr></thead>
+          <tbody id="tbody-serv"></tbody>
         </table>
       </div>
 
-      <!-- VISTA 4: CONSOLIDADO -->
-      <div id="vista-cons" class="vista">
+      <!-- VISTA 4: EN PROCESO -->
+      <div id="vista-proceso" class="vista">
         <table>
-          <thead>
-            <tr>
-              <th>Fecha</th><th>Origen</th><th>Cliente</th><th>Detalle / Ref</th>
-              <th>Costo</th><th>Venta</th><th>Ganancia</th><th>Estado</th><th>Pagado</th>
-            </tr>
-          </thead>
-          <tbody id="tbody-cons">
-            <!-- Todas las filas juntas se cargarán aquí -->
-          </tbody>
+          <thead><tr><th>Fecha</th><th>Origen</th><th>Cliente</th><th>Proceso / Ref</th><th>Estado</th><th>Costo</th><th>Venta</th><th>Ganancia</th><th>Pagado</th></tr></thead>
+          <tbody id="tbody-proceso"></tbody>
         </table>
       </div>
+
+      <!-- VISTA 5: CLIENTES -->
+      <div id="vista-clientes" class="vista">
+        <div class="clientes-layout">
+          
+          <!-- LADO IZQUIERDO: Tabla de Resumen de Clientes -->
+          <div>
+            <table class="clientes-resumen-table">
+              <thead>
+                <tr>
+                  <th>CLIENTE</th><th># SERVICIOS</th><th>FACTURADO</th><th>COBRADO</th><th>SALDO PENDIENTE</th><th>ESTADO</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-clientes-resumen">
+                <!-- Se llena con JS -->
+              </tbody>
+            </table>
+          </div>
+
+          <!-- LADO DERECHO: Panel de Auditoría -->
+          <div class="auditoria-panel">
+            <div class="auditoria-header">
+              <span>🔍 SELECCIONAR CLIENTE PARA AUDITAR</span>
+            </div>
+            
+            <div class="auditoria-top">
+              <select id="selectClienteAuditoria" onchange="renderAuditoria()">
+                <option value="">-- Seleccionar cliente --</option>
+                <!-- Opciones generadas por JS -->
+              </select>
+              <div class="auditoria-stats">
+                <div class="auditoria-stat"><strong id="aud-serv">0</strong>Servicios</div>
+                <div class="auditoria-stat"><strong id="aud-fact">$0</strong>Facturado</div>
+                <div class="auditoria-stat"><strong id="aud-cobr">$0</strong>Cobrado</div>
+                <div class="auditoria-stat" style="background:#fee2e2; border-color:#fca5a5;"><strong id="aud-debe" style="color:#b91c1c;">$0</strong>Debe</div>
+              </div>
+            </div>
+
+            <table class="auditoria-table" style="width:100%;">
+              <thead>
+                <tr>
+                  <th>FECHA</th><th>ORIGEN</th><th>PROCESO</th><th>ESTADO</th><th>VALOR</th><th>PAGO</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-auditoria">
+                <tr><td colspan="6" style="text-align:center; padding:20px; color:#64748b;">Selecciona un cliente para ver su historial.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- VISTA 6: CONSOLIDADO -->
+      <div id="vista-cons" class="vista">
+        <table>
+          <thead><tr><th>Fecha</th><th>Origen</th><th>Cliente</th><th>Detalle / Ref</th><th>Costo</th><th>Venta</th><th>Ganancia</th><th>Estado</th><th>Pagado</th></tr></thead>
+          <tbody id="tbody-cons"></tbody>
+        </table>
+      </div>
+
     </main>
   </div>
 
   <script>
-    // --- DATOS SIMULADOS (Luego los conectas a tu Worker) ---
+    // --- DATOS SIMULADOS ---
     let dataNoreg = [
       { id: 1, fecha: '2026-11-28', cliente: 'Cliente 1', ref: '867516062071482', operador: 'Claro', costo: 8000, venta: 15000, estado: 'exitoso', pago: 'pagado' },
       { id: 2, fecha: '2026-11-28', cliente: 'Cliente 2', ref: '359933381850048', operador: 'Tigo', costo: 7152, venta: 0, estado: 'rechazado', pago: 'no-pagado' }
     ];
-
     let dataEsim = [
       { id: 3, fecha: '2026-11-28', cliente: 'Cliente 3', ref: 'ESIM-1234', operador: 'Movistar', costo: 5000, venta: 15000, estado: 'exitoso', pago: 'no-pagado' }
     ];
-
     let dataServ = [
       { id: 4, fecha: '2026-11-28', cliente: 'Cliente 4', ref: 'Desbloqueo FRP', costo: 0, venta: 20000, estado: 'proceso', pago: 'pagado' }
     ];
 
     let vistaActual = 'noreg';
 
+    // Formateador de moneda
+    const formatCOP = (val) => '$' + Number(val).toLocaleString('es-CO');
+
     // Función para cambiar de pestaña
     function cambiarVista(vista, element) {
       vistaActual = vista;
       
-      // Actualizar clases del menú
       document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
       if(element) element.classList.add('active');
 
-      // Ocultar todas las tablas y mostrar la seleccionada
       document.querySelectorAll('.vista').forEach(el => el.classList.remove('active'));
       document.getElementById('vista-' + vista).classList.add('active');
 
-      // Cambiar título
-      const titulos = { noreg: 'No Registros', esim: 'E-SIM', serv: 'Servicios', cons: 'Consolidado Global' };
+      const titulos = { 
+        noreg: 'No Registros', esim: 'E-SIM', serv: 'Servicios', 
+        proceso: 'En Proceso (Pendientes)', clientes: 'Control de Clientes', cons: 'Consolidado Global' 
+      };
       document.getElementById('tituloPagina').textContent = titulos[vista];
+
+      // Ocultar botón de añadir en las vistas de Clientes y Consolidado
+      const btn = document.getElementById('btnAgregar');
+      if(vista === 'clientes' || vista === 'cons') btn.style.display = 'none';
+      else btn.style.display = 'block';
 
       renderTablas();
     }
 
     // Función central que renderiza todas las tablas
     function renderTablas() {
-      // Render No Registros
+      // 1. Contadores del Menú
+      document.getElementById('badge-noreg').textContent = dataNoreg.length;
+      document.getElementById('badge-esim').textContent = dataEsim.length;
+      document.getElementById('badge-serv').textContent = dataServ.length;
+      
+      // Contar procesos pendientes (en cualquiera de las 3 listas)
+      const todosPendientes = [
+        ...dataNoreg.filter(r => r.estado === 'proceso'),
+        ...dataEsim.filter(r => r.estado === 'proceso'),
+        ...dataServ.filter(r => r.estado === 'proceso')
+      ];
+      document.getElementById('badge-proceso').textContent = todosPendientes.length;
+
+      // 2. Renderizar tablas normales
       document.getElementById('tbody-noreg').innerHTML = dataNoreg.map(fila => crearFilaHTML(fila, 'noreg')).join('');
-
-      // Render E-SIM
       document.getElementById('tbody-esim').innerHTML = dataEsim.map(fila => crearFilaHTML(fila, 'esim')).join('');
-
-      // Render Servicios
       document.getElementById('tbody-serv').innerHTML = dataServ.map(fila => crearFilaHTML(fila, 'serv')).join('');
 
-      // Render Consolidado (Juntamos todos los datos y los ordenamos por fecha)
-      const todo = [...dataNoreg, ...dataEsim, ...dataServ];
-      todo.sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
-      document.getElementById('tbody-cons').innerHTML = todo.map(fila => crearFilaConsolidada(fila)).join('');
+      // 3. Renderizar En Proceso (Vista unificada de pendientes)
+      document.getElementById('tbody-proceso').innerHTML = todosPendientes.map(fila => crearFilaConsolidada(fila)).join('');
+
+      // 4. Renderizar Consolidado
+      const todoCons = [...dataNoreg, ...dataEsim, ...dataServ];
+      todoCons.sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+      document.getElementById('tbody-cons').innerHTML = todoCons.map(fila => crearFilaConsolidada(fila)).join('');
+
+      // 5. Renderizar Clientes (Solo si estamos en esa vista o para actualizar datos)
+      renderClientesResumen();
     }
 
-    // Genera el HTML de una fila normal (según su pestaña)
+    // Genera el HTML de una fila normal
     function crearFilaHTML(fila, tipo) {
       let imeiClass = fila.estado === 'exitoso' ? 'imei-exitoso' : (fila.estado === 'rechazado' ? 'imei-rechazado' : '');
-      
       let operadorSelect = '';
       if(tipo !== 'serv') {
         operadorSelect = `
-          <td>
-            <select class="cell-select">
-              <option ${fila.operador === 'Claro' ? 'selected' : ''}>Claro</option>
-              <option ${fila.operador === 'Tigo' ? 'selected' : ''}>Tigo</option>
-              <option ${fila.operador === 'Movistar' ? 'selected' : ''}>Movistar</option>
-              <option ${fila.operador === 'WOM' ? 'selected' : ''}>WOM</option>
-            </select>
-          </td>
-        `;
+          <td><select class="cell-select">
+            <option ${fila.operador === 'Claro' ? 'selected' : ''}>Claro</option>
+            <option ${fila.operador === 'Tigo' ? 'selected' : ''}>Tigo</option>
+            <option ${fila.operador === 'Movistar' ? 'selected' : ''}>Movistar</option>
+            <option ${fila.operador === 'WOM' ? 'selected' : ''}>WOM</option>
+          </select></td>`;
       }
 
       return `
@@ -290,29 +325,23 @@
           <td><input type="number" class="cell-input money-text" value="${fila.costo}"></td>
           <td><input type="number" class="cell-input money-text" value="${fila.venta}"></td>
           <td><input type="text" class="cell-input money-text" value="${fila.venta - fila.costo}" readonly style="background:#f8fafc;"></td>
-          <td>
-            <select class="cell-select ${fila.estado === 'exitoso' ? 'status-exitoso' : (fila.estado === 'rechazado' ? 'status-rechazado' : 'status-proceso')}" onchange="actualizarColorEstado(this)">
-              <option value="exitoso" ${fila.estado === 'exitoso' ? 'selected' : ''}>EXITOSO</option>
-              <option value="rechazado" ${fila.estado === 'rechazado' ? 'selected' : ''}>RECHAZADO</option>
-              <option value="proceso" ${fila.estado === 'proceso' ? 'selected' : ''}>EN PROCESO</option>
-            </select>
-          </td>
-          <td>
-            <select class="cell-select ${fila.pago === 'pagado' ? 'pago-pagado' : 'pago-no-pagado'}" onchange="actualizarColorPago(this)">
-              <option value="pagado" ${fila.pago === 'pagado' ? 'selected' : ''}>PAGADO</option>
-              <option value="no-pagado" ${fila.pago === 'no-pagado' ? 'selected' : ''}>NO PAGADO</option>
-            </select>
-          </td>
-        </tr>
-      `;
+          <td><select class="cell-select ${fila.estado === 'exitoso' ? 'status-exitoso' : (fila.estado === 'rechazado' ? 'status-rechazado' : 'status-proceso')}" onchange="actualizarColorEstado(this)">
+            <option value="exitoso" ${fila.estado === 'exitoso' ? 'selected' : ''}>EXITOSO</option>
+            <option value="rechazado" ${fila.estado === 'rechazado' ? 'selected' : ''}>RECHAZADO</option>
+            <option value="proceso" ${fila.estado === 'proceso' ? 'selected' : ''}>EN PROCESO</option>
+          </select></td>
+          <td><select class="cell-select ${fila.pago === 'pagado' ? 'pago-pagado' : 'pago-no-pagado'}" onchange="actualizarColorPago(this)">
+            <option value="pagado" ${fila.pago === 'pagado' ? 'selected' : ''}>PAGADO</option>
+            <option value="no-pagado" ${fila.pago === 'no-pagado' ? 'selected' : ''}>NO PAGADO</option>
+          </select></td>
+        </tr>`;
     }
 
-    // Genera el HTML para la tabla consolidada (incluye columna Origen)
+    // Genera el HTML para tablas consolidadas
     function crearFilaConsolidada(fila) {
       let origen = 'NO REG';
       if(dataEsim.includes(fila)) origen = 'E-SIM';
       if(dataServ.includes(fila)) origen = 'SERVICIO';
-
       let imeiClass = fila.estado === 'exitoso' ? 'imei-exitoso' : (fila.estado === 'rechazado' ? 'imei-rechazado' : '');
 
       return `
@@ -324,29 +353,17 @@
           <td><input type="number" class="cell-input money-text" value="${fila.costo}"></td>
           <td><input type="number" class="cell-input money-text" value="${fila.venta}"></td>
           <td><input type="text" class="cell-input money-text" value="${fila.venta - fila.costo}" readonly style="background:#f8fafc;"></td>
-          <td>
-            <span class="cell-select ${fila.estado === 'exitoso' ? 'status-exitoso' : (fila.estado === 'rechazado' ? 'status-rechazado' : 'status-proceso')}">
-              ${fila.estado.toUpperCase()}
-            </span>
-          </td>
-          <td>
-            <span class="cell-select ${fila.pago === 'pagado' ? 'pago-pagado' : 'pago-no-pagado'}">
-              ${fila.pago.toUpperCase()}
-            </span>
-          </td>
-        </tr>
-      `;
+          <td><span class="cell-select ${fila.estado === 'exitoso' ? 'status-exitoso' : (fila.estado === 'rechazado' ? 'status-rechazado' : 'status-proceso')}">${fila.estado.toUpperCase()}</span></td>
+          <td><span class="cell-select ${fila.pago === 'pagado' ? 'pago-pagado' : 'pago-no-pagado'}">${fila.pago.toUpperCase()}</span></td>
+        </tr>`;
     }
 
-    // Lógica de colores dinámicos
+    // Lógica de colores
     function actualizarColorEstado(select) {
       select.classList.remove('status-exitoso', 'status-rechazado', 'status-proceso');
       const fila = select.closest('tr');
       const inputRef = fila.querySelector('td:nth-child(3) input');
-      
-      if(inputRef) {
-        inputRef.classList.remove('imei-exitoso', 'imei-rechazado');
-      }
+      if(inputRef) inputRef.classList.remove('imei-exitoso', 'imei-rechazado');
 
       if (select.value === 'exitoso') {
         select.classList.add('status-exitoso');
@@ -365,18 +382,108 @@
       else select.classList.add('pago-no-pagado');
     }
 
-    // Añadir fila a la vista actual
+    // Añadir fila
     function agregarFilaActual() {
       const nuevaFila = { id: Date.now(), fecha: new Date().toISOString().split('T')[0], cliente: '', ref: '', operador: 'Claro', costo: 0, venta: 0, estado: 'proceso', pago: 'no-pagado' };
-      
       if (vistaActual === 'noreg') dataNoreg.unshift(nuevaFila);
       else if (vistaActual === 'esim') dataEsim.unshift(nuevaFila);
       else if (vistaActual === 'serv') dataServ.unshift(nuevaFila);
-      else {
-        alert("Para añadir un registro, ve a la pestaña específica (No Registros, E-SIM o Servicios).");
+      renderTablas();
+    }
+
+    // --- LÓGICA DE LA PESTAÑA CLIENTES ---
+    function renderClientesResumen() {
+      // 1. Agrupar datos por cliente
+      const todos = [...dataNoreg, ...dataEsim, ...dataServ];
+      const agrupados = {};
+
+      todos.forEach(item => {
+        const nombre = item.cliente.trim() || 'Sin nombre';
+        if(!agrupados[nombre]) {
+          agrupados[nombre] = { cliente: nombre, servicios: 0, facturado: 0, cobrado: 0, pendiente: 0 };
+        }
+        agrupados[nombre].servicios++;
+        agrupados[nombre].facturado += item.venta;
+        if(item.pago === 'pagado') agrupados[nombre].cobrado += item.venta;
+        else agrupados[nombre].pendiente += item.venta;
+      });
+
+      const listaClientes = Object.values(agrupados);
+
+      // 2. Llenar la tabla izquierda
+      const tbodyResumen = document.getElementById('tbody-clientes-resumen');
+      tbodyResumen.innerHTML = listaClientes.map(c => {
+        let estado = c.pendiente > 0 ? 'CON SALDO' : 'AL DÍA';
+        let estadoStyle = c.pendiente > 0 ? 'color:var(--danger); font-weight:800;' : 'color:var(--success); font-weight:800;';
+        
+        return `
+          <tr onclick="seleccionarClienteAuditoria('${c.cliente}')" style="cursor:pointer;">
+            <td><strong>${c.cliente}</strong></td>
+            <td>${c.servicios}</td>
+            <td>${formatCOP(c.facturado)}</td>
+            <td>${formatCOP(c.cobrado)}</td>
+            <td class="${c.pendiente > 0 ? 'alert' : ''}">${formatCOP(c.pendiente)}</td>
+            <td style="${estadoStyle}">${estado}</td>
+          </tr>
+        `;
+      }).join('');
+
+      // 3. Llenar el Select del panel derecho
+      const select = document.getElementById('selectClienteAuditoria');
+      select.innerHTML = '<option value="">-- Seleccionar cliente --</option>' + 
+        listaClientes.map(c => `<option value="${c.cliente}">${c.cliente}</option>`).join('');
+    }
+
+    // Al hacer clic en un cliente o seleccionarlo en el dropdown
+    function seleccionarClienteAuditoria(cliente) {
+      document.getElementById('selectClienteAuditoria').value = cliente;
+      renderAuditoria();
+    }
+
+    function renderAuditoria() {
+      const clienteSel = document.getElementById('selectClienteAuditoria').value;
+      const tbody = document.getElementById('tbody-auditoria');
+      
+      if(!clienteSel) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:20px; color:#64748b;">Selecciona un cliente para ver su historial.</td></tr>';
+        document.getElementById('aud-serv').textContent = '0';
+        document.getElementById('aud-fact').textContent = '$0';
+        document.getElementById('aud-cobr').textContent = '$0';
+        document.getElementById('aud-debe').textContent = '$0';
         return;
       }
-      renderTablas();
+
+      const todos = [...dataNoreg, ...dataEsim, ...dataServ];
+      const filtrados = todos.filter(item => item.cliente.trim() === clienteSel);
+
+      let totalServ = filtrados.length;
+      let totalFact = 0, totalCobr = 0, totalDebe = 0;
+
+      tbody.innerHTML = filtrados.map(fila => {
+        totalFact += fila.venta;
+        if(fila.pago === 'pagado') totalCobr += fila.venta;
+        else totalDebe += fila.venta;
+
+        let origen = 'NO REG';
+        if(dataEsim.includes(fila)) origen = 'E-SIM';
+        if(dataServ.includes(fila)) origen = 'SERVICIO';
+
+        return `
+          <tr>
+            <td>${fila.fecha}</td>
+            <td><span class="badge-origen">${origen}</span></td>
+            <td>${fila.operador} / ${fila.ref}</td>
+            <td><span class="cell-select ${fila.estado === 'exitoso' ? 'status-exitoso' : (fila.estado === 'rechazado' ? 'status-rechazado' : 'status-proceso')}">${fila.estado.toUpperCase()}</span></td>
+            <td class="money-text">${formatCOP(fila.venta)}</td>
+            <td><span class="cell-select ${fila.pago === 'pagado' ? 'pago-pagado' : 'pago-no-pagado'}">${fila.pago.toUpperCase()}</span></td>
+          </tr>
+        `;
+      }).join('');
+
+      document.getElementById('aud-serv').textContent = totalServ;
+      document.getElementById('aud-fact').textContent = formatCOP(totalFact);
+      document.getElementById('aud-cobr').textContent = formatCOP(totalCobr);
+      document.getElementById('aud-debe').textContent = formatCOP(totalDebe);
     }
 
     // Iniciar
