@@ -10,7 +10,6 @@
       --primary: #0f172a; 
       --accent: #c81d4e; 
       --bg-body: #f8fafc; 
-      --bg-card: #ffffff;
       --border: #cbd5e1; 
       --text-main: #1e293b; 
       --text-muted: #64748b;
@@ -20,7 +19,7 @@
       --danger-bg: #fee2e2; 
       --warning: #b45309; 
       --warning-bg: #fef3c7;
-      --row-alt: #e8eef5; /* Color de fila intercalada tipo Excel */
+      --row-alt: #e8eef5;
     }
 
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -34,8 +33,9 @@
     .brand { padding: 15px; border-bottom: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center; background: white; }
     .brand img { width: 100%; max-width: 140px; height: auto; object-fit: contain; }
     .nav-list { padding: 10px; display: flex; flex-direction: column; gap: 4px; }
-    .nav-item { padding: 8px 12px; border-radius: 4px; color: rgba(255,255,255,0.8); text-decoration: none; cursor: pointer; font-weight: 600; display: flex; justify-content: space-between; }
+    .nav-item { padding: 10px 12px; border-radius: 4px; color: rgba(255,255,255,0.8); text-decoration: none; cursor: pointer; font-weight: 600; display: flex; justify-content: space-between; transition: all 0.2s; }
     .nav-item:hover, .nav-item.active { background: rgba(255,255,255,0.15); color: white; }
+    .nav-item.active { background: #ffffff; color: #6b0d29; font-weight: 700; }
 
     /* --- MAIN CONTENT --- */
     .main-content { flex: 1; display: flex; flex-direction: column; background: white; }
@@ -44,9 +44,13 @@
     .page-header { padding: 15px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
     .page-header h1 { margin: 0; font-size: 18px; font-weight: 800; color: var(--primary); }
     .btn { padding: 8px 14px; border-radius: 4px; font-size: 12px; font-weight: bold; cursor: pointer; border: none; background: var(--primary); color: white; }
+    .btn:hover { background: #1e293b; }
+
+    /* --- CONTENEDORES DE VISTA --- */
+    .vista { display: none; flex: 1; overflow: auto; }
+    .vista.active { display: block; }
 
     /* --- TABLA ESTILO EXCEL --- */
-    .table-container { flex: 1; overflow: auto; }
     table { width: 100%; border-collapse: collapse; min-width: 1100px; }
     
     th { 
@@ -101,7 +105,7 @@
       font-weight: 700;
       cursor: pointer;
       outline: none;
-      appearance: none; /* Quita la flecha por defecto */
+      appearance: none;
       -webkit-appearance: none;
       text-align: center;
     }
@@ -118,6 +122,7 @@
     /* Texto de moneda */
     .money-text { font-family: monospace; font-size: 11.5px; font-weight: 600; }
 
+    .badge-origen { font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 4px; background: #e2e8f0; color: #334155; text-transform: uppercase; }
   </style>
 </head>
 <body>
@@ -126,131 +131,79 @@
     <!-- SIDEBAR -->
     <aside class="sidebar">
       <div class="brand">
-        <!-- Aquí va tu logo -->
         <img src="logo1.jpg" alt="Zona GSM" onerror="this.src='https://via.placeholder.com/140x50?text=Zona+GSM'">
       </div>
       <nav class="nav-list">
-        <a class="nav-item active">No Registros</a>
-        <a class="nav-item">E-SIM</a>
-        <a class="nav-item">Servicios</a>
+        <a class="nav-item active" id="tab-noreg" onclick="cambiarVista('noreg', this)">No Registros</a>
+        <a class="nav-item" id="tab-esim" onclick="cambiarVista('esim', this)">E-SIM</a>
+        <a class="nav-item" id="tab-serv" onclick="cambiarVista('serv', this)">Servicios</a>
+        <a class="nav-item" id="tab-cons" onclick="cambiarVista('cons', this)">Consolidado</a>
       </nav>
     </aside>
 
     <!-- MAIN -->
     <main class="main-content">
       <header class="page-header">
-        <h1>No Registros</h1>
-        <button class="btn" onclick="agregarFila()">+ Añadir Fila</button>
+        <h1 id="tituloPagina">No Registros</h1>
+        <button class="btn" onclick="agregarFilaActual()">+ Añadir Fila</button>
       </header>
 
-      <div class="table-container">
+      <!-- VISTA 1: NO REGISTROS -->
+      <div id="vista-noreg" class="vista active">
         <table>
           <thead>
             <tr>
-              <th>Fecha</th>
-              <th>Cliente</th>
-              <th>IMEI</th>
-              <th>Operador</th>
-              <th>Costo</th>
-              <th>Venta</th>
-              <th>Ganancia</th>
-              <th>Estado</th>
-              <th>Pagado</th>
+              <th>Fecha</th><th>Cliente</th><th>IMEI</th><th>Operador</th>
+              <th>Costo</th><th>Venta</th><th>Ganancia</th><th>Estado</th><th>Pagado</th>
             </tr>
           </thead>
-          <tbody id="tablaBody">
-            <!-- FILA DE EJEMPLO 1 (Exitoso / Pagado) -->
-            <tr>
-              <td><input type="date" class="cell-input" value="2026-11-28"></td>
-              <td><input type="text" class="cell-input" placeholder="Nombre cliente" value="Cliente Ejemplo 1"></td>
-              <td><input type="text" class="cell-input imei-exitoso" placeholder="IMEI" value="867516062071482"></td>
-              <td>
-                <select class="cell-select">
-                  <option>Claro</option>
-                  <option>Tigo</option>
-                  <option>Movistar</option>
-                  <option>WOM</option>
-                </select>
-              </td>
-              <td><input type="number" class="cell-input money-text" placeholder="0" value="8000"></td>
-              <td><input type="number" class="cell-input money-text" placeholder="0" value="15000"></td>
-              <td><input type="text" class="cell-input money-text" placeholder="0" value="7000" readonly style="background:#f8fafc;"></td>
-              <td>
-                <select class="cell-select status-exitoso" onchange="actualizarColorEstado(this)">
-                  <option value="exitoso" selected>EXITOSO</option>
-                  <option value="rechazado">RECHAZADO</option>
-                  <option value="proceso">EN PROCESO</option>
-                </select>
-              </td>
-              <td>
-                <select class="cell-select pago-pagado" onchange="actualizarColorPago(this)">
-                  <option value="pagado" selected>PAGADO</option>
-                  <option value="no-pagado">NO PAGADO</option>
-                </select>
-              </td>
-            </tr>
+          <tbody id="tbody-noreg">
+            <!-- Filas de No Registros se cargarán aquí -->
+          </tbody>
+        </table>
+      </div>
 
-            <!-- FILA DE EJEMPLO 2 (Rechazado / No Pagado) -->
+      <!-- VISTA 2: E-SIM -->
+      <div id="vista-esim" class="vista">
+        <table>
+          <thead>
             <tr>
-              <td><input type="date" class="cell-input" value="2026-11-28"></td>
-              <td><input type="text" class="cell-input" placeholder="Nombre cliente" value="Cliente Ejemplo 2"></td>
-              <td><input type="text" class="cell-input imei-rechazado" placeholder="IMEI" value="359933381850048"></td>
-              <td>
-                <select class="cell-select">
-                  <option>Claro</option>
-                  <option selected>Tigo</option>
-                  <option>Movistar</option>
-                  <option>WOM</option>
-                </select>
-              </td>
-              <td><input type="number" class="cell-input money-text" placeholder="0" value="7152"></td>
-              <td><input type="number" class="cell-input money-text" placeholder="0" value="0"></td>
-              <td><input type="text" class="cell-input money-text" placeholder="0" value="-7152" readonly style="background:#f8fafc; color:red;"></td>
-              <td>
-                <select class="cell-select status-rechazado" onchange="actualizarColorEstado(this)">
-                  <option value="exitoso">EXITOSO</option>
-                  <option value="rechazado" selected>RECHAZADO</option>
-                  <option value="proceso">EN PROCESO</option>
-                </select>
-              </td>
-              <td>
-                <select class="cell-select pago-no-pagado" onchange="actualizarColorPago(this)">
-                  <option value="pagado">PAGADO</option>
-                  <option value="no-pagado" selected>NO PAGADO</option>
-                </select>
-              </td>
+              <th>Fecha</th><th>Cliente</th><th>N° E-SIM / QR</th><th>Operador</th>
+              <th>Costo</th><th>Venta</th><th>Ganancia</th><th>Estado</th><th>Pagado</th>
             </tr>
+          </thead>
+          <tbody id="tbody-esim">
+            <!-- Filas de E-SIM se cargarán aquí -->
+          </tbody>
+        </table>
+      </div>
 
-            <!-- FILA DE EJEMPLO 3 (En proceso) -->
+      <!-- VISTA 3: SERVICIOS -->
+      <div id="vista-serv" class="vista">
+        <table>
+          <thead>
             <tr>
-              <td><input type="date" class="cell-input" value="2026-11-28"></td>
-              <td><input type="text" class="cell-input" placeholder="Nombre cliente" value="Cliente Ejemplo 3"></td>
-              <td><input type="text" class="cell-input" placeholder="IMEI" value="863931080926191"></td>
-              <td>
-                <select class="cell-select">
-                  <option selected>Movistar</option>
-                  <option>Claro</option>
-                  <option>Tigo</option>
-                  <option>WOM</option>
-                </select>
-              </td>
-              <td><input type="number" class="cell-input money-text" placeholder="0" value="5000"></td>
-              <td><input type="number" class="cell-input money-text" placeholder="0" value="15000"></td>
-              <td><input type="text" class="cell-input money-text" placeholder="0" value="10000" readonly style="background:#f8fafc;"></td>
-              <td>
-                <select class="cell-select status-proceso" onchange="actualizarColorEstado(this)">
-                  <option value="exitoso">EXITOSO</option>
-                  <option value="rechazado">RECHAZADO</option>
-                  <option value="proceso" selected>EN PROCESO</option>
-                </select>
-              </td>
-              <td>
-                <select class="cell-select" onchange="actualizarColorPago(this)">
-                  <option value="pagado">PAGADO</option>
-                  <option value="no-pagado" selected>NO PAGADO</option>
-                </select>
-              </td>
+              <th>Fecha</th><th>Cliente</th><th>Servicio Realizado</th>
+              <th>Costo</th><th>Venta</th><th>Ganancia</th><th>Estado</th><th>Pagado</th>
             </tr>
+          </thead>
+          <tbody id="tbody-serv">
+            <!-- Filas de Servicios se cargarán aquí -->
+          </tbody>
+        </table>
+      </div>
+
+      <!-- VISTA 4: CONSOLIDADO -->
+      <div id="vista-cons" class="vista">
+        <table>
+          <thead>
+            <tr>
+              <th>Fecha</th><th>Origen</th><th>Cliente</th><th>Detalle / Ref</th>
+              <th>Costo</th><th>Venta</th><th>Ganancia</th><th>Estado</th><th>Pagado</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-cons">
+            <!-- Todas las filas juntas se cargarán aquí -->
           </tbody>
         </table>
       </div>
@@ -258,73 +211,176 @@
   </div>
 
   <script>
-    // Función para cambiar el color del desplegable de ESTADO y afectar el IMEI
+    // --- DATOS SIMULADOS (Luego los conectas a tu Worker) ---
+    let dataNoreg = [
+      { id: 1, fecha: '2026-11-28', cliente: 'Cliente 1', ref: '867516062071482', operador: 'Claro', costo: 8000, venta: 15000, estado: 'exitoso', pago: 'pagado' },
+      { id: 2, fecha: '2026-11-28', cliente: 'Cliente 2', ref: '359933381850048', operador: 'Tigo', costo: 7152, venta: 0, estado: 'rechazado', pago: 'no-pagado' }
+    ];
+
+    let dataEsim = [
+      { id: 3, fecha: '2026-11-28', cliente: 'Cliente 3', ref: 'ESIM-1234', operador: 'Movistar', costo: 5000, venta: 15000, estado: 'exitoso', pago: 'no-pagado' }
+    ];
+
+    let dataServ = [
+      { id: 4, fecha: '2026-11-28', cliente: 'Cliente 4', ref: 'Desbloqueo FRP', costo: 0, venta: 20000, estado: 'proceso', pago: 'pagado' }
+    ];
+
+    let vistaActual = 'noreg';
+
+    // Función para cambiar de pestaña
+    function cambiarVista(vista, element) {
+      vistaActual = vista;
+      
+      // Actualizar clases del menú
+      document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+      if(element) element.classList.add('active');
+
+      // Ocultar todas las tablas y mostrar la seleccionada
+      document.querySelectorAll('.vista').forEach(el => el.classList.remove('active'));
+      document.getElementById('vista-' + vista).classList.add('active');
+
+      // Cambiar título
+      const titulos = { noreg: 'No Registros', esim: 'E-SIM', serv: 'Servicios', cons: 'Consolidado Global' };
+      document.getElementById('tituloPagina').textContent = titulos[vista];
+
+      renderTablas();
+    }
+
+    // Función central que renderiza todas las tablas
+    function renderTablas() {
+      // Render No Registros
+      document.getElementById('tbody-noreg').innerHTML = dataNoreg.map(fila => crearFilaHTML(fila, 'noreg')).join('');
+
+      // Render E-SIM
+      document.getElementById('tbody-esim').innerHTML = dataEsim.map(fila => crearFilaHTML(fila, 'esim')).join('');
+
+      // Render Servicios
+      document.getElementById('tbody-serv').innerHTML = dataServ.map(fila => crearFilaHTML(fila, 'serv')).join('');
+
+      // Render Consolidado (Juntamos todos los datos y los ordenamos por fecha)
+      const todo = [...dataNoreg, ...dataEsim, ...dataServ];
+      todo.sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+      document.getElementById('tbody-cons').innerHTML = todo.map(fila => crearFilaConsolidada(fila)).join('');
+    }
+
+    // Genera el HTML de una fila normal (según su pestaña)
+    function crearFilaHTML(fila, tipo) {
+      let imeiClass = fila.estado === 'exitoso' ? 'imei-exitoso' : (fila.estado === 'rechazado' ? 'imei-rechazado' : '');
+      
+      let operadorSelect = '';
+      if(tipo !== 'serv') {
+        operadorSelect = `
+          <td>
+            <select class="cell-select">
+              <option ${fila.operador === 'Claro' ? 'selected' : ''}>Claro</option>
+              <option ${fila.operador === 'Tigo' ? 'selected' : ''}>Tigo</option>
+              <option ${fila.operador === 'Movistar' ? 'selected' : ''}>Movistar</option>
+              <option ${fila.operador === 'WOM' ? 'selected' : ''}>WOM</option>
+            </select>
+          </td>
+        `;
+      }
+
+      return `
+        <tr>
+          <td><input type="date" class="cell-input" value="${fila.fecha}"></td>
+          <td><input type="text" class="cell-input" value="${fila.cliente}"></td>
+          <td><input type="text" class="cell-input ${imeiClass}" value="${fila.ref}"></td>
+          ${operadorSelect}
+          <td><input type="number" class="cell-input money-text" value="${fila.costo}"></td>
+          <td><input type="number" class="cell-input money-text" value="${fila.venta}"></td>
+          <td><input type="text" class="cell-input money-text" value="${fila.venta - fila.costo}" readonly style="background:#f8fafc;"></td>
+          <td>
+            <select class="cell-select ${fila.estado === 'exitoso' ? 'status-exitoso' : (fila.estado === 'rechazado' ? 'status-rechazado' : 'status-proceso')}" onchange="actualizarColorEstado(this)">
+              <option value="exitoso" ${fila.estado === 'exitoso' ? 'selected' : ''}>EXITOSO</option>
+              <option value="rechazado" ${fila.estado === 'rechazado' ? 'selected' : ''}>RECHAZADO</option>
+              <option value="proceso" ${fila.estado === 'proceso' ? 'selected' : ''}>EN PROCESO</option>
+            </select>
+          </td>
+          <td>
+            <select class="cell-select ${fila.pago === 'pagado' ? 'pago-pagado' : 'pago-no-pagado'}" onchange="actualizarColorPago(this)">
+              <option value="pagado" ${fila.pago === 'pagado' ? 'selected' : ''}>PAGADO</option>
+              <option value="no-pagado" ${fila.pago === 'no-pagado' ? 'selected' : ''}>NO PAGADO</option>
+            </select>
+          </td>
+        </tr>
+      `;
+    }
+
+    // Genera el HTML para la tabla consolidada (incluye columna Origen)
+    function crearFilaConsolidada(fila) {
+      let origen = 'NO REG';
+      if(dataEsim.includes(fila)) origen = 'E-SIM';
+      if(dataServ.includes(fila)) origen = 'SERVICIO';
+
+      let imeiClass = fila.estado === 'exitoso' ? 'imei-exitoso' : (fila.estado === 'rechazado' ? 'imei-rechazado' : '');
+
+      return `
+        <tr>
+          <td><input type="date" class="cell-input" value="${fila.fecha}"></td>
+          <td><span class="badge-origen">${origen}</span></td>
+          <td><input type="text" class="cell-input" value="${fila.cliente}"></td>
+          <td><input type="text" class="cell-input ${imeiClass}" value="${fila.ref}"></td>
+          <td><input type="number" class="cell-input money-text" value="${fila.costo}"></td>
+          <td><input type="number" class="cell-input money-text" value="${fila.venta}"></td>
+          <td><input type="text" class="cell-input money-text" value="${fila.venta - fila.costo}" readonly style="background:#f8fafc;"></td>
+          <td>
+            <span class="cell-select ${fila.estado === 'exitoso' ? 'status-exitoso' : (fila.estado === 'rechazado' ? 'status-rechazado' : 'status-proceso')}">
+              ${fila.estado.toUpperCase()}
+            </span>
+          </td>
+          <td>
+            <span class="cell-select ${fila.pago === 'pagado' ? 'pago-pagado' : 'pago-no-pagado'}">
+              ${fila.pago.toUpperCase()}
+            </span>
+          </td>
+        </tr>
+      `;
+    }
+
+    // Lógica de colores dinámicos
     function actualizarColorEstado(select) {
-      // Limpiar clases previas
       select.classList.remove('status-exitoso', 'status-rechazado', 'status-proceso');
-      
       const fila = select.closest('tr');
-      const inputImei = fila.querySelector('td:nth-child(3) input');
+      const inputRef = fila.querySelector('td:nth-child(3) input');
       
-      inputImei.classList.remove('imei-exitoso', 'imei-rechazado');
+      if(inputRef) {
+        inputRef.classList.remove('imei-exitoso', 'imei-rechazado');
+      }
 
       if (select.value === 'exitoso') {
         select.classList.add('status-exitoso');
-        inputImei.classList.add('imei-exitoso');
+        if(inputRef) inputRef.classList.add('imei-exitoso');
       } else if (select.value === 'rechazado') {
         select.classList.add('status-rechazado');
-        inputImei.classList.add('imei-rechazado');
+        if(inputRef) inputRef.classList.add('imei-rechazado');
       } else {
         select.classList.add('status-proceso');
       }
     }
 
-    // Función para cambiar el color del desplegable de PAGADO
     function actualizarColorPago(select) {
       select.classList.remove('pago-pagado', 'pago-no-pagado');
-      
-      if (select.value === 'pagado') {
-        select.classList.add('pago-pagado');
-      } else {
-        select.classList.add('pago-no-pagado');
-      }
+      if (select.value === 'pagado') select.classList.add('pago-pagado');
+      else select.classList.add('pago-no-pagado');
     }
 
-    // Función básica para agregar una fila vacía
-    function agregarFila() {
-      const tbody = document.getElementById('tablaBody');
-      const nuevaFila = document.createElement('tr');
-      nuevaFila.innerHTML = `
-        <td><input type="date" class="cell-input" value="${new Date().toISOString().split('T')[0]}"></td>
-        <td><input type="text" class="cell-input" placeholder="Nombre cliente"></td>
-        <td><input type="text" class="cell-input" placeholder="IMEI"></td>
-        <td>
-          <select class="cell-select">
-            <option>Claro</option>
-            <option>Tigo</option>
-            <option>Movistar</option>
-            <option>WOM</option>
-          </select>
-        </td>
-        <td><input type="number" class="cell-input money-text" placeholder="0" value="0"></td>
-        <td><input type="number" class="cell-input money-text" placeholder="0" value="0"></td>
-        <td><input type="text" class="cell-input money-text" placeholder="0" value="0" readonly style="background:#f8fafc;"></td>
-        <td>
-          <select class="cell-select status-proceso" onchange="actualizarColorEstado(this)">
-            <option value="exitoso">EXITOSO</option>
-            <option value="rechazado">RECHAZADO</option>
-            <option value="proceso" selected>EN PROCESO</option>
-          </select>
-        </td>
-        <td>
-          <select class="cell-select" onchange="actualizarColorPago(this)">
-            <option value="pagado">PAGADO</option>
-            <option value="no-pagado" selected>NO PAGADO</option>
-          </select>
-        </td>
-      `;
-      tbody.appendChild(nuevaFila);
+    // Añadir fila a la vista actual
+    function agregarFilaActual() {
+      const nuevaFila = { id: Date.now(), fecha: new Date().toISOString().split('T')[0], cliente: '', ref: '', operador: 'Claro', costo: 0, venta: 0, estado: 'proceso', pago: 'no-pagado' };
+      
+      if (vistaActual === 'noreg') dataNoreg.unshift(nuevaFila);
+      else if (vistaActual === 'esim') dataEsim.unshift(nuevaFila);
+      else if (vistaActual === 'serv') dataServ.unshift(nuevaFila);
+      else {
+        alert("Para añadir un registro, ve a la pestaña específica (No Registros, E-SIM o Servicios).");
+        return;
+      }
+      renderTablas();
     }
+
+    // Iniciar
+    renderTablas();
   </script>
 </body>
 </html>
