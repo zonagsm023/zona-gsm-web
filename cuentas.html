@@ -1,493 +1,2495 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es-MX">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Zona GSM — Gestor de Cuentas</title>
+  <title>Control Zona GSM • Sistema Integral de Gestión</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&family=Roboto:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
   <style>
-    /* --- VARIABLES Y ESTILOS BASE --- */
     :root {
-      --primary: #0f172a; 
-      --accent: #c81d4e; 
-      --bg-body: #f8fafc; 
-      --border: #cbd5e1; 
-      --text-main: #1e293b; 
-      --text-muted: #64748b;
-      --success: #15803d; 
-      --success-bg: #dcfce7; 
-      --danger: #b91c1c; 
-      --danger-bg: #fee2e2; 
-      --warning: #b45309; 
-      --warning-bg: #fef3c7;
-      --row-alt: #e8eef5;
+      /* Paleta Corporativa Azul Marino */
+      --bg-app: #F0F3F8;
+      --bg-title: #FFFFFF;
+      --text-title: #253E71;
+      --text-subtitle: #717E8B;
+      --bg-kpi-label: #ECF1F8;
+      --text-kpi-label: #425E91;
+      --bg-kpi-val: #F7F8FF;
+      --text-kpi-val: #25334B;
+      --bg-thead: #435E91;
+      --text-thead: #FFFFFF;
+      --border-grid: #D5DCE6;
+      
+      /* Alertas */
+      --bg-alert-red: #FCE8E8;
+      --text-alert-red: #9B1C1C;
+      --bg-alert-green: #EAF7EE;
+      --text-alert-green: #137133;
+      --bg-alert-green-alt: #EBFDF4;
+      --text-alert-green-alt: #065F46;
+      --bg-alert-amber: #FFF2CC;
+      --text-alert-amber: #A54C0C;
+
+      /* Tema Oscuro (Gastos Personales / Precios Motorola) */
+      --dark-banner: #09182E;
+      --dark-banner-alt: #0F162A;
+      --dark-header: #1E293A;
+      --dark-header-blue: #1E3989;
     }
 
-    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background: var(--bg-body); margin: 0; color: var(--text-main); overflow: hidden; font-size: 12px; }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
 
-    /* --- APP CONTAINER --- */
-    .app-container { display: flex; height: 100vh; width: 100vw; }
+    body {
+      font-family: 'Roboto', Arial, sans-serif;
+      background-color: var(--bg-app);
+      color: #1F2937;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
 
-    /* --- SIDEBAR (Logo y Menú) --- */
-    .sidebar { width: 200px; background: #6b0d29; color: white; display: flex; flex-direction: column; flex-shrink: 0; }
-    .brand { padding: 15px; border-bottom: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center; background: white; }
-    .brand img { width: 100%; max-width: 140px; height: auto; object-fit: contain; }
-    .nav-list { padding: 10px; display: flex; flex-direction: column; gap: 4px; }
-    .nav-item { padding: 10px 12px; border-radius: 4px; color: rgba(255,255,255,0.8); text-decoration: none; cursor: pointer; font-weight: 600; display: flex; justify-content: space-between; align-items: center; transition: all 0.2s; }
-    .nav-item:hover, .nav-item.active { background: rgba(255,255,255,0.15); color: white; }
-    .nav-item.active { background: #ffffff; color: #6b0d29; font-weight: 700; }
-    .badge { background: rgba(255,255,255,0.2); padding: 2px 6px; border-radius: 10px; font-size: 10px; font-weight: bold; }
-    .nav-item.active .badge { background: #e2e8f0; color: #0f172a; }
+    /* Barra Superior de la Aplicación Web */
+    .top-bar {
+      background: #1B2A46;
+      color: #FFFFFF;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #0F172A;
+      flex-shrink: 0;
+    }
 
-    /* --- MAIN CONTENT --- */
-    .main-content { flex: 1; display: flex; flex-direction: column; background: white; }
-    
-    /* Header de la página */
-    .page-header { padding: 15px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
-    .page-header h1 { margin: 0; font-size: 18px; font-weight: 800; color: var(--primary); }
-    .btn { padding: 8px 14px; border-radius: 4px; font-size: 12px; font-weight: bold; cursor: pointer; border: none; background: var(--primary); color: white; }
-    .btn:hover { background: #1e293b; }
+    .brand-area {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
 
-    /* --- CONTENEDORES DE VISTA --- */
-    .vista { display: none; flex: 1; overflow: auto; padding: 20px; }
-    .vista.active { display: block; }
-    
-    /* --- TABLA ESTILO EXCEL --- */
-    table { width: 100%; border-collapse: collapse; min-width: 1000px; background: white; }
-    th { background: #1e3a5f; color: white; font-weight: 700; font-size: 11px; padding: 8px 10px; text-align: left; border: 1px solid #0f172a; text-transform: uppercase; position: sticky; top: 0; z-index: 10; }
-    td { padding: 4px 8px; border: 1px solid var(--border); vertical-align: middle; height: 32px; }
-    tbody tr:nth-child(even) { background-color: var(--row-alt); }
-    tbody tr:nth-child(odd) { background-color: #ffffff; }
-    tbody tr:hover { background-color: #d1d9e6; }
+    .brand-badge {
+      background: #435E91;
+      color: #FFFFFF;
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 4px 8px;
+      border-radius: 4px;
+      letter-spacing: 0.5px;
+    }
 
-    /* Inputs dentro de la tabla */
-    .cell-input { width: 100%; padding: 4px; border: 1px solid transparent; background: transparent; font-size: 11.5px; font-weight: 500; color: var(--text-main); outline: none; }
-    .cell-input:focus, .cell-select:focus { background: white; border: 1px solid var(--accent); }
-    .cell-select { width: 100%; padding: 4px; border: 1px solid transparent; background: transparent; font-size: 11px; font-weight: 700; cursor: pointer; outline: none; appearance: none; -webkit-appearance: none; text-align: center; }
+    .brand-title {
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 700;
+      font-size: 14px;
+    }
 
-    /* Colores Condicionales */
-    .status-exitoso, .pago-pagado { background-color: var(--success-bg) !important; color: var(--success) !important; font-weight: 800; }
-    .status-rechazado, .pago-no-pagado { background-color: var(--danger-bg) !important; color: var(--danger) !important; font-weight: 800; }
-    .status-proceso { background-color: var(--warning-bg) !important; color: var(--warning) !important; font-weight: 800; }
-    .imei-exitoso { color: var(--success) !important; font-weight: 700; }
-    .imei-rechazado { color: var(--danger) !important; font-weight: 700; text-decoration: line-through; }
-    .money-text { font-family: monospace; font-size: 11.5px; font-weight: 600; }
-    .badge-origen { font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 4px; background: #e2e8f0; color: #334155; text-transform: uppercase; }
+    .meta-controls {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+    }
 
-    /* --- ESTILOS ESPECÍFICOS PARA LA VISTA CLIENTES --- */
-    .clientes-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
-    
-    /* Tabla superior de resumen */
-    .clientes-resumen-table th { background: #1e3a5f; color: white; text-align: center; }
-    .clientes-resumen-table td { text-align: center; font-weight: 600; }
-    .clientes-resumen-table td.alert { color: var(--danger); font-weight: 800; }
+    .trm-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255,255,255,0.1);
+      padding: 4px 10px;
+      border-radius: 4px;
+      font-family: 'Montserrat', sans-serif;
+    }
 
-    /* Panel de auditoría derecha */
-    .auditoria-panel { border: 1px solid var(--border); border-radius: 6px; background: #f8fafc; overflow: hidden; }
-    .auditoria-header { background: #1e3a5f; color: white; padding: 10px; font-size: 12px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
-    .auditoria-top { padding: 10px; background: white; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-    .auditoria-top select { flex: 1; padding: 6px; border: 1px solid var(--border); border-radius: 4px; font-weight: 700; color: var(--primary); }
-    .auditoria-stats { display: flex; gap: 10px; }
-    .auditoria-stat { background: #f1f5f9; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border); font-size: 10px; text-align: center; }
-    .auditoria-stat strong { display: block; font-size: 12px; color: var(--primary); }
-    
-    /* Tabla interior de la auditoría */
-    .auditoria-table th { background: #e2e8f0; color: #0f172a; font-size: 10px; }
-    .auditoria-table td { font-size: 11px; }
+    .trm-box input {
+      width: 78px;
+      background: #FFFFFF;
+      color: #1B2A46;
+      border: none;
+      border-radius: 3px;
+      padding: 2px 6px;
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 700;
+      font-size: 12px;
+      text-align: right;
+    }
+
+    .btn-action {
+      background: #2563EB;
+      color: #FFFFFF;
+      border: none;
+      padding: 5px 12px;
+      border-radius: 4px;
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 600;
+      font-size: 11px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .btn-action:hover {
+      background: #1D4ED8;
+    }
+
+    .btn-danger {
+      background: #9B1C1C;
+    }
+    .btn-danger:hover {
+      background: #7F1D1D;
+    }
+
+    /* Contenedor Principal de Hoja de Cálculo */
+    .sheet-viewport {
+      flex: 1;
+      overflow: auto;
+      background: #FFFFFF;
+      position: relative;
+    }
+
+    .tab-panel {
+      display: none;
+      min-width: max-content;
+      padding-bottom: 40px;
+    }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    /* Sistema de Grilla Exacta tipo Google Sheets */
+    table.gs-grid {
+      border-collapse: collapse;
+      table-layout: fixed;
+      background: #FFFFFF;
+    }
+
+    table.gs-grid th,
+    table.gs-grid td {
+      border: 1px solid var(--border-grid);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      padding: 0 6px;
+      vertical-align: middle;
+    }
+
+    /* Estilos de Panel de Control Estándar (Filas 1 y 2) */
+    .panel-title-cell {
+      background-color: var(--bg-title);
+      color: var(--text-title);
+      font-family: 'Montserrat', sans-serif;
+      font-size: 11pt;
+      font-weight: 700;
+      text-align: center;
+      vertical-align: middle;
+    }
+
+    .panel-subtitle-cell {
+      background-color: var(--bg-title);
+      color: var(--text-subtitle);
+      font-family: 'Roboto', sans-serif;
+      font-size: 9pt;
+      font-weight: 700;
+      text-align: center;
+      vertical-align: middle;
+    }
+
+    .kpi-label {
+      background-color: var(--bg-kpi-label);
+      color: var(--text-kpi-label);
+      font-family: 'Montserrat', sans-serif;
+      font-size: 9pt;
+      font-weight: 700;
+      text-align: center;
+      vertical-align: middle;
+    }
+
+    .kpi-value {
+      background-color: var(--bg-kpi-val);
+      color: var(--text-kpi-val);
+      font-family: 'Montserrat', sans-serif;
+      font-size: 11.5pt;
+      font-weight: 700;
+      text-align: center;
+      vertical-align: middle;
+    }
+
+    .kpi-red-label {
+      background-color: var(--bg-alert-red) !important;
+      color: var(--text-alert-red) !important;
+    }
+
+    .kpi-red-val {
+      background-color: var(--bg-alert-red) !important;
+      color: var(--text-alert-red) !important;
+    }
+
+    .kpi-green-val {
+      background-color: var(--bg-alert-green-alt) !important;
+      color: var(--text-alert-green-alt) !important;
+    }
+
+    /* Encabezados de Tabla Operativa */
+    .thead-corp th {
+      background-color: var(--bg-thead);
+      color: var(--text-thead);
+      font-family: 'Montserrat', sans-serif;
+      font-size: 10pt;
+      font-weight: 700;
+      text-align: center;
+      white-space: normal;
+      line-height: 1.15;
+    }
+
+    /* Filas Congeladas simuladas */
+    .sticky-r1 { position: sticky; top: 0; z-index: 20; }
+    .sticky-r2 { position: sticky; top: 30px; z-index: 20; }
+    .sticky-r3 { position: sticky; top: 62px; z-index: 20; }
+    .sticky-r4 { position: sticky; top: 76px; z-index: 20; }
+
+    /* Celdas editables y formatos */
+    td.editable {
+      font-family: 'Roboto', sans-serif;
+      font-size: 10pt;
+      cursor: text;
+      transition: background 0.1s;
+    }
+
+    td.editable:hover {
+      background-color: #F4F7FC;
+    }
+
+    td.editable:focus {
+      outline: 2px solid #2563EB;
+      outline-offset: -2px;
+      background-color: #FFFFFF;
+      z-index: 5;
+      position: relative;
+    }
+
+    td.formula-cell {
+      font-family: 'Roboto', sans-serif;
+      font-size: 10pt;
+      background-color: #FAFBFD;
+      color: #1E293B;
+    }
+
+    .font-arial-10 {
+      font-family: 'Arial', sans-serif !important;
+      font-size: 10pt !important;
+    }
+
+    .text-center { text-align: center; }
+    .text-left { text-align: left; }
+    .text-right { text-align: right; }
+    .wrap-text { white-space: normal !important; line-height: 1.2; }
+
+    /* Selects integrados en celdas */
+    select.cell-select {
+      width: 100%;
+      height: 100%;
+      border: none;
+      background: transparent;
+      font-family: 'Roboto', sans-serif;
+      font-size: 9.5pt;
+      font-weight: 600;
+      text-align: center;
+      cursor: pointer;
+      outline: none;
+    }
+
+    /* Badges de Estado */
+    .status-pagado, .status-exitoso, .status-aldia, .status-ok {
+      background-color: #EAF7EE !important;
+      color: #137133 !important;
+      font-weight: 700;
+    }
+
+    .status-pendiente, .status-nopagado, .status-consaldo, .status-vetado {
+      background-color: #FCE8E8 !important;
+      color: #9B1C1C !important;
+      font-weight: 700;
+    }
+
+    .status-proceso, .status-parcial {
+      background-color: #FFF2CC !important;
+      color: #A54C0C !important;
+      font-weight: 700;
+    }
+
+    /* Separador semanal en Consolidado */
+    tr.week-separator td {
+      background-color: #E2E8F0 !important;
+      color: #1E293B !important;
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 700;
+      font-size: 9pt;
+      text-align: center;
+      height: 24px !important;
+    }
+
+    /* ============================================================
+       ESTILOS ESPECÍFICOS PESTAÑA 8: GASTOS PERSONALES (TEMA OSCURO)
+       ============================================================ */
+    .gp-banner {
+      background-color: #09182E;
+      color: #FFFFFF;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 13pt;
+      font-weight: 700;
+      text-align: center;
+    }
+    .gp-group-header {
+      background-color: #1E3989;
+      color: #FFFFFF;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 10pt;
+      font-weight: 700;
+      text-align: center;
+    }
+    .gp-kpi-label {
+      background-color: #EEF6FF;
+      color: #1E3989;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 9pt;
+      font-weight: 700;
+      text-align: center;
+    }
+    .gp-kpi-val {
+      background-color: #FFFFFF;
+      color: #1E293B;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 11pt;
+      font-weight: 700;
+      text-align: center;
+    }
+    .gp-kpi-green {
+      background-color: #EBFDF4 !important;
+      color: #065F46 !important;
+    }
+    .gp-kpi-red {
+      background-color: #FFF2F2 !important;
+      color: #991926 !important;
+    }
+    .gp-note {
+      background-color: #F8F9FB;
+      color: #63748A;
+      font-family: 'Roboto', sans-serif;
+      font-size: 8pt;
+      font-style: italic;
+      text-align: center;
+    }
+    .gp-table-banner {
+      background-color: #0F162A;
+      color: #FFFFFF;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 10pt;
+      font-weight: 700;
+      text-align: left;
+      padding-left: 10px !important;
+    }
+    .gp-thead th {
+      background-color: #1E293A;
+      color: #FFFFFF;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 9pt;
+      font-weight: 700;
+      text-align: center;
+    }
+
+    /* ============================================================
+       ESTILOS ESPECÍFICOS PESTAÑA 9: CRIPTOMONEDAS
+       ============================================================ */
+    .crypto-kpi-lbl {
+      background-color: #E8EDF6;
+      color: #1E386B;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 9pt;
+      font-weight: 700;
+      text-align: center;
+      white-space: normal !important;
+    }
+    .crypto-kpi-val {
+      background-color: #FFFFFF;
+      color: #1E293B;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 11pt;
+      font-weight: 700;
+      text-align: center;
+    }
+    .crypto-bg-red { background-color: #FEF2F2 !important; color: #9B1C1C !important; }
+    .crypto-bg-cream { background-color: #FFF9EA !important; color: #92400E !important; }
+    .crypto-ctrl-head {
+      background-color: #1E283A;
+      color: #FFFFFF;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 10pt;
+      font-weight: 700;
+      text-align: center;
+    }
+    .crypto-ctrl-alert {
+      background-color: #FFF2CC;
+      color: #A54C0C;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 8.5pt;
+      font-weight: 700;
+      text-align: center;
+    }
+    .crypto-row-alt td { background-color: #E6EDF5; }
+
+    /* ============================================================
+       ESTILOS ESPECÍFICOS PESTAÑA 11: PRECIOS MOTOROLA - USD
+       ============================================================ */
+    .moto-banner {
+      background-color: #0F162A;
+      color: #FFFFFF;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 13pt;
+      font-weight: 700;
+      text-align: center;
+    }
+    .moto-sub {
+      background-color: #1E293A;
+      color: #D8E0EA;
+      font-family: 'Roboto', sans-serif;
+      font-size: 10pt;
+      text-align: center;
+    }
+    .moto-kpi-lbl {
+      background-color: #F0F5F8;
+      color: #334155;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 9pt;
+      font-weight: 700;
+      text-align: center;
+    }
+    .moto-kpi-val {
+      background-color: #FFFFFF;
+      color: #0F172A;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 11pt;
+      font-weight: 700;
+      text-align: center;
+    }
+
+    /* ============================================================
+       BARRA INFERIOR DE PESTAÑAS (ESTILO GOOGLE SHEETS)
+       ============================================================ */
+    .bottom-tabs-bar {
+      background: #E8ECF2;
+      border-top: 1px solid #CBD5E1;
+      display: flex;
+      align-items: center;
+      padding: 0 10px;
+      height: 36px;
+      overflow-x: auto;
+      flex-shrink: 0;
+      gap: 2px;
+    }
+
+    .bottom-tabs-bar::-webkit-scrollbar {
+      height: 4px;
+    }
+    .bottom-tabs-bar::-webkit-scrollbar-thumb {
+      background: #94A3B8;
+      border-radius: 2px;
+    }
+
+    .sheet-tab {
+      background: transparent;
+      border: none;
+      border-right: 1px solid #CBD5E1;
+      padding: 0 14px;
+      height: 100%;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 11px;
+      font-weight: 600;
+      color: #475569;
+      cursor: pointer;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s;
+    }
+
+    .sheet-tab:hover {
+      background: #DCE3EC;
+      color: #1E293B;
+    }
+
+    .sheet-tab.active {
+      background: #FFFFFF;
+      color: #253E71;
+      font-weight: 700;
+      border-top: 3px solid #435E91;
+      box-shadow: 0 -1px 3px rgba(0,0,0,0.05);
+    }
+
+    .tab-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #435E91;
+    }
+    .tab-dot.dark { background: #09182E; }
+    .tab-dot.red { background: #BF2626; }
+    .tab-dot.green { background: #137133; }
   </style>
 </head>
 <body>
 
-  <div class="app-container">
-    <!-- SIDEBAR -->
-    <aside class="sidebar">
-      <div class="brand">
-        <img src="logo1.jpg" alt="Zona GSM" onerror="this.src='https://via.placeholder.com/140x50?text=Zona+GSM'">
+  <!-- BARRA SUPERIOR DE CONTROL GLOBAL -->
+  <header class="top-bar">
+    <div class="brand-area">
+      <span class="brand-badge">ZONA GSM</span>
+      <span class="brand-title">Control Zona GSM • Libro Maestro</span>
+    </div>
+    <div class="meta-controls">
+      <div class="trm-box" title="Valor base TRM USD/COP usado en fórmulas">
+        <span>USD/COP: $</span>
+        <input type="number" id="globalUsdRate" value="3109.73" step="0.01" onchange="recalculateAll()">
       </div>
-      <nav class="nav-list">
-        <a class="nav-item active" id="tab-noreg" onclick="cambiarVista('noreg', this)">
-          No Registros <span class="badge" id="badge-noreg">0</span>
-        </a>
-        <a class="nav-item" id="tab-esim" onclick="cambiarVista('esim', this)">
-          E-SIM <span class="badge" id="badge-esim">0</span>
-        </a>
-        <a class="nav-item" id="tab-serv" onclick="cambiarVista('serv', this)">
-          Servicios <span class="badge" id="badge-serv">0</span>
-        </a>
-        <a class="nav-item" id="tab-proceso" onclick="cambiarVista('proceso', this)">
-          En Proceso <span class="badge" id="badge-proceso" style="background:#fef3c7; color:#b45309;">0</span>
-        </a>
-        <a class="nav-item" id="tab-clientes" onclick="cambiarVista('clientes', this)">
-          Clientes
-        </a>
-        <a class="nav-item" id="tab-cons" onclick="cambiarVista('cons', this)">
-          Consolidado
-        </a>
-      </nav>
-    </aside>
-
-    <!-- MAIN -->
-    <main class="main-content">
-      <header class="page-header">
-        <h1 id="tituloPagina">No Registros</h1>
-        <button class="btn" id="btnAgregar" onclick="agregarFilaActual()">+ Añadir Fila</button>
-      </header>
-
-      <!-- VISTA 1: NO REGISTROS -->
-      <div id="vista-noreg" class="vista active">
-        <table>
-          <thead><tr><th>Fecha</th><th>Cliente</th><th>IMEI</th><th>Operador</th><th>Costo</th><th>Venta</th><th>Ganancia</th><th>Estado</th><th>Pagado</th></tr></thead>
-          <tbody id="tbody-noreg"></tbody>
-        </table>
+      <div class="trm-box" title="Precio Mercado SOL/USD">
+        <span>SOL/USD: $</span>
+        <input type="number" id="globalSolRate" value="117.7568" step="0.01" onchange="recalculateAll()">
       </div>
+      <button class="btn-action" onclick="addRowToActiveTab()">+ Agregar Fila</button>
+      <button class="btn-action btn-danger" onclick="clearAllData()">Limpiar Registros</button>
+    </div>
+  </header>
 
-      <!-- VISTA 2: E-SIM -->
-      <div id="vista-esim" class="vista">
-        <table>
-          <thead><tr><th>Fecha</th><th>Cliente</th><th>N° E-SIM / QR</th><th>Operador</th><th>Costo</th><th>Venta</th><th>Ganancia</th><th>Estado</th><th>Pagado</th></tr></thead>
-          <tbody id="tbody-esim"></tbody>
-        </table>
-      </div>
+  <!-- ÁREA PRINCIPAL DE HOJAS DE CÁLCULO -->
+  <main class="sheet-viewport">
 
-      <!-- VISTA 3: SERVICIOS -->
-      <div id="vista-serv" class="vista">
-        <table>
-          <thead><tr><th>Fecha</th><th>Cliente</th><th>Servicio Realizado</th><th>Costo</th><th>Venta</th><th>Ganancia</th><th>Estado</th><th>Pagado</th></tr></thead>
-          <tbody id="tbody-serv"></tbody>
-        </table>
-      </div>
+    <!-- ==================================================================
+         PESTAÑA 1: NO REGISTROS
+         ================================================================== -->
+    <section id="tab-noregistros" class="tab-panel active">
+      <table class="gs-grid" id="table-noregistros">
+        <colgroup>
+          <col style="width:214px"><!-- A -->
+          <col style="width:108px"><!-- B -->
+          <col style="width:202px"><!-- C -->
+          <col style="width:138px"><!-- D -->
+          <col style="width:106px"><!-- E -->
+          <col style="width:104px"><!-- F -->
+          <col style="width:116px"><!-- G -->
+          <col style="width:126px"><!-- H -->
+          <col style="width:103px"><!-- I -->
+          <col style="width:121px"><!-- J -->
+          <col style="width:159px"><!-- K -->
+        </colgroup>
+        <thead>
+          <tr style="height:30px;" class="sticky-r1">
+            <td colspan="2" class="panel-title-cell">PANEL DE CONTROL</td>
+            <td class="kpi-label">DÓLAR (USD)</td>
+            <td class="kpi-label">SERVICIOS</td>
+            <td class="kpi-label">PENDIENTES</td>
+            <td class="kpi-label">COSTO TOTAL</td>
+            <td class="kpi-label">VENTAS TOTAL</td>
+            <td class="kpi-label">GANANCIA TOTAL</td>
+            <td class="kpi-label">POR COBRAR</td>
+            <td style="background:#ECF1F8;"></td>
+            <td style="background:#ECF1F8;"></td>
+          </tr>
+          <tr style="height:32px;" class="sticky-r2">
+            <td colspan="2" class="panel-subtitle-cell">Zona GSM • Resumen</td>
+            <td class="kpi-value" id="nr-kpi-usd">$3,110</td>
+            <td class="kpi-value" id="nr-kpi-serv">0</td>
+            <td class="kpi-value" id="nr-kpi-pend">0</td>
+            <td class="kpi-value" id="nr-kpi-costo">$0</td>
+            <td class="kpi-value" id="nr-kpi-venta">$0</td>
+            <td class="kpi-value" id="nr-kpi-gan">$0</td>
+            <td class="kpi-value" id="nr-kpi-cobrar">$0</td>
+            <td style="background:#F7F8FF;"></td>
+            <td style="background:#F7F8FF;"></td>
+          </tr>
+          <tr style="height:35px;" class="thead-corp sticky-r3">
+            <th>FECHA</th>
+            <th>CLIENTE</th>
+            <th>IMEI</th>
+            <th>OPERADOR</th>
+            <th>ESTADO</th>
+            <th>COSTO</th>
+            <th>VENTA</th>
+            <th>GANANCIA</th>
+            <th>PAGADO</th>
+            <th>PROVEEDOR</th>
+            <th>PAGADO PROVEEDOR</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-noregistros"></tbody>
+      </table>
+    </section>
 
-      <!-- VISTA 4: EN PROCESO -->
-      <div id="vista-proceso" class="vista">
-        <table>
-          <thead><tr><th>Fecha</th><th>Origen</th><th>Cliente</th><th>Proceso / Ref</th><th>Estado</th><th>Costo</th><th>Venta</th><th>Ganancia</th><th>Pagado</th></tr></thead>
-          <tbody id="tbody-proceso"></tbody>
-        </table>
-      </div>
+    <!-- ==================================================================
+         PESTAÑA 2: E-SIM
+         ================================================================== -->
+    <section id="tab-esim" class="tab-panel">
+      <table class="gs-grid" id="table-esim">
+        <colgroup>
+          <col style="width:139px"><!-- A -->
+          <col style="width:98px"><!-- B -->
+          <col style="width:528px"><!-- C -->
+          <col style="width:81px"><!-- D -->
+          <col style="width:79px"><!-- E -->
+          <col style="width:102px"><!-- F -->
+          <col style="width:112px"><!-- G -->
+          <col style="width:122px"><!-- H -->
+          <col style="width:99px"><!-- I -->
+        </colgroup>
+        <thead>
+          <tr style="height:30px;" class="sticky-r1">
+            <td colspan="2" class="panel-title-cell">PANEL DE CONTROL</td>
+            <td class="kpi-label">DÓLAR (USD)</td>
+            <td class="kpi-label">SERVICIOS</td>
+            <td class="kpi-label">PENDIENTES</td>
+            <td class="kpi-label">COSTO TOTAL</td>
+            <td class="kpi-label">VENTAS TOTAL</td>
+            <td class="kpi-label">GANANCIA TOTAL</td>
+            <td class="kpi-label">POR COBRAR</td>
+          </tr>
+          <tr style="height:32px;" class="sticky-r2">
+            <td colspan="2" class="panel-subtitle-cell">Zona GSM • Resumen</td>
+            <td class="kpi-value" id="esim-kpi-usd">$3,110</td>
+            <td class="kpi-value" id="esim-kpi-serv">0</td>
+            <td class="kpi-value" id="esim-kpi-pend">0</td>
+            <td class="kpi-value" id="esim-kpi-costo">$0</td>
+            <td class="kpi-value" id="esim-kpi-venta">$0</td>
+            <td class="kpi-value" id="esim-kpi-gan">$0</td>
+            <td class="kpi-value" id="esim-kpi-cobrar">$0</td>
+          </tr>
+          <tr style="height:35px;" class="thead-corp sticky-r3">
+            <th>FECHA</th>
+            <th>CLIENTE</th>
+            <th>E-SIM</th>
+            <th>OPERADOR</th>
+            <th>ESTADO</th>
+            <th>COSTO</th>
+            <th>VENTA</th>
+            <th>GANANCIA</th>
+            <th>PAGADO</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-esim"></tbody>
+      </table>
+    </section>
 
-      <!-- VISTA 5: CLIENTES -->
-      <div id="vista-clientes" class="vista">
-        <div class="clientes-layout">
-          
-          <!-- LADO IZQUIERDO: Tabla de Resumen de Clientes -->
-          <div>
-            <table class="clientes-resumen-table">
-              <thead>
-                <tr>
-                  <th>CLIENTE</th><th># SERVICIOS</th><th>FACTURADO</th><th>COBRADO</th><th>SALDO PENDIENTE</th><th>ESTADO</th>
-                </tr>
-              </thead>
-              <tbody id="tbody-clientes-resumen">
-                <!-- Se llena con JS -->
-              </tbody>
-            </table>
-          </div>
+    <!-- ==================================================================
+         PESTAÑA 3: SERVICIOS
+         ================================================================== -->
+    <section id="tab-servicios" class="tab-panel">
+      <table class="gs-grid" id="table-servicios">
+        <colgroup>
+          <col style="width:171px"><!-- A -->
+          <col style="width:76px"><!-- B -->
+          <col style="width:202px"><!-- C -->
+          <col style="width:441px"><!-- D -->
+          <col style="width:105px"><!-- E -->
+          <col style="width:111px"><!-- F -->
+          <col style="width:133px"><!-- G -->
+          <col style="width:143px"><!-- H -->
+          <col style="width:103px"><!-- I -->
+        </colgroup>
+        <thead>
+          <tr style="height:30px;" class="sticky-r1">
+            <td colspan="2" class="panel-title-cell">PANEL DE CONTROL</td>
+            <td class="kpi-label">DÓLAR (USD)</td>
+            <td class="kpi-label">SERVICIOS</td>
+            <td class="kpi-label">PENDIENTES</td>
+            <td class="kpi-label">COSTO TOTAL</td>
+            <td class="kpi-label">VENTAS TOTAL</td>
+            <td class="kpi-label">GANANCIA TOTAL</td>
+            <td class="kpi-label">POR COBRAR</td>
+          </tr>
+          <tr style="height:32px;" class="sticky-r2">
+            <td colspan="2" class="panel-subtitle-cell">Zona GSM • Resumen</td>
+            <td class="kpi-value" id="serv-kpi-usd">$3,110</td>
+            <td class="kpi-value" id="serv-kpi-serv">0</td>
+            <td class="kpi-value" id="serv-kpi-pend">0</td>
+            <td class="kpi-value" id="serv-kpi-costo">$0</td>
+            <td class="kpi-value" id="serv-kpi-venta">$0</td>
+            <td class="kpi-value" id="serv-kpi-gan">$0</td>
+            <td class="kpi-value" id="serv-kpi-cobrar">$0</td>
+          </tr>
+          <tr style="height:35px;" class="thead-corp sticky-r3">
+            <th>SEMANA</th>
+            <th>FECHA</th>
+            <th>CLIENTE</th>
+            <th>PROCESO</th>
+            <th>ESTADO</th>
+            <th>COSTO</th>
+            <th>VENTA</th>
+            <th>GANANCIA</th>
+            <th>PAGADO</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-servicios"></tbody>
+      </table>
+    </section>
 
-          <!-- LADO DERECHO: Panel de Auditoría -->
-          <div class="auditoria-panel">
-            <div class="auditoria-header">
-              <span>🔍 SELECCIONAR CLIENTE PARA AUDITAR</span>
-            </div>
-            
-            <div class="auditoria-top">
-              <select id="selectClienteAuditoria" onchange="renderAuditoria()">
-                <option value="">-- Seleccionar cliente --</option>
-                <!-- Opciones generadas por JS -->
+    <!-- ==================================================================
+         PESTAÑA 4: EN PROCESO
+         ================================================================== -->
+    <section id="tab-enproceso" class="tab-panel">
+      <table class="gs-grid" id="table-enproceso">
+        <colgroup>
+          <col style="width:110px"><!-- A -->
+          <col style="width:100px"><!-- B -->
+          <col style="width:135px"><!-- C -->
+          <col style="width:180px"><!-- D -->
+          <col style="width:320px"><!-- E -->
+          <col style="width:115px"><!-- F -->
+          <col style="width:100px"><!-- G -->
+          <col style="width:110px"><!-- H -->
+          <col style="width:115px"><!-- I -->
+          <col style="width:110px"><!-- J -->
+        </colgroup>
+        <thead>
+          <tr style="height:30px;" class="sticky-r1">
+            <td colspan="2" class="panel-title-cell">PANEL DE CONTROL</td>
+            <td class="kpi-label">DÓLAR (USD)</td>
+            <td class="kpi-label">EN PROCESO</td>
+            <td class="kpi-label">COSTO TOTAL</td>
+            <td class="kpi-label">VENTAS TOTAL</td>
+            <td class="kpi-label">GANANCIA TOTAL</td>
+            <td class="kpi-label">POR COBRAR</td>
+            <td class="kpi-label">TOTAL COBRADO</td>
+            <td style="background:#ECF1F8;"></td>
+          </tr>
+          <tr style="height:34px;" class="sticky-r2">
+            <td colspan="2" class="panel-subtitle-cell">Zona GSM • En Proceso</td>
+            <td class="kpi-value" id="ep-kpi-usd">$3,110</td>
+            <td class="kpi-value" id="ep-kpi-cant">0</td>
+            <td class="kpi-value" id="ep-kpi-costo">$0</td>
+            <td class="kpi-value" id="ep-kpi-venta">$0</td>
+            <td class="kpi-value" id="ep-kpi-gan">$0</td>
+            <td class="kpi-value" id="ep-kpi-cobrar">$0</td>
+            <td class="kpi-value" id="ep-kpi-cobrado">$0</td>
+            <td style="background:#F7F8FF;"></td>
+          </tr>
+          <tr style="height:12px;"><td colspan="10" style="background:#F8FAFC;"></td></tr>
+          <tr style="height:35px;" class="thead-corp sticky-r4">
+            <th>ORIGEN</th>
+            <th>FECHA</th>
+            <th>CLIENTE</th>
+            <th>DETALLE</th>
+            <th>OPERADOR / PROCESO</th>
+            <th>ESTADO</th>
+            <th>COSTO</th>
+            <th>VENTA</th>
+            <th>GANANCIA</th>
+            <th>PAGADO</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-enproceso"></tbody>
+      </table>
+    </section>
+
+    <!-- ==================================================================
+         PESTAÑA 5: CONSOLIDADO
+         ================================================================== -->
+    <section id="tab-consolidado" class="tab-panel">
+      <table class="gs-grid" id="table-consolidado">
+        <colgroup>
+          <col style="width:120px"><!-- A -->
+          <col style="width:92px"><!-- B -->
+          <col style="width:120px"><!-- C -->
+          <col style="width:220px"><!-- D -->
+          <col style="width:255px"><!-- E -->
+          <col style="width:119px"><!-- F -->
+          <col style="width:133px"><!-- G -->
+          <col style="width:143px"><!-- H -->
+          <col style="width:153px"><!-- I -->
+          <col style="width:124px"><!-- J -->
+        </colgroup>
+        <thead>
+          <tr style="height:28px;" class="sticky-r1">
+            <td colspan="2" class="panel-title-cell">PANEL DE CONTROL</td>
+            <td class="kpi-label">DÓLAR (USD)</td>
+            <td class="kpi-label">TOTAL SERVICIOS</td>
+            <td class="kpi-label">TOTAL COBRADO</td>
+            <td class="kpi-label">PENDIENTES</td>
+            <td class="kpi-label">COSTO TOTAL</td>
+            <td class="kpi-label">VENTAS TOTAL</td>
+            <td class="kpi-label">GANANCIA TOTAL</td>
+            <td class="kpi-label">POR COBRAR</td>
+          </tr>
+          <tr style="height:36px;" class="sticky-r2">
+            <td colspan="2" class="panel-subtitle-cell">Zona GSM • Consolidado Global</td>
+            <td class="kpi-value" id="cons-kpi-usd">$3,110</td>
+            <td class="kpi-value" id="cons-kpi-serv">0</td>
+            <td class="kpi-value" id="cons-kpi-cobrado">$0</td>
+            <td class="kpi-value" id="cons-kpi-pend">0</td>
+            <td class="kpi-value" id="cons-kpi-costo">$0</td>
+            <td class="kpi-value" id="cons-kpi-venta">$0</td>
+            <td class="kpi-value" id="cons-kpi-gan">$0</td>
+            <td class="kpi-value" id="cons-kpi-cobrar">$0</td>
+          </tr>
+          <tr style="height:35px;" class="thead-corp sticky-r3">
+            <th>ORIGEN</th>
+            <th>FECHA</th>
+            <th>CLIENTE</th>
+            <th>DETALLE</th>
+            <th>OPERADOR / PROCESO</th>
+            <th>ESTADO</th>
+            <th>COSTO</th>
+            <th>VENTA</th>
+            <th>GANANCIA</th>
+            <th>PAGADO</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-consolidado"></tbody>
+      </table>
+    </section>
+
+    <!-- ==================================================================
+         PESTAÑA 6: CLIENTES
+         ================================================================== -->
+    <section id="tab-clientes" class="tab-panel">
+      <table class="gs-grid" id="table-clientes">
+        <colgroup>
+          <col style="width:120px"><!-- A -->
+          <col style="width:90px"><!-- B -->
+          <col style="width:97px"><!-- C -->
+          <col style="width:115px"><!-- D -->
+          <col style="width:135px"><!-- E -->
+          <col style="width:135px"><!-- F -->
+          <col style="width:130px"><!-- G -->
+          <col style="width:25px"><!-- H separador -->
+          <col style="width:146px"><!-- I -->
+          <col style="width:100px"><!-- J -->
+          <col style="width:206px"><!-- K -->
+          <col style="width:135px"><!-- L -->
+          <col style="width:122px"><!-- M -->
+          <col style="width:142px"><!-- N -->
+        </colgroup>
+        <thead>
+          <!-- Fila 1 -->
+          <tr style="height:28px;">
+            <td colspan="2" class="panel-title-cell">PANEL DE CONTROL</td>
+            <td class="kpi-label">DÓLAR (USD)</td>
+            <td class="kpi-label">CLIENTES</td>
+            <td class="kpi-label">SERVICIOS</td>
+            <td class="kpi-label">FACTURADO</td>
+            <td class="kpi-label">COBRADO</td>
+            <td style="background:#E2E8F0;"></td>
+            <td class="kpi-label kpi-red-label">TOTAL POR COBRAR</td>
+            <td class="kpi-label">% RECAUDADO</td>
+            <td class="kpi-label">CON SALDO PENDIENTE</td>
+            <td class="kpi-label">CLIENTES AL DÍA</td>
+            <td class="kpi-label">GANANCIA TOTAL</td>
+            <td class="kpi-label">MARGEN GENERAL</td>
+          </tr>
+          <!-- Fila 2 -->
+          <tr style="height:36px;">
+            <td colspan="2" class="panel-subtitle-cell">Zona GSM • Control Clientes</td>
+            <td class="kpi-value" id="cli-kpi-usd">$3,110</td>
+            <td class="kpi-value" id="cli-kpi-total">0</td>
+            <td class="kpi-value" id="cli-kpi-serv">0</td>
+            <td class="kpi-value" id="cli-kpi-fact">$0</td>
+            <td class="kpi-value" id="cli-kpi-cobr">$0</td>
+            <td style="background:#E2E8F0;"></td>
+            <td class="kpi-value kpi-red-val" id="cli-kpi-porcobrar">$0</td>
+            <td class="kpi-value" id="cli-kpi-pct">0.0%</td>
+            <td class="kpi-value" id="cli-kpi-consaldo">0</td>
+            <td class="kpi-value" id="cli-kpi-aldia">0</td>
+            <td class="kpi-value" id="cli-kpi-gan">$0</td>
+            <td class="kpi-value" id="cli-kpi-margen">0.0%</td>
+          </tr>
+          <!-- Fila 3 -->
+          <tr style="height:30px;">
+            <td colspan="4" style="background:#F8FAFC; font-family:'Montserrat'; font-weight:700; font-size:9.5pt; color:#253E71;">RESUMEN POR CLIENTE</td>
+            <td colspan="2" style="background:#ECF1F8; font-family:'Montserrat'; font-weight:700; font-size:8.5pt; color:#425E91; text-align:right;">FILTRAR POR ESTADO:</td>
+            <td style="background:#EBF3FB;">
+              <select id="cli-filter-estado" class="cell-select" style="color:#1B2A46;" onchange="renderClientesTab()">
+                <option value="TODOS">TODOS</option>
+                <option value="CON SALDO">CON SALDO</option>
+                <option value="AL DÍA">AL DÍA</option>
               </select>
-              <div class="auditoria-stats">
-                <div class="auditoria-stat"><strong id="aud-serv">0</strong>Servicios</div>
-                <div class="auditoria-stat"><strong id="aud-fact">$0</strong>Facturado</div>
-                <div class="auditoria-stat"><strong id="aud-cobr">$0</strong>Cobrado</div>
-                <div class="auditoria-stat" style="background:#fee2e2; border-color:#fca5a5;"><strong id="aud-debe" style="color:#b91c1c;">$0</strong>Debe</div>
-              </div>
-            </div>
+            </td>
+            <td style="background:#E2E8F0;"></td>
+            <td colspan="6" style="background:#F8FAFC; font-family:'Montserrat'; font-weight:700; font-size:9.5pt; color:#253E71;">AUDITORÍA DE CLIENTE INDIVIDUAL</td>
+          </tr>
+          <!-- Fila 4 -->
+          <tr style="height:32px;" class="thead-corp">
+            <th>CLIENTE</th>
+            <th>SERVICIOS</th>
+            <th>FACTURADO</th>
+            <th>COBRADO</th>
+            <th>SALDO PENDIENTE</th>
+            <th>% COBRADO</th>
+            <th>ESTADO</th>
+            <td style="background:#E2E8F0; border:none;"></td>
+            <th colspan="3" style="background:#435E91;">🔍 SELECCIONAR CLIENTE PARA AUDITAR</th>
+            <td class="kpi-label">SERVICIOS</td>
+            <td class="kpi-label">TOTAL FACTURADO</td>
+            <td class="kpi-label">SALDO PENDIENTE</td>
+          </tr>
+          <!-- Fila 5 -->
+          <tr style="height:32px;">
+            <td colspan="7" style="background:#F1F5F9; font-size:8.5pt; color:#64748B; text-align:center;">Listado dinámico consolidado (excluye RECHAZADO)</td>
+            <td style="background:#E2E8F0;"></td>
+            <td colspan="3" style="background:#EBF3FB;">
+              <select id="cli-audit-select" class="cell-select" style="font-size:12pt; color:#1B2A46; font-weight:700;" onchange="renderClienteAudit()">
+                <option value="">-- Seleccione un Cliente --</option>
+              </select>
+            </td>
+            <td class="kpi-value" id="audit-serv">0</td>
+            <td class="kpi-value" id="audit-fact">$0</td>
+            <td class="kpi-value kpi-red-val" id="audit-saldo">$0</td>
+          </tr>
+          <!-- Fila 6 Espaciador -->
+          <tr style="height:14px;">
+            <td colspan="7" style="background:#FFFFFF;"></td>
+            <td style="background:#E2E8F0;"></td>
+            <td colspan="6" style="background:#FFFFFF;"></td>
+          </tr>
+          <!-- Fila 7 Encabezados Auditoría -->
+          <tr style="height:30px;" class="thead-corp">
+            <td colspan="7" style="background:#F8FAFC; border:none;"></td>
+            <td style="background:#E2E8F0; border:none;"></td>
+            <th>FECHA</th>
+            <th>ORIGEN</th>
+            <th>OPERADOR / PROCESO</th>
+            <th>ESTADO</th>
+            <th>VALOR VENTA</th>
+            <th style="padding:0;">
+              <select id="audit-filter-pagado" class="cell-select" style="color:#FFFFFF; background:#435E91; font-family:'Montserrat'; font-size:9pt;" onchange="renderClienteAudit()">
+                <option value="TODOS">PAGADO (TODOS)</option>
+                <option value="PAGADO">PAGADO</option>
+                <option value="NO PAGADO">NO PAGADO</option>
+              </select>
+            </th>
+          </tr>
+        </thead>
+        <tbody id="tbody-clientes-combined"></tbody>
+      </table>
+    </section>
 
-            <table class="auditoria-table" style="width:100%;">
-              <thead>
-                <tr>
-                  <th>FECHA</th><th>ORIGEN</th><th>PROCESO</th><th>ESTADO</th><th>VALOR</th><th>PAGO</th>
-                </tr>
-              </thead>
-              <tbody id="tbody-auditoria">
-                <tr><td colspan="6" style="text-align:center; padding:20px; color:#64748b;">Selecciona un cliente para ver su historial.</td></tr>
-              </tbody>
-            </table>
-          </div>
+    <!-- ==================================================================
+         PESTAÑA 7: DEUDAS POR PAGAR
+         ================================================================== -->
+    <section id="tab-deudas" class="tab-panel">
+      <table class="gs-grid" id="table-deudas">
+        <colgroup>
+          <col style="width:120px"><!-- A -->
+          <col style="width:186px"><!-- B -->
+          <col style="width:164px"><!-- C -->
+          <col style="width:130px"><!-- D -->
+          <col style="width:135px"><!-- E -->
+          <col style="width:130px"><!-- F -->
+          <col style="width:150px"><!-- G -->
+          <col style="width:130px"><!-- H -->
+          <col style="width:114px"><!-- I -->
+          <col style="width:100px"><!-- J -->
+        </colgroup>
+        <thead>
+          <tr style="height:26px;" class="sticky-r1">
+            <td colspan="2" class="panel-title-cell">PANEL DE CONTROL</td>
+            <td class="kpi-label">DÓLAR (USD)</td>
+            <td class="kpi-label">DEUDAS ACTIVAS</td>
+            <td class="kpi-label">TOTAL DEUDA</td>
+            <td class="kpi-label">TOTAL ABONADO</td>
+            <td class="kpi-label">SALDO PENDIENTE</td>
+            <td class="kpi-label">DEUDAS PAGADAS</td>
+            <td class="kpi-label">POR LIQUIDAR</td>
+            <td style="background:#ECF1F8;"></td>
+          </tr>
+          <tr style="height:34px;" class="sticky-r2">
+            <td colspan="2" class="panel-subtitle-cell">Zona GSM • Control de Deudas</td>
+            <td class="kpi-value" id="deu-kpi-usd">$3,110</td>
+            <td class="kpi-value" id="deu-kpi-activas">0</td>
+            <td class="kpi-value" id="deu-kpi-total">$0</td>
+            <td class="kpi-value" id="deu-kpi-abonado">$0</td>
+            <td class="kpi-value kpi-red-val" id="deu-kpi-saldo">$0</td>
+            <td class="kpi-value" id="deu-kpi-pagadas">0</td>
+            <td class="kpi-value" id="deu-kpi-liquidar">$0</td>
+            <td style="background:#F7F8FF;"></td>
+          </tr>
+          <tr style="height:35px;" class="thead-corp sticky-r3">
+            <th>FECHA</th>
+            <th>ACREEDOR / PROVEEDOR</th>
+            <th>CONCEPTO</th>
+            <th>MONEDA</th>
+            <th>VALOR TOTAL</th>
+            <th>ABONOS</th>
+            <th>SALDO PENDIENTE</th>
+            <th>ESTADO</th>
+            <th>PAGADO</th>
+            <th>NOTAS</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-deudas"></tbody>
+      </table>
+    </section>
 
-        </div>
-      </div>
+    <!-- ==================================================================
+         PESTAÑA 8: GASTOS PERSONALES
+         ================================================================== -->
+    <section id="tab-gastos" class="tab-panel">
+      <table class="gs-grid" id="table-gastos">
+        <colgroup>
+          <col style="width:130px"><!-- A -->
+          <col style="width:110px"><!-- B -->
+          <col style="width:165px"><!-- C -->
+          <col style="width:260px"><!-- D -->
+          <col style="width:151px"><!-- E -->
+          <col style="width:115px"><!-- F -->
+          <col style="width:115px"><!-- G -->
+          <col style="width:296px"><!-- H -->
+          <col style="width:125px"><!-- I -->
+          <col style="width:125px"><!-- J -->
+          <col style="width:125px"><!-- K -->
+          <col style="width:125px"><!-- L -->
+          <col style="width:125px"><!-- M -->
+          <col style="width:125px"><!-- N -->
+          <col style="width:125px"><!-- O -->
+        </colgroup>
+        <thead>
+          <!-- Fila 1 -->
+          <tr style="height:38px;">
+            <td colspan="15" class="gp-banner">CONTROL FINANCIERO PERSONAL • ZONA GSM</td>
+          </tr>
+          <!-- Fila 2 -->
+          <tr style="height:28px;">
+            <td colspan="5" class="gp-group-header">💳 DINERO DISPONIBLE (LIQUIDEZ REAL)</td>
+            <td colspan="5" class="gp-group-header">📊 CONTROL DE GASTOS Y SALIDAS</td>
+            <td colspan="5" class="gp-group-header">🛡️ AHORROS Y COMPROMISOS</td>
+          </tr>
+          <!-- Fila 3 -->
+          <tr style="height:22px;">
+            <td class="gp-kpi-label">Efectivo Disp.</td>
+            <td class="gp-kpi-label">Saldo Nequi</td>
+            <td class="gp-kpi-label">Bancolombia Disp.</td>
+            <td class="gp-kpi-label">Total Bancolombia</td>
+            <td class="gp-kpi-label">TOTAL DISPONIBLE</td>
+            <td class="gp-kpi-label">Gastos Totales</td>
+            <td class="gp-kpi-label">Alimentación</td>
+            <td class="gp-kpi-label">Vivienda / Hogar</td>
+            <td class="gp-kpi-label">Transporte</td>
+            <td class="gp-kpi-label">Total 4x1000</td>
+            <td class="gp-kpi-label">Ahorro Bancolombia</td>
+            <td class="gp-kpi-label">Ahorro Efectivo</td>
+            <td class="gp-kpi-label">Total Ahorrado</td>
+            <td class="gp-kpi-label">Deudas Activas</td>
+            <td class="gp-kpi-label">Pendiente Cobro</td>
+          </tr>
+          <!-- Fila 4 -->
+          <tr style="height:32px;">
+            <td class="gp-kpi-val" id="gp-efectivo">$0</td>
+            <td class="gp-kpi-val" id="gp-nequi">$0</td>
+            <td class="gp-kpi-val" id="gp-bancolombia">$0</td>
+            <td class="gp-kpi-val" id="gp-tot-bancolombia">$0</td>
+            <td class="gp-kpi-val gp-kpi-green" id="gp-tot-disponible">$0</td>
+            <td class="gp-kpi-val gp-kpi-red" id="gp-gastos-tot">$0</td>
+            <td class="gp-kpi-val" id="gp-alimentacion">$0</td>
+            <td class="gp-kpi-val" id="gp-vivienda">$0</td>
+            <td class="gp-kpi-val" id="gp-transporte">$0</td>
+            <td class="gp-kpi-val" id="gp-gmf">$0</td>
+            <td class="gp-kpi-val" id="gp-ahorro-banc">$0</td>
+            <td class="gp-kpi-val" id="gp-ahorro-efec">$0</td>
+            <td class="gp-kpi-val gp-kpi-green" id="gp-tot-ahorrado">$0</td>
+            <td class="gp-kpi-val" id="gp-deudas-activas">$0</td>
+            <td class="gp-kpi-val" id="gp-pend-cobro">$0</td>
+          </tr>
+          <!-- Fila 5 -->
+          <tr style="height:18px;">
+            <td colspan="5" class="gp-note">Flujo neto por método de pago (Ingresos - Gastos - Ahorros)</td>
+            <td colspan="5" class="gp-note">Salidas operativas y personales + impuesto GMF (0.4%)</td>
+            <td colspan="5" class="gp-note">Reservas acumuladas y compromisos vinculados en tiempo real</td>
+          </tr>
+          <!-- Fila 6 -->
+          <tr style="height:12px;"><td colspan="15" style="background:#FFFFFF;"></td></tr>
+          <!-- Fila 7 -->
+          <tr style="height:28px;">
+            <td colspan="8" class="gp-table-banner">📋 REGISTRO DETALLADO DE MOVIMIENTOS Y TRANSACCIONES HISTÓRICAS</td>
+            <td colspan="7" style="background:#F8FAFC;"></td>
+          </tr>
+          <!-- Fila 8 -->
+          <tr style="height:30px;" class="gp-thead">
+            <th>FECHA</th>
+            <th>TIPO</th>
+            <th>CATEGORÍA</th>
+            <th>CONCEPTO</th>
+            <th>MÉTODO DE PAGO</th>
+            <th>MONTO</th>
+            <th>4x1000 (GMF)</th>
+            <th>NOTAS</th>
+            <td colspan="7" style="background:#FFFFFF; border:none;"></td>
+          </tr>
+        </thead>
+        <tbody id="tbody-gastos"></tbody>
+      </table>
+    </section>
 
-      <!-- VISTA 6: CONSOLIDADO -->
-      <div id="vista-cons" class="vista">
-        <table>
-          <thead><tr><th>Fecha</th><th>Origen</th><th>Cliente</th><th>Detalle / Ref</th><th>Costo</th><th>Venta</th><th>Ganancia</th><th>Estado</th><th>Pagado</th></tr></thead>
-          <tbody id="tbody-cons"></tbody>
-        </table>
-      </div>
+    <!-- ==================================================================
+         PESTAÑA 9: CRIPTOMONEDAS
+         ================================================================== -->
+    <section id="tab-cripto" class="tab-panel">
+      <table class="gs-grid" id="table-cripto">
+        <colgroup>
+          <col style="width:118px"><!-- A -->
+          <col style="width:144px"><!-- B -->
+          <col style="width:103px"><!-- C -->
+          <col style="width:123px"><!-- D -->
+          <col style="width:169px"><!-- E -->
+          <col style="width:206px"><!-- F -->
+          <col style="width:154px"><!-- G -->
+          <col style="width:174px"><!-- H -->
+          <col style="width:140px"><!-- I -->
+          <col style="width:190px"><!-- J -->
+          <col style="width:205px"><!-- K -->
+          <col style="width:140px"><!-- L -->
+          <col style="width:140px"><!-- M -->
+          <col style="width:140px"><!-- N -->
+        </colgroup>
+        <thead>
+          <!-- Fila 1: KPIs Sup + Control Contable -->
+          <tr style="height:48px;">
+            <td class="crypto-kpi-lbl">CAPITAL PROPIO APORTADO</td>
+            <td class="crypto-kpi-lbl crypto-bg-red">DEUDA PENDIENTE</td>
+            <td class="crypto-kpi-lbl">SOL TOTAL</td>
+            <td class="crypto-kpi-lbl">SOL EN GARANTÍA</td>
+            <td class="crypto-kpi-lbl crypto-bg-cream">SOL DISPONIBLE</td>
+            <td class="crypto-kpi-lbl">COSTO POSICIÓN ABIERTA</td>
+            <td class="crypto-kpi-lbl">PRECIO PROMEDIO</td>
+            <td class="crypto-kpi-lbl">PRECIO DE MERCADO</td>
+            <td style="background:#FFFFFF; border:none;"></td>
+            <td colspan="5" class="crypto-ctrl-head">CONTROL CONTABLE</td>
+          </tr>
+          <!-- Fila 2: Valores Sup + Validaciones C1-C2 -->
+          <tr style="height:37px;">
+            <td class="crypto-kpi-val" id="cr-cap-propio">$0.00</td>
+            <td class="crypto-kpi-val crypto-bg-red" id="cr-deuda">$0.00</td>
+            <td class="crypto-kpi-val" id="cr-sol-tot">0.0000</td>
+            <td class="crypto-kpi-val" id="cr-sol-gar">0.0000</td>
+            <td class="crypto-kpi-val crypto-bg-cream" id="cr-sol-disp">0.0000</td>
+            <td class="crypto-kpi-val" id="cr-costo-abierta">$0.00</td>
+            <td class="crypto-kpi-val" id="cr-precio-prom">$0.00</td>
+            <td class="crypto-kpi-val" id="cr-precio-merc">$117.76</td>
+            <td style="background:#FFFFFF; border:none;"></td>
+            <td class="kpi-label" style="font-size:8pt;">C1: SALDO SOL >= 0</td>
+            <td class="kpi-value status-ok" id="cr-c1">OK</td>
+            <td class="kpi-label" style="font-size:8pt;">C2: GARANTÍA <= TOT</td>
+            <td colspan="2" class="kpi-value status-ok" id="cr-c2">OK</td>
+          </tr>
+          <!-- Fila 3: Espaciador Izq + Validaciones C3-C4 -->
+          <tr style="height:17px;">
+            <td colspan="8" style="background:#FFFFFF; border:none;"></td>
+            <td style="background:#FFFFFF; border:none;"></td>
+            <td class="kpi-label" style="font-size:7.5pt;">C3: USDT >= 0</td>
+            <td class="kpi-value status-ok" style="font-size:8.5pt;" id="cr-c3">OK</td>
+            <td class="kpi-label" style="font-size:7.5pt;">C4: PRECIO > 0</td>
+            <td colspan="2" class="kpi-value status-ok" style="font-size:8.5pt;" id="cr-c4">OK</td>
+          </tr>
+          <!-- Fila 4: KPIs Inf + Validación C5 -->
+          <tr style="height:40px;">
+            <td class="crypto-kpi-lbl">VALOR ACTUAL SOL</td>
+            <td class="crypto-kpi-lbl">USDT DISPONIBLE</td>
+            <td class="crypto-kpi-lbl">GANANCIA REALIZADA</td>
+            <td class="crypto-kpi-lbl">GANANCIA/PÉRDIDA NO REALIZADA</td>
+            <td class="crypto-kpi-lbl">VALOR TOTAL DE ACTIVOS</td>
+            <td class="crypto-kpi-lbl">PATRIMONIO NETO</td>
+            <td class="crypto-kpi-lbl">RESULTADO NETO</td>
+            <td class="crypto-kpi-lbl">RENTABILIDAD %</td>
+            <td style="background:#FFFFFF; border:none;"></td>
+            <td colspan="2" class="kpi-label" style="font-size:8pt;">C5: CUADRE PATRIMONIAL</td>
+            <td colspan="3" class="kpi-value status-ok" id="cr-c5">OK • CONCILIADO</td>
+          </tr>
+          <!-- Fila 5: Valores Inf + Alerta Conciliación -->
+          <tr style="height:28px;">
+            <td class="crypto-kpi-val" id="cr-val-sol">$0.00</td>
+            <td class="crypto-kpi-val" id="cr-usdt-disp">$0.00</td>
+            <td class="crypto-kpi-val" id="cr-gan-real">$0.00</td>
+            <td class="crypto-kpi-val" id="cr-gan-noreal">$0.00</td>
+            <td class="crypto-kpi-val" id="cr-tot-activos">$0.00</td>
+            <td class="crypto-kpi-val" id="cr-patrimonio">$0.00</td>
+            <td class="crypto-kpi-val" id="cr-res-neto">$0.00</td>
+            <td class="crypto-kpi-val" id="cr-rentabilidad">0.00%</td>
+            <td style="background:#FFFFFF; border:none;"></td>
+            <td colspan="5" class="crypto-ctrl-alert" id="cr-alerta-msg">⚠️ Conciliación automática activa • Verifique depósitos y garantías</td>
+          </tr>
+          <!-- Fila 6: Encabezados Tabla_Cripto (A6:K6) -->
+          <tr style="height:35px;" class="thead-corp">
+            <th>FECHA</th>
+            <th>ACTIVO</th>
+            <th>SÍMBOLO</th>
+            <th>TIPO</th>
+            <th>CANTIDAD</th>
+            <th>PRECIO UNITARIO USD</th>
+            <th>INVERSIÓN USD</th>
+            <th>COMISIÓN USD</th>
+            <th>TOTAL USD</th>
+            <th>BILLETERA / EXCHANGE</th>
+            <th>NOTAS</th>
+            <td colspan="3" style="background:#FFFFFF; border:none;"></td>
+          </tr>
+        </thead>
+        <tbody id="tbody-cripto"></tbody>
+      </table>
+    </section>
 
-    </main>
-  </div>
+    <!-- ==================================================================
+         PESTAÑA 10: RESUMEN SEMANAL
+         ================================================================== -->
+    <section id="tab-semanal" class="tab-panel">
+      <table class="gs-grid" id="table-semanal">
+        <colgroup>
+          <col style="width:160px"><!-- A -->
+          <col style="width:210px"><!-- B -->
+          <col style="width:140px"><!-- C -->
+          <col style="width:130px"><!-- D -->
+          <col style="width:110px"><!-- E -->
+          <col style="width:122px"><!-- F -->
+          <col style="width:130px"><!-- G -->
+          <col style="width:130px"><!-- H -->
+          <col style="width:140px"><!-- I -->
+          <col style="width:140px"><!-- J -->
+          <col style="width:130px"><!-- K -->
+        </colgroup>
+        <thead>
+          <tr style="height:30px;">
+            <td colspan="2" class="panel-title-cell">VERSIÓN 2.3</td>
+            <td class="kpi-label">DÓLAR (USD)</td>
+            <td class="kpi-label">TOTAL SERVICIOS</td>
+            <td class="kpi-label">PENDIENTES</td>
+            <td class="kpi-label">COSTO TOTAL</td>
+            <td class="kpi-label">VENTAS TOTAL</td>
+            <td class="kpi-label">GANANCIA TOTAL</td>
+            <td class="kpi-label">POR COBRAR</td>
+            <td class="kpi-label">MARGEN PROMEDIO</td>
+            <td class="kpi-label">EFECTIVIDAD</td>
+          </tr>
+          <tr style="height:38px;">
+            <td colspan="2" class="panel-subtitle-cell">Zona GSM • Resumen Semanal</td>
+            <td class="kpi-value" id="sem-kpi-usd">$3,110</td>
+            <td class="kpi-value" id="sem-kpi-serv">0</td>
+            <td class="kpi-value" id="sem-kpi-pend">0</td>
+            <td class="kpi-value" id="sem-kpi-costo">$0</td>
+            <td class="kpi-value" id="sem-kpi-venta">$0</td>
+            <td class="kpi-value" id="sem-kpi-gan">$0</td>
+            <td class="kpi-value" id="sem-kpi-cobrar">$0</td>
+            <td class="kpi-value" id="sem-kpi-margen">0.0%</td>
+            <td class="kpi-value" id="sem-kpi-efect">0.0%</td>
+          </tr>
+          <tr style="height:1px;"><td colspan="11"></td></tr>
+          <tr style="height:16px;"><td colspan="11" style="background:#F8FAFC;"></td></tr>
+          <tr style="height:35px;" class="thead-corp">
+            <th>SEMANA</th>
+            <th>RANGO DE FECHAS</th>
+            <th>CORTE DOMINGO</th>
+            <th>TOTAL SERVICIOS</th>
+            <th>EXITOSOS</th>
+            <th>PENDIENTES</th>
+            <th>COSTO TOTAL</th>
+            <th>VENTA TOTAL</th>
+            <th>GANANCIA NETA</th>
+            <th>MARGEN (%)</th>
+            <th>POR COBRAR</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-semanal"></tbody>
+      </table>
+    </section>
+
+    <!-- ==================================================================
+         PESTAÑA 11: Precios Motorola - USD
+         ================================================================== -->
+    <section id="tab-motorola" class="tab-panel">
+      <table class="gs-grid" id="table-motorola">
+        <colgroup>
+          <col style="width:270px"><!-- A -->
+          <col style="width:360px"><!-- B -->
+          <col style="width:130px"><!-- C -->
+          <col style="width:460px"><!-- D -->
+        </colgroup>
+        <thead>
+          <tr style="height:40px;">
+            <td colspan="4" class="moto-banner">ZONA GSM • CATÁLOGO DE PRECIOS MOTOROLA (USD)</td>
+          </tr>
+          <tr style="height:26px;">
+            <td colspan="4" class="moto-sub">Tarifario Oficial de Servicios Técnicos, FRP, MDM y Desbloqueos Remotos</td>
+          </tr>
+          <tr style="height:24px;">
+            <td class="moto-kpi-lbl">TOTAL SERVICIOS</td>
+            <td class="moto-kpi-lbl">PRECIO MÍNIMO</td>
+            <td class="moto-kpi-lbl">PRECIO PROMEDIO</td>
+            <td class="moto-kpi-lbl">PRECIO MÁXIMO</td>
+          </tr>
+          <tr style="height:32px;">
+            <td class="moto-kpi-val" id="moto-kpi-tot">0</td>
+            <td class="moto-kpi-val" id="moto-kpi-min">$0.00</td>
+            <td class="moto-kpi-val" id="moto-kpi-prom">$0.00</td>
+            <td class="moto-kpi-val" id="moto-kpi-max">$0.00</td>
+          </tr>
+          <tr style="height:32px;" class="gp-thead">
+            <th>CATEGORÍA</th>
+            <th>SERVICIO / MODELO</th>
+            <th>PRECIO USD ($)</th>
+            <th>OBSERVACIONES Y REQUISITOS</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-motorola"></tbody>
+      </table>
+    </section>
+
+    <!-- ==================================================================
+         PESTAÑA 12: INCOBRABLES
+         ================================================================== -->
+    <section id="tab-incobrables" class="tab-panel">
+      <table class="gs-grid" id="table-incobrables">
+        <colgroup>
+          <col style="width:110px"><!-- A -->
+          <col style="width:120px"><!-- B -->
+          <col style="width:180px"><!-- C -->
+          <col style="width:140px"><!-- D -->
+          <col style="width:140px"><!-- E -->
+          <col style="width:220px"><!-- F -->
+          <col style="width:110px"><!-- G -->
+          <col style="width:350px"><!-- H -->
+        </colgroup>
+        <thead>
+          <tr style="height:30px;" class="sticky-r1">
+            <th style="background:#425D90; color:#FFFFFF; font-family:'Montserrat'; font-size:10pt;">FECHA</th>
+            <th style="background:#425D90; color:#FFFFFF; font-family:'Montserrat'; font-size:10pt;">CLIENTE</th>
+            <th style="background:#425D90; color:#FFFFFF; font-family:'Montserrat'; font-size:10pt;">SERVICIO / DETALLE</th>
+            <th style="background:#425D90; color:#FFFFFF; font-family:'Montserrat'; font-size:10pt;">VALOR PÉRDIDA</th>
+            <th style="background:#425D90; color:#FFFFFF; font-family:'Montserrat'; font-size:10pt;">COSTO ASUMIDO</th>
+            <th style="background:#425D90; color:#FFFFFF; font-family:'Montserrat'; font-size:10pt;">MOTIVO</th>
+            <th style="background:#425D90; color:#FFFFFF; font-family:'Montserrat'; font-size:10pt;">ESTADO</th>
+            <th style="background:#425D90; color:#FFFFFF; font-family:'Montserrat'; font-size:10pt;">OBSERVACIONES</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-incobrables"></tbody>
+      </table>
+    </section>
+
+  </main>
+
+  <!-- BARRA INFERIOR DE 12 PESTAÑAS (ORDEN EXACTO) -->
+  <nav class="bottom-tabs-bar" id="tabsBar">
+    <button class="sheet-tab active" data-target="tab-noregistros" onclick="switchTab(this)">
+      <span class="tab-dot"></span>NO REGISTROS
+    </button>
+    <button class="sheet-tab" data-target="tab-esim" onclick="switchTab(this)">
+      <span class="tab-dot"></span>E-SIM
+    </button>
+    <button class="sheet-tab" data-target="tab-servicios" onclick="switchTab(this)">
+      <span class="tab-dot"></span>SERVICIOS
+    </button>
+    <button class="sheet-tab" data-target="tab-enproceso" onclick="switchTab(this)">
+      <span class="tab-dot"></span>EN PROCESO
+    </button>
+    <button class="sheet-tab" data-target="tab-consolidado" onclick="switchTab(this)">
+      <span class="tab-dot green"></span>CONSOLIDADO
+    </button>
+    <button class="sheet-tab" data-target="tab-clientes" onclick="switchTab(this)">
+      <span class="tab-dot"></span>CLIENTES
+    </button>
+    <button class="sheet-tab" data-target="tab-deudas" onclick="switchTab(this)">
+      <span class="tab-dot red"></span>DEUDAS POR PAGAR
+    </button>
+    <button class="sheet-tab" data-target="tab-gastos" onclick="switchTab(this)">
+      <span class="tab-dot dark"></span>GASTOS PERSONALES
+    </button>
+    <button class="sheet-tab" data-target="tab-cripto" onclick="switchTab(this)">
+      <span class="tab-dot"></span>CRIPTOMONEDAS
+    </button>
+    <button class="sheet-tab" data-target="tab-semanal" onclick="switchTab(this)">
+      <span class="tab-dot"></span>RESUMEN SEMANAL
+    </button>
+    <button class="sheet-tab" data-target="tab-motorola" onclick="switchTab(this)">
+      <span class="tab-dot dark"></span>Precios Motorola - USD
+    </button>
+    <button class="sheet-tab" data-target="tab-incobrables" onclick="switchTab(this)">
+      <span class="tab-dot red"></span>INCOBRABLES
+    </button>
+  </nav>
 
   <script>
-    // --- DATOS SIMULADOS ---
-    let dataNoreg = [
-      { id: 1, fecha: '2026-11-28', cliente: 'Cliente 1', ref: '867516062071482', operador: 'Claro', costo: 8000, venta: 15000, estado: 'exitoso', pago: 'pagado' },
-      { id: 2, fecha: '2026-11-28', cliente: 'Cliente 2', ref: '359933381850048', operador: 'Tigo', costo: 7152, venta: 0, estado: 'rechazado', pago: 'no-pagado' }
-    ];
-    let dataEsim = [
-      { id: 3, fecha: '2026-11-28', cliente: 'Cliente 3', ref: 'ESIM-1234', operador: 'Movistar', costo: 5000, venta: 15000, estado: 'exitoso', pago: 'no-pagado' }
-    ];
-    let dataServ = [
-      { id: 4, fecha: '2026-11-28', cliente: 'Cliente 4', ref: 'Desbloqueo FRP', costo: 0, venta: 20000, estado: 'proceso', pago: 'pagado' }
-    ];
+    /* ==========================================================================
+       MOTOR DE DATOS Y FÓRMULAS - CONTROL ZONA GSM (SIN REGISTROS PRECARGADOS)
+       ========================================================================== */
+    const STORAGE_KEY = 'control_zona_gsm_v1';
 
-    let vistaActual = 'noreg';
+    let activeTabId = 'tab-noregistros';
 
-    // Formateador de moneda
-    const formatCOP = (val) => '$' + Number(val).toLocaleString('es-CO');
-
-    // Función para cambiar de pestaña
-    function cambiarVista(vista, element) {
-      vistaActual = vista;
-      
-      document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
-      if(element) element.classList.add('active');
-
-      document.querySelectorAll('.vista').forEach(el => el.classList.remove('active'));
-      document.getElementById('vista-' + vista).classList.add('active');
-
-      const titulos = { 
-        noreg: 'No Registros', esim: 'E-SIM', serv: 'Servicios', 
-        proceso: 'En Proceso (Pendientes)', clientes: 'Control de Clientes', cons: 'Consolidado Global' 
+    // Estructura vacía inicializada con filas limpias para operación inmediata
+    function getEmptyState() {
+      return {
+        usdRate: 3109.73,
+        solRate: 117.7568,
+        noRegistros: Array.from({length: 25}, () => ({ fecha:'', cliente:'', imei:'', operador:'', estado:'', costo:'', venta:'', pagado:'', proveedor:'', pagadoProv:'' })),
+        esim: Array.from({length: 25}, () => ({ fecha:'', cliente:'', esim:'', operador:'', estado:'', costo:'', venta:'', pagado:'' })),
+        servicios: Array.from({length: 25}, () => ({ fecha:'', cliente:'', proceso:'', estado:'', costo:'', venta:'', pagado:'' })),
+        deudas: Array.from({length: 20}, () => ({ fecha:'', acreedor:'', concepto:'', moneda:'COP', valor:'', abonos:'', estado:'', pagado:'', notas:'' })),
+        gastos: Array.from({length: 25}, () => ({ fecha:'', tipo:'', categoria:'', concepto:'', metodo:'', monto:'', notas:'' })),
+        cripto: Array.from({length: 20}, () => ({ fecha:'', activo:'Solana', simbolo:'SOL', tipo:'', cantidad:'', precio:'', inversion:'', comision:'', billetera:'Binance', notas:'' })),
+        semanalCortes: Array.from({length: 10}, (_, i) => ({ semana: `Semana ${i+1}`, corteDomingo: '' })),
+        motorola: Array.from({length: 32}, () => ({ categoria:'', servicio:'', precio:'', obs:'' })),
+        incobrables: Array.from({length: 20}, () => ({ fecha:'', cliente:'', detalle:'', perdida:'', costo:'', motivo:'', estado:'', obs:'' }))
       };
-      document.getElementById('tituloPagina').textContent = titulos[vista];
-
-      // Ocultar botón de añadir en las vistas de Clientes y Consolidado
-      const btn = document.getElementById('btnAgregar');
-      if(vista === 'clientes' || vista === 'cons') btn.style.display = 'none';
-      else btn.style.display = 'block';
-
-      renderTablas();
     }
 
-    // Función central que renderiza todas las tablas
-    function renderTablas() {
-      // 1. Contadores del Menú
-      document.getElementById('badge-noreg').textContent = dataNoreg.length;
-      document.getElementById('badge-esim').textContent = dataEsim.length;
-      document.getElementById('badge-serv').textContent = dataServ.length;
-      
-      // Contar procesos pendientes (en cualquiera de las 3 listas)
-      const todosPendientes = [
-        ...dataNoreg.filter(r => r.estado === 'proceso'),
-        ...dataEsim.filter(r => r.estado === 'proceso'),
-        ...dataServ.filter(r => r.estado === 'proceso')
-      ];
-      document.getElementById('badge-proceso').textContent = todosPendientes.length;
+    let appState = loadState();
 
-      // 2. Renderizar tablas normales
-      document.getElementById('tbody-noreg').innerHTML = dataNoreg.map(fila => crearFilaHTML(fila, 'noreg')).join('');
-      document.getElementById('tbody-esim').innerHTML = dataEsim.map(fila => crearFilaHTML(fila, 'esim')).join('');
-      document.getElementById('tbody-serv').innerHTML = dataServ.map(fila => crearFilaHTML(fila, 'serv')).join('');
-
-      // 3. Renderizar En Proceso (Vista unificada de pendientes)
-      document.getElementById('tbody-proceso').innerHTML = todosPendientes.map(fila => crearFilaConsolidada(fila)).join('');
-
-      // 4. Renderizar Consolidado
-      const todoCons = [...dataNoreg, ...dataEsim, ...dataServ];
-      todoCons.sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
-      document.getElementById('tbody-cons').innerHTML = todoCons.map(fila => crearFilaConsolidada(fila)).join('');
-
-      // 5. Renderizar Clientes (Solo si estamos en esa vista o para actualizar datos)
-      renderClientesResumen();
+    function loadState() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) return JSON.parse(saved);
+      } catch (e) {}
+      return getEmptyState();
     }
 
-    // Genera el HTML de una fila normal
-    function crearFilaHTML(fila, tipo) {
-      let imeiClass = fila.estado === 'exitoso' ? 'imei-exitoso' : (fila.estado === 'rechazado' ? 'imei-rechazado' : '');
-      let operadorSelect = '';
-      if(tipo !== 'serv') {
-        operadorSelect = `
-          <td><select class="cell-select">
-            <option ${fila.operador === 'Claro' ? 'selected' : ''}>Claro</option>
-            <option ${fila.operador === 'Tigo' ? 'selected' : ''}>Tigo</option>
-            <option ${fila.operador === 'Movistar' ? 'selected' : ''}>Movistar</option>
-            <option ${fila.operador === 'WOM' ? 'selected' : ''}>WOM</option>
-          </select></td>`;
-      }
-
-      return `
-        <tr>
-          <td><input type="date" class="cell-input" value="${fila.fecha}"></td>
-          <td><input type="text" class="cell-input" value="${fila.cliente}"></td>
-          <td><input type="text" class="cell-input ${imeiClass}" value="${fila.ref}"></td>
-          ${operadorSelect}
-          <td><input type="number" class="cell-input money-text" value="${fila.costo}"></td>
-          <td><input type="number" class="cell-input money-text" value="${fila.venta}"></td>
-          <td><input type="text" class="cell-input money-text" value="${fila.venta - fila.costo}" readonly style="background:#f8fafc;"></td>
-          <td><select class="cell-select ${fila.estado === 'exitoso' ? 'status-exitoso' : (fila.estado === 'rechazado' ? 'status-rechazado' : 'status-proceso')}" onchange="actualizarColorEstado(this)">
-            <option value="exitoso" ${fila.estado === 'exitoso' ? 'selected' : ''}>EXITOSO</option>
-            <option value="rechazado" ${fila.estado === 'rechazado' ? 'selected' : ''}>RECHAZADO</option>
-            <option value="proceso" ${fila.estado === 'proceso' ? 'selected' : ''}>EN PROCESO</option>
-          </select></td>
-          <td><select class="cell-select ${fila.pago === 'pagado' ? 'pago-pagado' : 'pago-no-pagado'}" onchange="actualizarColorPago(this)">
-            <option value="pagado" ${fila.pago === 'pagado' ? 'selected' : ''}>PAGADO</option>
-            <option value="no-pagado" ${fila.pago === 'no-pagado' ? 'selected' : ''}>NO PAGADO</option>
-          </select></td>
-        </tr>`;
+    function saveState() {
+      appState.usdRate = parseFloat(document.getElementById('globalUsdRate').value) || 3109.73;
+      appState.solRate = parseFloat(document.getElementById('globalSolRate').value) || 117.7568;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
     }
 
-    // Genera el HTML para tablas consolidadas
-    function crearFilaConsolidada(fila) {
-      let origen = 'NO REG';
-      if(dataEsim.includes(fila)) origen = 'E-SIM';
-      if(dataServ.includes(fila)) origen = 'SERVICIO';
-      let imeiClass = fila.estado === 'exitoso' ? 'imei-exitoso' : (fila.estado === 'rechazado' ? 'imei-rechazado' : '');
-
-      return `
-        <tr>
-          <td><input type="date" class="cell-input" value="${fila.fecha}"></td>
-          <td><span class="badge-origen">${origen}</span></td>
-          <td><input type="text" class="cell-input" value="${fila.cliente}"></td>
-          <td><input type="text" class="cell-input ${imeiClass}" value="${fila.ref}"></td>
-          <td><input type="number" class="cell-input money-text" value="${fila.costo}"></td>
-          <td><input type="number" class="cell-input money-text" value="${fila.venta}"></td>
-          <td><input type="text" class="cell-input money-text" value="${fila.venta - fila.costo}" readonly style="background:#f8fafc;"></td>
-          <td><span class="cell-select ${fila.estado === 'exitoso' ? 'status-exitoso' : (fila.estado === 'rechazado' ? 'status-rechazado' : 'status-proceso')}">${fila.estado.toUpperCase()}</span></td>
-          <td><span class="cell-select ${fila.pago === 'pagado' ? 'pago-pagado' : 'pago-no-pagado'}">${fila.pago.toUpperCase()}</span></td>
-        </tr>`;
-    }
-
-    // Lógica de colores
-    function actualizarColorEstado(select) {
-      select.classList.remove('status-exitoso', 'status-rechazado', 'status-proceso');
-      const fila = select.closest('tr');
-      const inputRef = fila.querySelector('td:nth-child(3) input');
-      if(inputRef) inputRef.classList.remove('imei-exitoso', 'imei-rechazado');
-
-      if (select.value === 'exitoso') {
-        select.classList.add('status-exitoso');
-        if(inputRef) inputRef.classList.add('imei-exitoso');
-      } else if (select.value === 'rechazado') {
-        select.classList.add('status-rechazado');
-        if(inputRef) inputRef.classList.add('imei-rechazado');
-      } else {
-        select.classList.add('status-proceso');
+    function clearAllData() {
+      if (confirm('¿Deseas vaciar todas las celdas y dejar únicamente la estructura limpia de Control Zona GSM?')) {
+        appState = getEmptyState();
+        document.getElementById('globalUsdRate').value = appState.usdRate;
+        document.getElementById('globalSolRate').value = appState.solRate;
+        saveState();
+        renderAll();
       }
     }
 
-    function actualizarColorPago(select) {
-      select.classList.remove('pago-pagado', 'pago-no-pagado');
-      if (select.value === 'pagado') select.classList.add('pago-pagado');
-      else select.classList.add('pago-no-pagado');
+    /* ==========================================================================
+       UTILIDADES DE FORMATO Y FECHAS (LOCALE es_MX)
+       ========================================================================== */
+    function fmtCOP(val) {
+      if (val === '' || val === null || isNaN(val)) return '$0';
+      const num = Math.round(Number(val));
+      return (num < 0 ? '-$' : '$') + Math.abs(num).toLocaleString('en-US');
     }
 
-    // Añadir fila
-    function agregarFilaActual() {
-      const nuevaFila = { id: Date.now(), fecha: new Date().toISOString().split('T')[0], cliente: '', ref: '', operador: 'Claro', costo: 0, venta: 0, estado: 'proceso', pago: 'no-pagado' };
-      if (vistaActual === 'noreg') dataNoreg.unshift(nuevaFila);
-      else if (vistaActual === 'esim') dataEsim.unshift(nuevaFila);
-      else if (vistaActual === 'serv') dataServ.unshift(nuevaFila);
-      renderTablas();
+    function fmtUSD(val, decimals = 2) {
+      if (val === '' || val === null || isNaN(val)) return '$' + (0).toFixed(decimals);
+      const num = Number(val);
+      return (num < 0 ? '-$' : '$') + Math.abs(num).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
     }
 
-    // --- LÓGICA DE LA PESTAÑA CLIENTES ---
-    function renderClientesResumen() {
-      // 1. Agrupar datos por cliente
-      const todos = [...dataNoreg, ...dataEsim, ...dataServ];
-      const agrupados = {};
+    function fmtNum(val, decimals = 0) {
+      if (val === '' || val === null || isNaN(val)) return '0';
+      return Number(val).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    }
 
-      todos.forEach(item => {
-        const nombre = item.cliente.trim() || 'Sin nombre';
-        if(!agrupados[nombre]) {
-          agrupados[nombre] = { cliente: nombre, servicios: 0, facturado: 0, cobrado: 0, pendiente: 0 };
+    function parseNum(str) {
+      if (typeof str === 'number') return str;
+      if (!str) return 0;
+      const cleaned = String(str).replace(/[^0-9.-]/g, '');
+      const n = parseFloat(cleaned);
+      return isNaN(n) ? 0 : n;
+    }
+
+    // Cálculo ISO Week y Rango Lunes - Domingo (Pestaña SERVICIOS)
+    function getIsoWeekLabel(dateStr) {
+      if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return '';
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const date = new Date(Date.UTC(y, m - 1, d));
+      if (isNaN(date.getTime())) return '';
+
+      const dayNum = date.getUTCDay() || 7;
+      const monday = new Date(date);
+      monday.setUTCDate(date.getUTCDate() - dayNum + 1);
+      const sunday = new Date(monday);
+      sunday.setUTCDate(monday.getUTCDate() + 6);
+
+      const tempDate = new Date(date);
+      tempDate.setUTCDate(tempDate.getUTCDate() + 4 - dayNum);
+      const yearStart = new Date(Date.UTC(tempDate.getUTCFullYear(), 0, 1));
+      const weekNo = Math.ceil((((tempDate - yearStart) / 86400000) + 1) / 7);
+
+      const pad = n => String(n).padStart(2, '0');
+      const monStr = `${pad(monday.getUTCDate())}/${pad(monday.getUTCMonth() + 1)}`;
+      const sunStr = `${pad(sunday.getUTCDate())}/${pad(sunday.getUTCMonth() + 1)}`;
+      return `Semana ${weekNo} (${monStr} - ${sunStr})`;
+    }
+
+    function getStatusClass(val) {
+      const v = (val || '').toUpperCase().trim();
+      if (['PAGADO', 'EXITOSO', 'AL DÍA', 'OK'].includes(v)) return 'status-pagado';
+      if (['PENDIENTE', 'NO PAGADO', 'CON SALDO', 'VETADO', 'RECHAZADO'].includes(v)) return 'status-pendiente';
+      if (['EN PROCESO', 'PARCIAL'].includes(v)) return 'status-proceso';
+      return '';
+    }
+
+    /* ==========================================================================
+       NAVEGACIÓN DE PESTAÑAS
+       ========================================================================== */
+    function switchTab(btn) {
+      document.querySelectorAll('.sheet-tab').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      activeTabId = btn.getAttribute('data-target');
+      document.getElementById(activeTabId).classList.add('active');
+      recalculateAll();
+    }
+
+    function addRowToActiveTab() {
+      if (activeTabId === 'tab-noregistros') appState.noRegistros.push({ fecha:'', cliente:'', imei:'', operador:'', estado:'', costo:'', venta:'', pagado:'', proveedor:'', pagadoProv:'' });
+      else if (activeTabId === 'tab-esim') appState.esim.push({ fecha:'', cliente:'', esim:'', operador:'', estado:'', costo:'', venta:'', pagado:'' });
+      else if (activeTabId === 'tab-servicios') appState.servicios.push({ fecha:'', cliente:'', proceso:'', estado:'', costo:'', venta:'', pagado:'' });
+      else if (activeTabId === 'tab-deudas') appState.deudas.push({ fecha:'', acreedor:'', concepto:'', moneda:'COP', valor:'', abonos:'', estado:'', pagado:'', notas:'' });
+      else if (activeTabId === 'tab-gastos') appState.gastos.push({ fecha:'', tipo:'', categoria:'', concepto:'', metodo:'', monto:'', notas:'' });
+      else if (activeTabId === 'tab-cripto') appState.cripto.push({ fecha:'', activo:'Solana', simbolo:'SOL', tipo:'', cantidad:'', precio:'', inversion:'', comision:'', billetera:'Binance', notas:'' });
+      else if (activeTabId === 'tab-motorola') appState.motorola.push({ categoria:'', servicio:'', precio:'', obs:'' });
+      else if (activeTabId === 'tab-incobrables') appState.incobrables.push({ fecha:'', cliente:'', detalle:'', perdida:'', costo:'', motivo:'', estado:'', obs:'' });
+      saveState();
+      renderAll();
+    }
+
+    /* ==========================================================================
+       RENDERIZADO DE PESTAÑAS OPERATIVAS (1, 2, 3)
+       ========================================================================== */
+    function renderNoRegistros() {
+      const tbody = document.getElementById('tbody-noregistros');
+      tbody.innerHTML = '';
+      appState.noRegistros.forEach((row, idx) => {
+        const costo = row.costo !== '' ? parseNum(row.costo) : '';
+        const venta = row.venta !== '' ? parseNum(row.venta) : '';
+        const ganancia = row.fecha !== '' ? (venta === '' ? -Number(costo || 0) : Number(venta || 0) - Number(costo || 0)) : '';
+
+        const tr = document.createElement('tr');
+        tr.style.height = '27px';
+        tr.innerHTML = `
+          <td class="editable text-center" contenteditable="true" onblur="updateCell('noRegistros', ${idx}, 'fecha', this.innerText)">${row.fecha}</td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('noRegistros', ${idx}, 'cliente', this.innerText)">${row.cliente}</td>
+          <td class="editable text-center" contenteditable="true" onblur="updateCell('noRegistros', ${idx}, 'imei', this.innerText)">${row.imei}</td>
+          <td class="editable text-center" contenteditable="true" onblur="updateCell('noRegistros', ${idx}, 'operador', this.innerText)">${row.operador}</td>
+          <td class="text-center ${getStatusClass(row.estado)}">
+            <select class="cell-select" onchange="updateCell('noRegistros', ${idx}, 'estado', this.value)">
+              <option value="" ${row.estado===''?'selected':''}></option>
+              <option value="EXITOSO" ${row.estado==='EXITOSO'?'selected':''}>EXITOSO</option>
+              <option value="EN PROCESO" ${row.estado==='EN PROCESO'?'selected':''}>EN PROCESO</option>
+              <option value="PENDIENTE" ${row.estado==='PENDIENTE'?'selected':''}>PENDIENTE</option>
+              <option value="RECHAZADO" ${row.estado==='RECHAZADO'?'selected':''}>RECHAZADO</option>
+            </select>
+          </td>
+          <td class="editable text-right" contenteditable="true" onblur="updateCell('noRegistros', ${idx}, 'costo', this.innerText)">${costo !== '' ? fmtCOP(costo) : ''}</td>
+          <td class="editable text-right" contenteditable="true" onblur="updateCell('noRegistros', ${idx}, 'venta', this.innerText)">${venta !== '' ? fmtCOP(venta) : ''}</td>
+          <td class="formula-cell text-right">${ganancia !== '' ? fmtCOP(ganancia) : ''}</td>
+          <td class="text-center ${getStatusClass(row.pagado)}">
+            <select class="cell-select" onchange="updateCell('noRegistros', ${idx}, 'pagado', this.value)">
+              <option value="" ${row.pagado===''?'selected':''}></option>
+              <option value="PAGADO" ${row.pagado==='PAGADO'?'selected':''}>PAGADO</option>
+              <option value="NO PAGADO" ${row.pagado==='NO PAGADO'?'selected':''}>NO PAGADO</option>
+            </select>
+          </td>
+          <td class="editable text-left font-arial-10" contenteditable="true" onblur="updateCell('noRegistros', ${idx}, 'proveedor', this.innerText)">${row.proveedor}</td>
+          <td class="text-center font-arial-10 ${getStatusClass(row.pagadoProv)}">
+            <select class="cell-select font-arial-10" onchange="updateCell('noRegistros', ${idx}, 'pagadoProv', this.value)">
+              <option value="" ${row.pagadoProv===''?'selected':''}></option>
+              <option value="PAGADO" ${row.pagadoProv==='PAGADO'?'selected':''}>PAGADO</option>
+              <option value="NO PAGADO" ${row.pagadoProv==='NO PAGADO'?'selected':''}>NO PAGADO</option>
+            </select>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderEsim() {
+      const tbody = document.getElementById('tbody-esim');
+      tbody.innerHTML = '';
+      const usdRate = parseFloat(document.getElementById('globalUsdRate').value) || 3109.73;
+
+      appState.esim.forEach((row, idx) => {
+        // Fórmula opcional Claro: =IF(D4="","",IF(UPPER(TRIM(D4))="CLARO",ROUND(3.3*$C$2,0),""))
+        let autoCosto = row.costo;
+        if (row.operador && row.operador.trim().toUpperCase() === 'CLARO' && row.costo === '') {
+          autoCosto = Math.round(3.3 * usdRate);
         }
-        agrupados[nombre].servicios++;
-        agrupados[nombre].facturado += item.venta;
-        if(item.pago === 'pagado') agrupados[nombre].cobrado += item.venta;
-        else agrupados[nombre].pendiente += item.venta;
+        const costo = autoCosto !== '' ? parseNum(autoCosto) : '';
+        const venta = row.venta !== '' ? parseNum(row.venta) : '';
+        const ganancia = row.fecha !== '' ? (venta === '' ? -Number(costo || 0) : Number(venta || 0) - Number(costo || 0)) : '';
+
+        const tr = document.createElement('tr');
+        tr.style.height = '27px';
+        tr.innerHTML = `
+          <td class="editable text-center" contenteditable="true" onblur="updateCell('esim', ${idx}, 'fecha', this.innerText)">${row.fecha}</td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('esim', ${idx}, 'cliente', this.innerText)">${row.cliente}</td>
+          <td class="editable text-left wrap-text" contenteditable="true" onblur="updateCell('esim', ${idx}, 'esim', this.innerText)">${row.esim}</td>
+          <td class="editable text-center" contenteditable="true" onblur="updateCell('esim', ${idx}, 'operador', this.innerText)">${row.operador}</td>
+          <td class="text-center ${getStatusClass(row.estado)}">
+            <select class="cell-select" onchange="updateCell('esim', ${idx}, 'estado', this.value)">
+              <option value="" ${row.estado===''?'selected':''}></option>
+              <option value="EXITOSO" ${row.estado==='EXITOSO'?'selected':''}>EXITOSO</option>
+              <option value="EN PROCESO" ${row.estado==='EN PROCESO'?'selected':''}>EN PROCESO</option>
+              <option value="PENDIENTE" ${row.estado==='PENDIENTE'?'selected':''}>PENDIENTE</option>
+              <option value="RECHAZADO" ${row.estado==='RECHAZADO'?'selected':''}>RECHAZADO</option>
+            </select>
+          </td>
+          <td class="editable text-right" contenteditable="true" onblur="updateCell('esim', ${idx}, 'costo', this.innerText)">${costo !== '' ? fmtCOP(costo) : ''}</td>
+          <td class="editable text-right" contenteditable="true" onblur="updateCell('esim', ${idx}, 'venta', this.innerText)">${venta !== '' ? fmtCOP(venta) : ''}</td>
+          <td class="formula-cell text-right">${ganancia !== '' ? fmtCOP(ganancia) : ''}</td>
+          <td class="text-center ${getStatusClass(row.pagado)}">
+            <select class="cell-select" onchange="updateCell('esim', ${idx}, 'pagado', this.value)">
+              <option value="" ${row.pagado===''?'selected':''}></option>
+              <option value="PAGADO" ${row.pagado==='PAGADO'?'selected':''}>PAGADO</option>
+              <option value="NO PAGADO" ${row.pagado==='NO PAGADO'?'selected':''}>NO PAGADO</option>
+            </select>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderServicios() {
+      const tbody = document.getElementById('tbody-servicios');
+      tbody.innerHTML = '';
+      appState.servicios.forEach((row, idx) => {
+        const semana = getIsoWeekLabel(row.fecha);
+        const costo = row.costo !== '' ? parseNum(row.costo) : '';
+        const venta = row.venta !== '' ? parseNum(row.venta) : '';
+        const ganancia = row.fecha !== '' ? (venta === '' ? -Number(costo || 0) : Number(venta || 0) - Number(costo || 0)) : '';
+
+        const tr = document.createElement('tr');
+        tr.style.height = '27px';
+        tr.innerHTML = `
+          <td class="formula-cell text-center" style="font-size:8.5pt;">${semana}</td>
+          <td class="editable text-center" contenteditable="true" onblur="updateCell('servicios', ${idx}, 'fecha', this.innerText)">${row.fecha}</td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('servicios', ${idx}, 'cliente', this.innerText)">${row.cliente}</td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('servicios', ${idx}, 'proceso', this.innerText)">${row.proceso}</td>
+          <td class="text-center ${getStatusClass(row.estado)}">
+            <select class="cell-select" onchange="updateCell('servicios', ${idx}, 'estado', this.value)">
+              <option value="" ${row.estado===''?'selected':''}></option>
+              <option value="EXITOSO" ${row.estado==='EXITOSO'?'selected':''}>EXITOSO</option>
+              <option value="EN PROCESO" ${row.estado==='EN PROCESO'?'selected':''}>EN PROCESO</option>
+              <option value="PENDIENTE" ${row.estado==='PENDIENTE'?'selected':''}>PENDIENTE</option>
+              <option value="RECHAZADO" ${row.estado==='RECHAZADO'?'selected':''}>RECHAZADO</option>
+            </select>
+          </td>
+          <td class="editable text-right" contenteditable="true" onblur="updateCell('servicios', ${idx}, 'costo', this.innerText)">${costo !== '' ? fmtCOP(costo) : ''}</td>
+          <td class="editable text-right" contenteditable="true" onblur="updateCell('servicios', ${idx}, 'venta', this.innerText)">${venta !== '' ? fmtCOP(venta) : ''}</td>
+          <td class="formula-cell text-right">${ganancia !== '' ? fmtCOP(ganancia) : ''}</td>
+          <td class="text-center ${getStatusClass(row.pagado)}">
+            <select class="cell-select" onchange="updateCell('servicios', ${idx}, 'pagado', this.value)">
+              <option value="" ${row.pagado===''?'selected':''}></option>
+              <option value="PAGADO" ${row.pagado==='PAGADO'?'selected':''}>PAGADO</option>
+              <option value="NO PAGADO" ${row.pagado==='NO PAGADO'?'selected':''}>NO PAGADO</option>
+            </select>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function updateCell(collection, idx, field, rawVal) {
+      let val = rawVal.trim();
+      if (['costo', 'venta', 'valor', 'abonos', 'monto', 'cantidad', 'precio', 'inversion', 'comision', 'perdida'].includes(field)) {
+        val = val === '' ? '' : parseNum(val);
+      }
+      appState[collection][idx][field] = val;
+      saveState();
+      recalculateAll();
+    }
+
+    /* ==========================================================================
+       CONSOLIDACIÓN DINÁMICA (PESTAÑAS 4, 5, 6, 10)
+       ========================================================================== */
+    function getConsolidatedRecords() {
+      const usdRate = parseFloat(document.getElementById('globalUsdRate').value) || 3109.73;
+      const list = [];
+
+      // 1. NO REGISTROS
+      appState.noRegistros.forEach(r => {
+        if (r.fecha || r.cliente || r.imei) {
+          const costo = parseNum(r.costo);
+          const venta = r.venta !== '' ? parseNum(r.venta) : 0;
+          const gan = r.venta === '' ? -costo : venta - costo;
+          list.push({
+            origen: 'NO REGISTROS',
+            fecha: r.fecha || '',
+            cliente: (r.cliente || '').trim(),
+            detalle: r.imei || '',
+            operadorProceso: r.operador || '',
+            estado: (r.estado || '').toUpperCase().trim(),
+            costo, venta, ganancia: gan,
+            pagado: (r.pagado || '').toUpperCase().trim()
+          });
+        }
       });
 
-      const listaClientes = Object.values(agrupados);
+      // 2. E-SIM
+      appState.esim.forEach(r => {
+        if (r.fecha || r.cliente || r.esim) {
+          let c = r.costo;
+          if (r.operador && r.operador.trim().toUpperCase() === 'CLARO' && r.costo === '') c = Math.round(3.3 * usdRate);
+          const costo = parseNum(c);
+          const venta = r.venta !== '' ? parseNum(r.venta) : 0;
+          const gan = r.venta === '' ? -costo : venta - costo;
+          list.push({
+            origen: 'E-SIM',
+            fecha: r.fecha || '',
+            cliente: (r.cliente || '').trim(),
+            detalle: r.esim || '',
+            operadorProceso: r.operador || '',
+            estado: (r.estado || '').toUpperCase().trim(),
+            costo, venta, ganancia: gan,
+            pagado: (r.pagado || '').toUpperCase().trim()
+          });
+        }
+      });
 
-      // 2. Llenar la tabla izquierda
-      const tbodyResumen = document.getElementById('tbody-clientes-resumen');
-      tbodyResumen.innerHTML = listaClientes.map(c => {
-        let estado = c.pendiente > 0 ? 'CON SALDO' : 'AL DÍA';
-        let estadoStyle = c.pendiente > 0 ? 'color:var(--danger); font-weight:800;' : 'color:var(--success); font-weight:800;';
-        
-        return `
-          <tr onclick="seleccionarClienteAuditoria('${c.cliente}')" style="cursor:pointer;">
-            <td><strong>${c.cliente}</strong></td>
-            <td>${c.servicios}</td>
-            <td>${formatCOP(c.facturado)}</td>
-            <td>${formatCOP(c.cobrado)}</td>
-            <td class="${c.pendiente > 0 ? 'alert' : ''}">${formatCOP(c.pendiente)}</td>
-            <td style="${estadoStyle}">${estado}</td>
-          </tr>
-        `;
-      }).join('');
+      // 3. SERVICIOS
+      appState.servicios.forEach(r => {
+        if (r.fecha || r.cliente || r.proceso) {
+          const costo = parseNum(r.costo);
+          const venta = r.venta !== '' ? parseNum(r.venta) : 0;
+          const gan = r.venta === '' ? -costo : venta - costo;
+          list.push({
+            origen: 'SERVICIOS',
+            fecha: r.fecha || '',
+            cliente: (r.cliente || '').trim(),
+            detalle: getIsoWeekLabel(r.fecha),
+            operadorProceso: r.proceso || '',
+            estado: (r.estado || '').toUpperCase().trim(),
+            costo, venta, ganancia: gan,
+            pagado: (r.pagado || '').toUpperCase().trim()
+          });
+        }
+      });
 
-      // 3. Llenar el Select del panel derecho
-      const select = document.getElementById('selectClienteAuditoria');
-      select.innerHTML = '<option value="">-- Seleccionar cliente --</option>' + 
-        listaClientes.map(c => `<option value="${c.cliente}">${c.cliente}</option>`).join('');
+      // Ordenar cronológicamente por fecha
+      list.sort((a, b) => (a.fecha || '9999-99-99').localeCompare(b.fecha || '9999-99-99'));
+      return list;
     }
 
-    // Al hacer clic en un cliente o seleccionarlo en el dropdown
-    function seleccionarClienteAuditoria(cliente) {
-      document.getElementById('selectClienteAuditoria').value = cliente;
-      renderAuditoria();
-    }
+    function renderConsolidadoAndEnProceso(consolidated) {
+      // Pestaña 5: CONSOLIDADO
+      const tbodyCons = document.getElementById('tbody-consolidado');
+      tbodyCons.innerHTML = '';
 
-    function renderAuditoria() {
-      const clienteSel = document.getElementById('selectClienteAuditoria').value;
-      const tbody = document.getElementById('tbody-auditoria');
-      
-      if(!clienteSel) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:20px; color:#64748b;">Selecciona un cliente para ver su historial.</td></tr>';
-        document.getElementById('aud-serv').textContent = '0';
-        document.getElementById('aud-fact').textContent = '$0';
-        document.getElementById('aud-cobr').textContent = '$0';
-        document.getElementById('aud-debe').textContent = '$0';
-        return;
+      if (consolidated.length === 0) {
+        for (let i = 0; i < 20; i++) {
+          tbodyCons.innerHTML += `<tr style="height:27px;"><td class="formula-cell"></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`;
+        }
+      } else {
+        let lastWeek = '';
+        consolidated.forEach(item => {
+          const wk = getIsoWeekLabel(item.fecha);
+          if (wk && wk !== lastWeek) {
+            lastWeek = wk;
+            tbodyCons.innerHTML += `<tr class="week-separator"><td colspan="10">CIERRE / BLOQUE OPERATIVO • ${wk.toUpperCase()}</td></tr>`;
+          }
+          tbodyCons.innerHTML += `
+            <tr style="height:27px;">
+              <td class="formula-cell text-center" style="font-weight:600; font-size:8.5pt;">${item.origen}</td>
+              <td class="formula-cell text-center">${item.fecha}</td>
+              <td class="formula-cell text-left">${item.cliente}</td>
+              <td class="formula-cell text-left">${item.detalle}</td>
+              <td class="formula-cell text-left">${item.operadorProceso}</td>
+              <td class="formula-cell text-center ${getStatusClass(item.estado)}">${item.estado}</td>
+              <td class="formula-cell text-right">${fmtCOP(item.costo)}</td>
+              <td class="formula-cell text-right">${fmtCOP(item.venta)}</td>
+              <td class="formula-cell text-right">${fmtCOP(item.ganancia)}</td>
+              <td class="formula-cell text-center ${getStatusClass(item.pagado)}">${item.pagado}</td>
+            </tr>
+          `;
+        });
       }
 
-      const todos = [...dataNoreg, ...dataEsim, ...dataServ];
-      const filtrados = todos.filter(item => item.cliente.trim() === clienteSel);
+      // Pestaña 4: EN PROCESO (FILTER EN PROCESO + PENDIENTE)
+      const enProcesoList = consolidated.filter(x => x.estado === 'EN PROCESO' || x.estado === 'PENDIENTE');
+      const tbodyEp = document.getElementById('tbody-enproceso');
+      tbodyEp.innerHTML = '';
 
-      let totalServ = filtrados.length;
-      let totalFact = 0, totalCobr = 0, totalDebe = 0;
+      if (enProcesoList.length === 0) {
+        for (let i = 0; i < 15; i++) {
+          tbodyEp.innerHTML += `<tr style="height:28px;"><td class="formula-cell"></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`;
+        }
+      } else {
+        enProcesoList.forEach(item => {
+          tbodyEp.innerHTML += `
+            <tr style="height:28px;">
+              <td class="formula-cell text-center" style="font-size:8.5pt; font-weight:600;">${item.origen}</td>
+              <td class="formula-cell text-center">${item.fecha}</td>
+              <td class="formula-cell text-left">${item.cliente}</td>
+              <td class="formula-cell text-left">${item.detalle}</td>
+              <td class="formula-cell text-left">${item.operadorProceso}</td>
+              <td class="formula-cell text-center ${getStatusClass(item.estado)}">${item.estado}</td>
+              <td class="formula-cell text-right">${fmtCOP(item.costo)}</td>
+              <td class="formula-cell text-right">${fmtCOP(item.venta)}</td>
+              <td class="formula-cell text-right">${fmtCOP(item.ganancia)}</td>
+              <td class="formula-cell text-center ${getStatusClass(item.pagado)}">${item.pagado}</td>
+            </tr>
+          `;
+        });
+      }
 
-      tbody.innerHTML = filtrados.map(fila => {
-        totalFact += fila.venta;
-        if(fila.pago === 'pagado') totalCobr += fila.venta;
-        else totalDebe += fila.venta;
+      // KPIs En Proceso
+      const epCosto = enProcesoList.reduce((s, x) => s + x.costo, 0);
+      const epVenta = enProcesoList.reduce((s, x) => s + x.venta, 0);
+      const epGan = enProcesoList.reduce((s, x) => s + x.ganancia, 0);
+      const epPorCobrar = enProcesoList.filter(x => x.pagado === 'NO PAGADO' && x.venta > 0).reduce((s, x) => s + x.venta, 0);
+      const epCobrado = enProcesoList.filter(x => x.pagado === 'PAGADO' && x.venta > 0).reduce((s, x) => s + x.venta, 0);
 
-        let origen = 'NO REG';
-        if(dataEsim.includes(fila)) origen = 'E-SIM';
-        if(dataServ.includes(fila)) origen = 'SERVICIO';
-
-        return `
-          <tr>
-            <td>${fila.fecha}</td>
-            <td><span class="badge-origen">${origen}</span></td>
-            <td>${fila.operador} / ${fila.ref}</td>
-            <td><span class="cell-select ${fila.estado === 'exitoso' ? 'status-exitoso' : (fila.estado === 'rechazado' ? 'status-rechazado' : 'status-proceso')}">${fila.estado.toUpperCase()}</span></td>
-            <td class="money-text">${formatCOP(fila.venta)}</td>
-            <td><span class="cell-select ${fila.pago === 'pagado' ? 'pago-pagado' : 'pago-no-pagado'}">${fila.pago.toUpperCase()}</span></td>
-          </tr>
-        `;
-      }).join('');
-
-      document.getElementById('aud-serv').textContent = totalServ;
-      document.getElementById('aud-fact').textContent = formatCOP(totalFact);
-      document.getElementById('aud-cobr').textContent = formatCOP(totalCobr);
-      document.getElementById('aud-debe').textContent = formatCOP(totalDebe);
+      document.getElementById('ep-kpi-cant').innerText = fmtNum(enProcesoList.length);
+      document.getElementById('ep-kpi-costo').innerText = fmtCOP(epCosto);
+      document.getElementById('ep-kpi-venta').innerText = fmtCOP(epVenta);
+      document.getElementById('ep-kpi-gan').innerText = fmtCOP(epGan);
+      document.getElementById('ep-kpi-cobrar').innerText = fmtCOP(epPorCobrar);
+      document.getElementById('ep-kpi-cobrado').innerText = fmtCOP(epCobrado);
     }
 
-    // Iniciar
-    renderTablas();
+    /* ==========================================================================
+       PESTAÑA 6: CLIENTES (RESUMEN Y AUDITORÍA INDIVIDUAL)
+       ========================================================================== */
+    function renderClientesTab(consolidatedParam) {
+      const consolidated = consolidatedParam || getConsolidatedRecords();
+      const validRecords = consolidated.filter(r => r.cliente && r.estado !== 'RECHAZADO');
+
+      const clientMap = {};
+      validRecords.forEach(r => {
+        const key = r.cliente.toUpperCase();
+        if (!clientMap[key]) {
+          clientMap[key] = { nombre: r.cliente, servicios: 0, facturado: 0, cobrado: 0 };
+        }
+        clientMap[key].servicios += 1;
+        clientMap[key].facturado += r.venta;
+        if (r.pagado === 'PAGADO') clientMap[key].cobrado += r.venta;
+      });
+
+      const allClients = Object.values(clientMap).map(c => {
+        const saldo = c.facturado - c.cobrado;
+        const pct = c.facturado > 0 ? (c.cobrado / c.facturado) * 100 : 100;
+        const estado = saldo > 0 ? 'CON SALDO' : 'AL DÍA';
+        return { ...c, saldo, pct, estado };
+      }).sort((a, b) => a.nombre.localeCompare(b.nombre));
+
+      // Actualizar KPIs Superiores de Clientes
+      const conSaldoCount = allClients.filter(c => c.saldo > 0).length;
+      const alDiaCount = allClients.filter(c => c.saldo <= 0).length;
+      document.getElementById('cli-kpi-total').innerText = fmtNum(allClients.length);
+      document.getElementById('cli-kpi-consaldo').innerText = fmtNum(conSaldoCount);
+      document.getElementById('cli-kpi-aldia').innerText = fmtNum(alDiaCount);
+
+      // Actualizar Selector de Auditoría
+      const auditSelect = document.getElementById('cli-audit-select');
+      const prevSelected = auditSelect.value;
+      auditSelect.innerHTML = '<option value="">-- Seleccione un Cliente --</option>';
+      allClients.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c.nombre;
+        opt.textContent = c.nombre;
+        if (c.nombre === prevSelected) opt.selected = true;
+        auditSelect.appendChild(opt);
+      });
+
+      // Filtrar Resumen Izquierdo
+      const filterEstado = document.getElementById('cli-filter-estado').value;
+      const filteredClients = allClients.filter(c => {
+        if (filterEstado === 'CON SALDO') return c.saldo > 0;
+        if (filterEstado === 'AL DÍA') return c.saldo <= 0;
+        return true;
+      });
+
+      // Auditoría Derecha
+      const selectedAuditClient = auditSelect.value;
+      const filterPagadoAudit = document.getElementById('audit-filter-pagado').value;
+      const clientHistoryAll = selectedAuditClient
+        ? consolidated.filter(r => r.cliente.toLowerCase() === selectedAuditClient.toLowerCase())
+        : [];
+      const clientHistoryFiltered = clientHistoryAll.filter(r => {
+        if (filterPagadoAudit === 'TODOS') return true;
+        return r.pagado === filterPagadoAudit;
+      });
+
+      // KPIs Auditoría
+      const audFact = clientHistoryAll.filter(r => r.estado !== 'RECHAZADO').reduce((s, r) => s + r.venta, 0);
+      const audCobr = clientHistoryAll.filter(r => r.estado !== 'RECHAZADO' && r.pagado === 'PAGADO').reduce((s, r) => s + r.venta, 0);
+      document.getElementById('audit-serv').innerText = fmtNum(clientHistoryAll.length);
+      document.getElementById('audit-fact').innerText = fmtCOP(audFact);
+      document.getElementById('audit-saldo').innerText = fmtCOP(audFact - audCobr);
+
+      // Renderizar tabla combinada (Izquierda A:G, Separador H, Derecha I:N)
+      const tbody = document.getElementById('tbody-clientes-combined');
+      tbody.innerHTML = '';
+      const maxRows = Math.max(25, filteredClients.length, clientHistoryFiltered.length);
+
+      for (let i = 0; i < maxRows; i++) {
+        const c = filteredClients[i];
+        const h = clientHistoryFiltered[i];
+
+        const leftCells = c ? `
+          <td class="formula-cell text-left" style="font-weight:600;">${c.nombre}</td>
+          <td class="formula-cell text-center">${c.servicios}</td>
+          <td class="formula-cell text-right">${fmtCOP(c.facturado)}</td>
+          <td class="formula-cell text-right">${fmtCOP(c.cobrado)}</td>
+          <td class="formula-cell text-right ${c.saldo > 0 ? 'status-pendiente' : ''}">${fmtCOP(c.saldo)}</td>
+          <td class="formula-cell text-center">${c.pct.toFixed(1)}%</td>
+          <td class="formula-cell text-center ${getStatusClass(c.estado)}">${c.estado}</td>
+        ` : `<td></td><td></td><td></td><td></td><td></td><td></td><td></td>`;
+
+        const rightCells = h ? `
+          <td class="formula-cell text-center">${h.fecha}</td>
+          <td class="formula-cell text-center" style="font-size:8.5pt;">${h.origen}</td>
+          <td class="formula-cell text-left">${h.operadorProceso}</td>
+          <td class="formula-cell text-center ${getStatusClass(h.estado)}">${h.estado}</td>
+          <td class="formula-cell text-right">${fmtCOP(h.venta)}</td>
+          <td class="formula-cell text-center ${getStatusClass(h.pagado)}">${h.pagado}</td>
+        ` : `<td></td><td></td><td></td><td></td><td></td><td></td>`;
+
+        tbody.innerHTML += `
+          <tr style="height:22px;">
+            ${leftCells}
+            <td style="background:#E2E8F0;"></td>
+            ${rightCells}
+          </tr>
+        `;
+      }
+    }
+
+    function renderClienteAudit() {
+      renderClientesTab();
+    }
+
+    /* ==========================================================================
+       PESTAÑA 7: DEUDAS POR PAGAR
+       ========================================================================== */
+    function renderDeudas() {
+      const tbody = document.getElementById('tbody-deudas');
+      tbody.innerHTML = '';
+      appState.deudas.forEach((row, idx) => {
+        const valor = row.valor !== '' ? parseNum(row.valor) : '';
+        const abonos = row.abonos !== '' ? parseNum(row.abonos) : '';
+        const saldo = valor !== '' ? Number(valor) - Number(abonos || 0) : '';
+
+        const tr = document.createElement('tr');
+        tr.style.height = '27px';
+        tr.innerHTML = `
+          <td class="editable text-center" contenteditable="true" onblur="updateCell('deudas', ${idx}, 'fecha', this.innerText)">${row.fecha}</td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('deudas', ${idx}, 'acreedor', this.innerText)">${row.acreedor}</td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('deudas', ${idx}, 'concepto', this.innerText)">${row.concepto}</td>
+          <td class="text-center">
+            <select class="cell-select" onchange="updateCell('deudas', ${idx}, 'moneda', this.value)">
+              <option value="COP" ${row.moneda==='COP'?'selected':''}>COP</option>
+              <option value="USD" ${row.moneda==='USD'?'selected':''}>USD</option>
+            </select>
+          </td>
+          <td class="editable text-right" contenteditable="true" onblur="updateCell('deudas', ${idx}, 'valor', this.innerText)">${valor !== '' ? fmtCOP(valor) : ''}</td>
+          <td class="editable text-right" contenteditable="true" onblur="updateCell('deudas', ${idx}, 'abonos', this.innerText)">${abonos !== '' ? fmtCOP(abonos) : ''}</td>
+          <td class="formula-cell text-right ${saldo > 0 ? 'status-pendiente' : ''}">${saldo !== '' ? fmtCOP(saldo) : ''}</td>
+          <td class="text-center ${getStatusClass(row.estado)}">
+            <select class="cell-select" onchange="updateCell('deudas', ${idx}, 'estado', this.value)">
+              <option value="" ${row.estado===''?'selected':''}></option>
+              <option value="PENDIENTE" ${row.estado==='PENDIENTE'?'selected':''}>PENDIENTE</option>
+              <option value="PARCIAL" ${row.estado==='PARCIAL'?'selected':''}>PARCIAL</option>
+              <option value="PAGADO" ${row.estado==='PAGADO'?'selected':''}>PAGADO</option>
+            </select>
+          </td>
+          <td class="text-center ${getStatusClass(row.pagado)}">
+            <select class="cell-select" onchange="updateCell('deudas', ${idx}, 'pagado', this.value)">
+              <option value="" ${row.pagado===''?'selected':''}></option>
+              <option value="NO PAGADO" ${row.pagado==='NO PAGADO'?'selected':''}>NO PAGADO</option>
+              <option value="PAGADO" ${row.pagado==='PAGADO'?'selected':''}>PAGADO</option>
+            </select>
+          </td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('deudas', ${idx}, 'notas', this.innerText)">${row.notas}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    /* ==========================================================================
+       PESTAÑA 8: GASTOS PERSONALES
+       ========================================================================== */
+    function renderGastosPersonales() {
+      const tbody = document.getElementById('tbody-gastos');
+      tbody.innerHTML = '';
+      appState.gastos.forEach((row, idx) => {
+        const monto = row.monto !== '' ? parseNum(row.monto) : '';
+        // Fórmula G9 (4x1000): =IF(F9="","",IF(B9="GASTO",IF(E9="Efectivo",0,ROUND(F9*0.004,0)),0))
+        let gmf = '';
+        if (monto !== '') {
+          if ((row.tipo || '').toUpperCase() === 'GASTO' && row.metodo !== 'Efectivo') {
+            gmf = Math.round(Number(monto) * 0.004);
+          } else {
+            gmf = 0;
+          }
+        }
+
+        const tr = document.createElement('tr');
+        tr.style.height = '22px';
+        tr.innerHTML = `
+          <td class="editable text-center" contenteditable="true" onblur="updateCell('gastos', ${idx}, 'fecha', this.innerText)">${row.fecha}</td>
+          <td class="text-center">
+            <select class="cell-select" onchange="updateCell('gastos', ${idx}, 'tipo', this.value)">
+              <option value="" ${row.tipo===''?'selected':''}></option>
+              <option value="INGRESO" ${row.tipo==='INGRESO'?'selected':''}>INGRESO</option>
+              <option value="GASTO" ${row.tipo==='GASTO'?'selected':''}>GASTO</option>
+              <option value="AHORRO" ${row.tipo==='AHORRO'?'selected':''}>AHORRO</option>
+            </select>
+          </td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('gastos', ${idx}, 'categoria', this.innerText)">${row.categoria}</td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('gastos', ${idx}, 'concepto', this.innerText)">${row.concepto}</td>
+          <td class="text-center">
+            <select class="cell-select" onchange="updateCell('gastos', ${idx}, 'metodo', this.value)">
+              <option value="" ${row.metodo===''?'selected':''}></option>
+              <option value="Efectivo" ${row.metodo==='Efectivo'?'selected':''}>Efectivo</option>
+              <option value="Nequi" ${row.metodo==='Nequi'?'selected':''}>Nequi</option>
+              <option value="Bancolombia" ${row.metodo==='Bancolombia'?'selected':''}>Bancolombia</option>
+            </select>
+          </td>
+          <td class="editable text-right" contenteditable="true" onblur="updateCell('gastos', ${idx}, 'monto', this.innerText)">${monto !== '' ? fmtCOP(monto) : ''}</td>
+          <td class="formula-cell text-right">${gmf !== '' ? fmtCOP(gmf) : ''}</td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('gastos', ${idx}, 'notas', this.innerText)">${row.notas}</td>
+          <td colspan="7" style="background:#FFFFFF; border:none;"></td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    /* ==========================================================================
+       PESTAÑA 9: CRIPTOMONEDAS
+       ========================================================================== */
+    function renderCripto() {
+      const tbody = document.getElementById('tbody-cripto');
+      tbody.innerHTML = '';
+      appState.cripto.forEach((row, idx) => {
+        const cant = row.cantidad !== '' ? parseNum(row.cantidad) : '';
+        const precio = row.precio !== '' ? parseNum(row.precio) : '';
+        const inv = row.inversion !== '' ? parseNum(row.inversion) : (cant !== '' && precio !== '' ? cant * precio : '');
+        const com = row.comision !== '' ? parseNum(row.comision) : '';
+        // Fórmula TOTAL USD: =IF(A7="","",IF(D7="VENTA",G7-H7,G7+H7))
+        let totalUsd = '';
+        if (row.fecha !== '' || inv !== '') {
+          const invN = Number(inv || 0);
+          const comN = Number(com || 0);
+          totalUsd = (row.tipo || '').toUpperCase() === 'VENTA' ? (invN - comN) : (invN + comN);
+        }
+
+        const tr = document.createElement('tr');
+        tr.style.height = '27px';
+        if (idx % 2 === 1) tr.classList.add('crypto-row-alt');
+
+        tr.innerHTML = `
+          <td class="editable text-center" contenteditable="true" onblur="updateCell('cripto', ${idx}, 'fecha', this.innerText)">${row.fecha}</td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('cripto', ${idx}, 'activo', this.innerText)">${row.activo}</td>
+          <td class="editable text-center" contenteditable="true" onblur="updateCell('cripto', ${idx}, 'simbolo', this.innerText)">${row.simbolo}</td>
+          <td class="text-center">
+            <select class="cell-select" onchange="updateCell('cripto', ${idx}, 'tipo', this.value)">
+              <option value="" ${row.tipo===''?'selected':''}></option>
+              <option value="COMPRA" ${row.tipo==='COMPRA'?'selected':''}>COMPRA</option>
+              <option value="VENTA" ${row.tipo==='VENTA'?'selected':''}>VENTA</option>
+              <option value="GARANTÍA" ${row.tipo==='GARANTÍA'?'selected':''}>GARANTÍA</option>
+              <option value="DEUDA" ${row.tipo==='DEUDA'?'selected':''}>DEUDA</option>
+            </select>
+          </td>
+          <td class="editable text-right" contenteditable="true" onblur="updateCell('cripto', ${idx}, 'cantidad', this.innerText)">${cant !== '' ? fmtNum(cant, 4) : ''}</td>
+          <td class="editable text-right" contenteditable="true" onblur="updateCell('cripto', ${idx}, 'precio', this.innerText)">${precio !== '' ? fmtUSD(precio, 2) : ''}</td>
+          <td class="editable text-right" contenteditable="true" onblur="updateCell('cripto', ${idx}, 'inversion', this.innerText)">${inv !== '' ? fmtUSD(inv, 2) : ''}</td>
+          <td class="editable text-right" contenteditable="true" onblur="updateCell('cripto', ${idx}, 'comision', this.innerText)">${com !== '' ? fmtUSD(com, 2) : ''}</td>
+          <td class="formula-cell text-right" style="font-weight:600;">${totalUsd !== '' ? fmtUSD(totalUsd, 2) : ''}</td>
+          <td class="editable text-center" contenteditable="true" onblur="updateCell('cripto', ${idx}, 'billetera', this.innerText)">${row.billetera}</td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('cripto', ${idx}, 'notas', this.innerText)">${row.notas}</td>
+          <td colspan="3" style="background:#FFFFFF; border:none;"></td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    /* ==========================================================================
+       PESTAÑA 10: RESUMEN SEMANAL
+       ========================================================================== */
+    function renderResumenSemanal(consolidatedParam) {
+      const consolidated = consolidatedParam || getConsolidatedRecords();
+      const tbody = document.getElementById('tbody-semanal');
+      tbody.innerHTML = '';
+
+      let sumServ = 0, sumExitosos = 0, sumPend = 0, sumCosto = 0, sumVenta = 0, sumGan = 0, sumCobrar = 0;
+
+      appState.semanalCortes.forEach((row, idx) => {
+        let rango = '';
+        let totServ = 0, exitosos = 0, pendientes = 0, costo = 0, venta = 0, cobrar = 0;
+
+        if (row.corteDomingo && /^\d{4}-\d{2}-\d{2}$/.test(row.corteDomingo)) {
+          const [y, m, d] = row.corteDomingo.split('-').map(Number);
+          const sunDate = new Date(Date.UTC(y, m - 1, d));
+          const monDate = new Date(sunDate);
+          monDate.setUTCDate(sunDate.getUTCDate() - 6);
+
+          const startStr = monDate.toISOString().slice(0, 10);
+          const endStr = sunDate.toISOString().slice(0, 10);
+          rango = `${startStr} al ${endStr}`;
+
+          const inWeek = consolidated.filter(item => item.fecha >= startStr && item.fecha <= endStr);
+          totServ = inWeek.length;
+          exitosos = inWeek.filter(x => x.estado === 'EXITOSO').length;
+          pendientes = inWeek.filter(x => x.estado === 'PENDIENTE' || x.estado === 'EN PROCESO').length;
+          costo = inWeek.reduce((s, x) => s + x.costo, 0);
+          venta = inWeek.reduce((s, x) => s + x.venta, 0);
+          cobrar = inWeek.filter(x => x.pagado === 'NO PAGADO' && x.venta > 0).reduce((s, x) => s + x.venta, 0);
+        }
+
+        const ganNeta = venta - costo;
+        const margen = venta > 0 ? (ganNeta / venta) * 100 : 0;
+
+        sumServ += totServ;
+        sumExitosos += exitosos;
+        sumPend += pendientes;
+        sumCosto += costo;
+        sumVenta += venta;
+        sumGan += ganNeta;
+        sumCobrar += cobrar;
+
+        const tr = document.createElement('tr');
+        tr.style.height = '27px';
+        tr.innerHTML = `
+          <td class="editable text-center" style="font-weight:600;" contenteditable="true" onblur="appState.semanalCortes[${idx}].semana=this.innerText; saveState();">${row.semana}</td>
+          <td class="formula-cell text-center">${rango}</td>
+          <td class="editable text-center" contenteditable="true" placeholder="yyyy-mm-dd" onblur="appState.semanalCortes[${idx}].corteDomingo=this.innerText.trim(); saveState(); recalculateAll();">${row.corteDomingo}</td>
+          <td class="formula-cell text-center">${totServ}</td>
+          <td class="formula-cell text-center">${exitosos}</td>
+          <td class="formula-cell text-center">${pendientes}</td>
+          <td class="formula-cell text-right">${fmtCOP(costo)}</td>
+          <td class="formula-cell text-right">${fmtCOP(venta)}</td>
+          <td class="formula-cell text-right">${fmtCOP(ganNeta)}</td>
+          <td class="formula-cell text-center">${margen.toFixed(1)}%</td>
+          <td class="formula-cell text-right">${fmtCOP(cobrar)}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      const margenProm = sumCosto > 0 ? (sumVenta / sumCosto) * 100 : 0;
+      const efectividad = sumServ > 0 ? (sumExitosos / sumServ) * 100 : 0;
+
+      document.getElementById('sem-kpi-serv').innerText = fmtNum(sumServ);
+      document.getElementById('sem-kpi-pend').innerText = fmtNum(sumPend);
+      document.getElementById('sem-kpi-costo').innerText = fmtCOP(sumCosto);
+      document.getElementById('sem-kpi-venta').innerText = fmtCOP(sumVenta);
+      document.getElementById('sem-kpi-gan').innerText = fmtCOP(sumGan);
+      document.getElementById('sem-kpi-cobrar').innerText = fmtCOP(sumCobrar);
+      document.getElementById('sem-kpi-margen').innerText = margenProm.toFixed(1) + '%';
+      document.getElementById('sem-kpi-efect').innerText = efectividad.toFixed(1) + '%';
+    }
+
+    /* ==========================================================================
+       PESTAÑA 11: PRECIOS MOTOROLA - USD
+       ========================================================================== */
+    function renderMotorola() {
+      const tbody = document.getElementById('tbody-motorola');
+      tbody.innerHTML = '';
+      appState.motorola.forEach((row, idx) => {
+        const precio = row.precio !== '' ? parseNum(row.precio) : '';
+        const tr = document.createElement('tr');
+        tr.style.height = '32px';
+        tr.innerHTML = `
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('motorola', ${idx}, 'categoria', this.innerText)">${row.categoria}</td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('motorola', ${idx}, 'servicio', this.innerText)">${row.servicio}</td>
+          <td class="editable text-right" contenteditable="true" onblur="updateCell('motorola', ${idx}, 'precio', this.innerText)">${precio !== '' ? fmtUSD(precio, 2) : ''}</td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('motorola', ${idx}, 'obs', this.innerText)">${row.obs}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    /* ==========================================================================
+       PESTAÑA 12: INCOBRABLES
+       ========================================================================== */
+    function renderIncobrables() {
+      const tbody = document.getElementById('tbody-incobrables');
+      tbody.innerHTML = '';
+      appState.incobrables.forEach((row, idx) => {
+        const perdida = row.perdida !== '' ? parseNum(row.perdida) : '';
+        const costo = row.costo !== '' ? parseNum(row.costo) : '';
+        const tr = document.createElement('tr');
+        tr.style.height = '20px';
+        tr.innerHTML = `
+          <td class="editable text-center" contenteditable="true" onblur="updateCell('incobrables', ${idx}, 'fecha', this.innerText)">${row.fecha}</td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('incobrables', ${idx}, 'cliente', this.innerText)">${row.cliente}</td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('incobrables', ${idx}, 'detalle', this.innerText)">${row.detalle}</td>
+          <td class="editable text-right" style="color:#BF2626; font-weight:700;" contenteditable="true" onblur="updateCell('incobrables', ${idx}, 'perdida', this.innerText)">${perdida !== '' ? fmtCOP(perdida) : ''}</td>
+          <td class="editable text-right" contenteditable="true" onblur="updateCell('incobrables', ${idx}, 'costo', this.innerText)">${costo !== '' ? fmtCOP(costo) : ''}</td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('incobrables', ${idx}, 'motivo', this.innerText)">${row.motivo}</td>
+          <td class="text-center ${row.estado === 'VETADO' ? 'status-vetado' : ''}" style="${row.estado === 'VETADO' ? 'background:#F9D8D8; color:#BF2626;' : ''}">
+            <select class="cell-select" style="${row.estado === 'VETADO' ? 'color:#BF2626;' : ''}" onchange="updateCell('incobrables', ${idx}, 'estado', this.value)">
+              <option value="" ${row.estado===''?'selected':''}></option>
+              <option value="VETADO" ${row.estado==='VETADO'?'selected':''}>VETADO</option>
+              <option value="EN COBRO" ${row.estado==='EN COBRO'?'selected':''}>EN COBRO</option>
+              <option value="CASTIGADO" ${row.estado==='CASTIGADO'?'selected':''}>CASTIGADO</option>
+            </select>
+          </td>
+          <td class="editable text-left" contenteditable="true" onblur="updateCell('incobrables', ${idx}, 'obs', this.innerText)">${row.obs}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    /* ==========================================================================
+       RECÁLCULO GLOBAL DE TODOS LOS PANELES DE CONTROL Y FÓRMULAS CRUZADAS
+       ========================================================================== */
+    function recalculateAll() {
+      const usdRate = parseFloat(document.getElementById('globalUsdRate').value) || 3109.73;
+      const solRate = parseFloat(document.getElementById('globalSolRate').value) || 117.7568;
+
+      // Actualizar celdas USD en todos los paneles
+      ['nr-kpi-usd', 'esim-kpi-usd', 'serv-kpi-usd', 'ep-kpi-usd', 'cons-kpi-usd', 'cli-kpi-usd', 'deu-kpi-usd', 'sem-kpi-usd'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = fmtCOP(usdRate);
+      });
+
+      // 1. KPIs NO REGISTROS
+      const nrValid = appState.noRegistros.filter(r => r.fecha !== '');
+      const nrPend = appState.noRegistros.filter(r => ['PENDIENTE', 'EN PROCESO'].includes((r.estado||'').toUpperCase())).length;
+      const nrCosto = appState.noRegistros.reduce((s, r) => s + parseNum(r.costo), 0);
+      const nrVenta = appState.noRegistros.reduce((s, r) => s + parseNum(r.venta), 0);
+      const nrGan = appState.noRegistros.reduce((s, r) => {
+        if (!r.fecha) return s;
+        const c = parseNum(r.costo), v = parseNum(r.venta);
+        return s + (r.venta === '' ? -c : v - c);
+      }, 0);
+      const nrCobrar = appState.noRegistros.filter(r => (r.pagado||'').toUpperCase() === 'NO PAGADO' && parseNum(r.venta) > 0).reduce((s, r) => s + parseNum(r.venta), 0);
+
+      document.getElementById('nr-kpi-serv').innerText = fmtNum(nrValid.length);
+      document.getElementById('nr-kpi-pend').innerText = fmtNum(nrPend);
+      document.getElementById('nr-kpi-costo').innerText = fmtCOP(nrCosto);
+      document.getElementById('nr-kpi-venta').innerText = fmtCOP(nrVenta);
+      document.getElementById('nr-kpi-gan').innerText = fmtCOP(nrGan);
+      document.getElementById('nr-kpi-cobrar').innerText = fmtCOP(nrCobrar);
+
+      // 2. KPIs E-SIM
+      const esimValid = appState.esim.filter(r => r.cliente !== '');
+      const esimPend = appState.esim.filter(r => ['PENDIENTE', 'EN PROCESO'].includes((r.estado||'').toUpperCase())).length;
+      const esimCosto = appState.esim.reduce((s, r) => {
+        let c = r.costo;
+        if (r.operador && r.operador.trim().toUpperCase() === 'CLARO' && r.costo === '') c = Math.round(3.3 * usdRate);
+        return s + parseNum(c);
+      }, 0);
+      const esimVenta = appState.esim.reduce((s, r) => s + parseNum(r.venta), 0);
+      const esimGan = appState.esim.reduce((s, r) => {
+        if (!r.fecha) return s;
+        let c = r.costo;
+        if (r.operador && r.operador.trim().toUpperCase() === 'CLARO' && r.costo === '') c = Math.round(3.3 * usdRate);
+        const cn = parseNum(c), vn = parseNum(r.venta);
+        return s + (r.venta === '' ? -cn : vn - cn);
+      }, 0);
+      const esimCobrar = appState.esim.filter(r => (r.pagado||'').toUpperCase() === 'NO PAGADO' && parseNum(r.venta) > 0).reduce((s, r) => s + parseNum(r.venta), 0);
+
+      document.getElementById('esim-kpi-serv').innerText = fmtNum(esimValid.length);
+      document.getElementById('esim-kpi-pend').innerText = fmtNum(esimPend);
+      document.getElementById('esim-kpi-costo').innerText = fmtCOP(esimCosto);
+      document.getElementById('esim-kpi-venta').innerText = fmtCOP(esimVenta);
+      document.getElementById('esim-kpi-gan').innerText = fmtCOP(esimGan);
+      document.getElementById('esim-kpi-cobrar').innerText = fmtCOP(esimCobrar);
+
+      // 3. KPIs SERVICIOS
+      const servValid = appState.servicios.filter(r => r.fecha !== '');
+      const servPend = appState.servicios.filter(r => ['PENDIENTE', 'EN PROCESO'].includes((r.estado||'').toUpperCase())).length;
+      const servCosto = appState.servicios.reduce((s, r) => s + parseNum(r.costo), 0);
+      const servVenta = appState.servicios.reduce((s, r) => s + parseNum(r.venta), 0);
+      const servGan = appState.servicios.reduce((s, r) => {
+        if (!r.fecha) return s;
+        const c = parseNum(r.costo), v = parseNum(r.venta);
+        return s + (r.venta === '' ? -c : v - c);
+      }, 0);
+      const servCobrar = appState.servicios.filter(r => (r.pagado||'').toUpperCase() === 'NO PAGADO' && parseNum(r.venta) > 0).reduce((s, r) => s + parseNum(r.venta), 0);
+
+      document.getElementById('serv-kpi-serv').innerText = fmtNum(servValid.length);
+      document.getElementById('serv-kpi-pend').innerText = fmtNum(servPend);
+      document.getElementById('serv-kpi-costo').innerText = fmtCOP(servCosto);
+      document.getElementById('serv-kpi-venta').innerText = fmtCOP(servVenta);
+      document.getElementById('serv-kpi-gan').innerText = fmtCOP(servGan);
+      document.getElementById('serv-kpi-cobrar').innerText = fmtCOP(servCobrar);
+
+      // 4 & 5. CONSOLIDADO GLOBAL Y EN PROCESO
+      const consolidated = getConsolidatedRecords();
+      const consServ = consolidated.filter(x => x.fecha !== '').length;
+      const consCobrado = consolidated.filter(x => x.pagado === 'PAGADO' && x.venta > 0).reduce((s, x) => s + x.venta, 0);
+      const consPend = consolidated.filter(x => x.estado === 'PENDIENTE' || x.estado === 'EN PROCESO').length;
+      const consCosto = consolidated.reduce((s, x) => s + x.costo, 0);
+      const consVenta = consolidated.reduce((s, x) => s + x.venta, 0);
+      const consGan = consolidated.reduce((s, x) => s + x.ganancia, 0);
+      const consCobrar = consolidated.filter(x => x.pagado === 'NO PAGADO' && x.venta > 0).reduce((s, x) => s + x.venta, 0);
+
+      document.getElementById('cons-kpi-serv').innerText = fmtNum(consServ);
+      document.getElementById('cons-kpi-cobrado').innerText = fmtCOP(consCobrado);
+      document.getElementById('cons-kpi-pend').innerText = fmtNum(consPend);
+      document.getElementById('cons-kpi-costo').innerText = fmtCOP(consCosto);
+      document.getElementById('cons-kpi-venta').innerText = fmtCOP(consVenta);
+      document.getElementById('cons-kpi-gan').innerText = fmtCOP(consGan);
+      document.getElementById('cons-kpi-cobrar').innerText = fmtCOP(consCobrar);
+
+      renderConsolidadoAndEnProceso(consolidated);
+
+      // 6. CLIENTES KPIs Cruzados
+      document.getElementById('cli-kpi-serv').innerText = fmtNum(consServ);
+      document.getElementById('cli-kpi-fact').innerText = fmtCOP(consVenta);
+      document.getElementById('cli-kpi-cobr').innerText = fmtCOP(consCobrado);
+      document.getElementById('cli-kpi-porcobrar').innerText = fmtCOP(consCobrar);
+      document.getElementById('cli-kpi-pct').innerText = (consVenta > 0 ? (consCobrado / consVenta) * 100 : 0).toFixed(1) + '%';
+      document.getElementById('cli-kpi-gan').innerText = fmtCOP(consGan);
+      document.getElementById('cli-kpi-margen').innerText = (consVenta > 0 ? (consGan / consVenta) * 100 : 0).toFixed(1) + '%';
+      renderClientesTab(consolidated);
+
+      // 7. DEUDAS POR PAGAR
+      const deuActivas = appState.deudas.filter(r => ['PENDIENTE', 'PARCIAL'].includes((r.estado||'').toUpperCase())).length;
+      const deuTotal = appState.deudas.reduce((s, r) => s + parseNum(r.valor), 0);
+      const deuAbonado = appState.deudas.reduce((s, r) => s + parseNum(r.abonos), 0);
+      const deuSaldo = appState.deudas.reduce((s, r) => s + (r.valor !== '' ? parseNum(r.valor) - parseNum(r.abonos) : 0), 0);
+      const deuPagadas = appState.deudas.filter(r => (r.estado||'').toUpperCase() === 'PAGADO').length;
+      const deuLiquidar = appState.deudas.filter(r => (r.pagado||'').toUpperCase() === 'NO PAGADO').reduce((s, r) => s + (r.valor !== '' ? parseNum(r.valor) - parseNum(r.abonos) : 0), 0);
+
+      document.getElementById('deu-kpi-activas').innerText = fmtNum(deuActivas);
+      document.getElementById('deu-kpi-total').innerText = fmtCOP(deuTotal);
+      document.getElementById('deu-kpi-abonado').innerText = fmtCOP(deuAbonado);
+      document.getElementById('deu-kpi-saldo').innerText = fmtCOP(deuSaldo);
+      document.getElementById('deu-kpi-pagadas').innerText = fmtNum(deuPagadas);
+      document.getElementById('deu-kpi-liquidar').innerText = fmtCOP(deuLiquidar);
+
+      // 8. GASTOS PERSONALES
+      let efecDisp = 0, nequiDisp = 0, bancDisp = 0;
+      let gastosTot = 0, alim = 0, viv = 0, transp = 0, totGmf = 0;
+      let ahorroBanc = 0, ahorroEfec = 0;
+
+      appState.gastos.forEach(r => {
+        const m = parseNum(r.monto);
+        if (!m) return;
+        const tipo = (r.tipo || '').toUpperCase();
+        const cat = (r.categoria || '').toLowerCase();
+        const met = r.metodo || '';
+        const gmf = (tipo === 'GASTO' && met !== 'Efectivo') ? Math.round(m * 0.004) : 0;
+        totGmf += gmf;
+
+        if (tipo === 'INGRESO') {
+          if (met === 'Efectivo') efecDisp += m;
+          else if (met === 'Nequi') nequiDisp += m;
+          else if (met === 'Bancolombia') bancDisp += m;
+        } else if (tipo === 'GASTO') {
+          gastosTot += (m + gmf);
+          if (cat.includes('aliment')) alim += m;
+          if (cat.includes('vivienda') || cat.includes('hogar') || cat.includes('arriendo')) viv += m;
+          if (cat.includes('transporte')) transp += m;
+
+          if (met === 'Efectivo') efecDisp -= m;
+          else if (met === 'Nequi') nequiDisp -= (m + gmf);
+          else if (met === 'Bancolombia') bancDisp -= (m + gmf);
+        } else if (tipo === 'AHORRO') {
+          if (met === 'Efectivo') { ahorroEfec += m; efecDisp -= m; }
+          else { ahorroBanc += m; bancDisp -= m; }
+        }
+      });
+
+      const totBanc = bancDisp + ahorroBanc;
+      const totDisp = efecDisp + nequiDisp + bancDisp;
+      const totAhorro = ahorroBanc + ahorroEfec;
+
+      document.getElementById('gp-efectivo').innerText = fmtCOP(efecDisp);
+      document.getElementById('gp-nequi').innerText = fmtCOP(nequiDisp);
+      document.getElementById('gp-bancolombia').innerText = fmtCOP(bancDisp);
+      document.getElementById('gp-tot-bancolombia').innerText = fmtCOP(totBanc);
+      document.getElementById('gp-tot-disponible').innerText = fmtCOP(totDisp);
+      document.getElementById('gp-gastos-tot').innerText = fmtCOP(gastosTot);
+      document.getElementById('gp-alimentacion').innerText = fmtCOP(alim);
+      document.getElementById('gp-vivienda').innerText = fmtCOP(viv);
+      document.getElementById('gp-transporte').innerText = fmtCOP(transp);
+      document.getElementById('gp-gmf').innerText = fmtCOP(totGmf);
+      document.getElementById('gp-ahorro-banc').innerText = fmtCOP(ahorroBanc);
+      document.getElementById('gp-ahorro-efec').innerText = fmtCOP(ahorroEfec);
+      document.getElementById('gp-tot-ahorrado').innerText = fmtCOP(totAhorro);
+      document.getElementById('gp-deudas-activas').innerText = fmtCOP(deuSaldo); // ='DEUDAS POR PAGAR'!G2
+      document.getElementById('gp-pend-cobro').innerText = fmtCOP(consCobrar);
+
+      // 9. CRIPTOMONEDAS
+      let solTot = 0, solGar = 0, costoAbierta = 0, capPropio = 0, deudaCripto = 0, usdtDisp = 0, ganRealizada = 0;
+      appState.cripto.forEach(r => {
+        const cant = parseNum(r.cantidad);
+        const inv = r.inversion !== '' ? parseNum(r.inversion) : cant * parseNum(r.precio);
+        const com = parseNum(r.comision);
+        const tipo = (r.tipo || '').toUpperCase();
+        const simb = (r.simbolo || '').toUpperCase();
+
+        if (simb === 'SOL') {
+          if (tipo === 'COMPRA') { solTot += cant; costoAbierta += (inv + com); capPropio += (inv + com); }
+          else if (tipo === 'VENTA') { solTot -= cant; ganRealizada += (inv - com); usdtDisp += (inv - com); }
+          else if (tipo === 'GARANTÍA') { solGar += cant; }
+        } else if (simb === 'USDT') {
+          if (tipo === 'COMPRA') { usdtDisp += cant; capPropio += cant; }
+          else if (tipo === 'VENTA') { usdtDisp -= cant; }
+          else if (tipo === 'DEUDA') { deudaCripto += cant; usdtDisp += cant; }
+        }
+      });
+
+      const solDisp = solTot - solGar;
+      const precioProm = solTot > 0 ? costoAbierta / solTot : 0;
+      const valActualSol = solTot * solRate;
+      const ganNoReal = valActualSol - costoAbierta;
+      const totActivos = valActualSol + usdtDisp;
+      const patrimonioNeto = totActivos - deudaCripto;
+      const resNeto = ganRealizada + ganNoReal;
+      const rentab = capPropio > 0 ? (resNeto / capPropio) * 100 : 0;
+
+      document.getElementById('cr-cap-propio').innerText = fmtUSD(capPropio);
+      document.getElementById('cr-deuda').innerText = fmtUSD(deudaCripto);
+      document.getElementById('cr-sol-tot').innerText = fmtNum(solTot, 4);
+      document.getElementById('cr-sol-gar').innerText = fmtNum(solGar, 4);
+      document.getElementById('cr-sol-disp').innerText = fmtNum(solDisp, 4);
+      document.getElementById('cr-costo-abierta').innerText = fmtUSD(costoAbierta);
+      document.getElementById('cr-precio-prom').innerText = fmtUSD(precioProm);
+      document.getElementById('cr-precio-merc').innerText = fmtUSD(solRate);
+      document.getElementById('cr-val-sol').innerText = fmtUSD(valActualSol);
+      document.getElementById('cr-usdt-disp').innerText = fmtUSD(usdtDisp);
+      document.getElementById('cr-gan-real').innerText = fmtUSD(ganRealizada);
+      document.getElementById('cr-gan-noreal').innerText = fmtUSD(ganNoReal);
+      document.getElementById('cr-tot-activos').innerText = fmtUSD(totActivos);
+      document.getElementById('cr-patrimonio').innerText = fmtUSD(patrimonioNeto);
+      document.getElementById('cr-res-neto').innerText = fmtUSD(resNeto);
+      document.getElementById('cr-rentabilidad').innerText = rentab.toFixed(2) + '%';
+
+      // Validaciones C1 a C5
+      const setCheck = (id, ok) => {
+        const el = document.getElementById(id);
+        el.innerText = ok ? 'OK' : 'REVISAR';
+        el.className = 'kpi-value ' + (ok ? 'status-ok' : 'status-pendiente');
+      };
+      setCheck('cr-c1', solDisp >= 0);
+      setCheck('cr-c2', solGar <= solTot);
+      setCheck('cr-c3', usdtDisp >= 0);
+      setCheck('cr-c4', solRate > 0);
+      const c5Ok = solDisp >= 0 && solGar <= solTot && usdtDisp >= 0;
+      document.getElementById('cr-c5').innerText = c5Ok ? 'OK • CONCILIADO' : 'REVISAR DESCUADRE';
+      document.getElementById('cr-c5').className = 'kpi-value ' + (c5Ok ? 'status-ok' : 'status-pendiente');
+
+      // 10. RESUMEN SEMANAL
+      renderResumenSemanal(consolidated);
+
+      // 11. PRECIOS MOTOROLA - USD
+      const motoPrices = appState.motorola.filter(r => r.servicio !== '' && r.precio !== '').map(r => parseNum(r.precio));
+      const motoServCount = appState.motorola.filter(r => r.servicio !== '').length;
+      document.getElementById('moto-kpi-tot').innerText = fmtNum(motoServCount);
+      document.getElementById('moto-kpi-min').innerText = motoPrices.length ? fmtUSD(Math.min(...motoPrices)) : '$0.00';
+      document.getElementById('moto-kpi-prom').innerText = motoPrices.length ? fmtUSD(motoPrices.reduce((a, b) => a + b, 0) / motoPrices.length) : '$0.00';
+      document.getElementById('moto-kpi-max').innerText = motoPrices.length ? fmtUSD(Math.max(...motoPrices)) : '$0.00';
+    }
+
+    function renderAll() {
+      document.getElementById('globalUsdRate').value = appState.usdRate;
+      document.getElementById('globalSolRate').value = appState.solRate;
+      renderNoRegistros();
+      renderEsim();
+      renderServicios();
+      renderDeudas();
+      renderGastosPersonales();
+      renderCripto();
+      renderMotorola();
+      renderIncobrables();
+      recalculateAll();
+    }
+
+    // Inicialización
+    window.addEventListener('DOMContentLoaded', renderAll);
   </script>
 </body>
 </html>
