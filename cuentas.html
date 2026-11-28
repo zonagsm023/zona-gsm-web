@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Control Zona GSM</title>
   <style>
-    /* --- SISTEMA DE DISEÑO GLOBAL (Basado en tu prompt) --- */
+    /* --- SISTEMA DE DISEÑO GLOBAL --- */
     :root {
       --bg-white: #FFFFFF;
       --text-title: #253E71;
@@ -22,10 +22,8 @@
       --alert-green-text: #137133;
       --dark-banner: #09182E;
       --dark-header: #1E293A;
-      
       --border-color: #CBD5E1;
       --row-alt: #F8FAFC;
-      
       --font-main: 'Montserrat', -apple-system, sans-serif;
       --font-data: 'Roboto', Arial, sans-serif;
     }
@@ -33,58 +31,58 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { background: #e2e8f0; font-family: var(--font-main); font-size: 11px; color: #1e293b; height: 100vh; display: flex; overflow: hidden; }
 
-    /* --- SIDEBAR (MENÚ LATERAL) --- */
+    /* --- SIDEBAR --- */
     .sidebar { width: 220px; background: #6b0d29; color: white; display: flex; flex-direction: column; flex-shrink: 0; }
     .brand { padding: 15px; background: white; display: flex; justify-content: center; border-bottom: 1px solid #4c071b; }
     .brand img { width: 100%; max-width: 150px; }
-    .nav-list { padding: 10px; display: flex; flex-direction: column; gap: 2px; }
+    .nav-list { padding: 10px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
     .nav-item { padding: 10px 12px; border-radius: 4px; color: rgba(255,255,255,0.85); cursor: pointer; font-weight: 600; display: flex; justify-content: space-between; transition: 0.2s; font-size: 12px; }
     .nav-item:hover, .nav-item.active { background: rgba(255,255,255,0.15); color: white; }
     .nav-item.active { background: white; color: #6b0d29; font-weight: 800; }
     .nav-count { background: rgba(255,255,255,0.2); padding: 1px 6px; border-radius: 10px; font-size: 10px; font-weight: bold; }
     .nav-item.active .nav-count { background: #e2e8f0; color: #0f172a; }
 
-    /* --- CONTENIDO PRINCIPAL --- */
-    .main-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--bg-white); }
-    
+    /* --- MAIN CONTENT (CORREGIDO) --- */
+    .main-content { flex: 1; display: flex; flex-direction: column; width: calc(100vw - 220px); background: white; }
     .topbar { padding: 12px 20px; border-bottom: 2px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; background: white; }
     .topbar h1 { font-size: 18px; color: var(--text-title); font-weight: 800; }
     .btn { padding: 8px 16px; background: var(--text-title); color: white; border: none; border-radius: 4px; font-weight: bold; cursor: pointer; font-size: 12px; }
     .btn:hover { background: #1e2f55; }
 
-    /* --- VISTAS (PESTAÑAS) --- */
-    .vista { display: none; flex: 1; overflow: auto; padding: 20px; background: #f1f5f9; }
+    /* --- VISTAS --- */
+    .vista { display: none; flex: 1; overflow: auto; background: #f1f5f9; }
     .vista.active { display: block; }
     
-    /* --- HOJA DE CÁLCULO (ESTILO SHEETS) --- */
-    .sheet-container { background: white; border: 1px solid var(--border-color); border-radius: 6px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); overflow-x: auto; padding: 20px; }
+    /* --- HOJA DE CÁLCULO (100% ANCHO) --- */
+    .sheet-container { background: white; min-height: 100%; display: flex; flex-direction: column; padding: 15px; }
+    .table-wrapper { flex: 1; overflow: auto; width: 100%; }
     
-    /* Panel de Control Superior */
-    .control-panel { display: flex; gap: 10px; margin-bottom: 20px; }
-    .cp-title-box { background: var(--kpi-value-bg); border: 1px solid var(--border-color); border-radius: 4px; padding: 10px 15px; display: flex; flex-direction: column; justify-content: center; min-width: 200px; }
+    /* Panel de Control */
+    .control-panel { display: flex; gap: 10px; margin-bottom: 15px; align-items: stretch; flex-wrap: wrap; }
+    .cp-title-box { background: var(--kpi-value-bg); border: 1px solid var(--border-color); border-radius: 4px; padding: 10px 15px; display: flex; flex-direction: column; justify-content: center; min-width: 220px; }
     .cp-title { font-size: 14px; font-weight: 800; color: var(--text-title); }
     .cp-subtitle { font-size: 10px; font-weight: 600; color: var(--text-subtitle); margin-top: 2px; }
     
-    .cp-kpis { display: flex; flex: 1; gap: 5px; }
-    .cp-kpi { display: flex; flex-direction: column; flex: 1; border: 1px solid var(--border-color); border-radius: 4px; overflow: hidden; }
-    .cp-kpi-label { background: var(--kpi-label-bg); color: var(--kpi-label-text); font-size: 9px; font-weight: 800; text-align: center; padding: 4px; text-transform: uppercase; }
-    .cp-kpi-value { background: var(--kpi-value-bg); color: var(--kpi-value-text); font-size: 12px; font-weight: 800; text-align: center; padding: 6px; }
+    .cp-kpis { display: flex; flex: 1; gap: 5px; overflow-x: auto; }
+    .cp-kpi { display: flex; flex-direction: column; min-width: 100px; border: 1px solid var(--border-color); border-radius: 4px; overflow: hidden; }
+    .cp-kpi-label { background: var(--kpi-label-bg); color: var(--kpi-label-text); font-size: 9px; font-weight: 800; text-align: center; padding: 6px 4px; text-transform: uppercase; }
+    .cp-kpi-value { background: var(--kpi-value-bg); color: var(--kpi-value-text); font-size: 13px; font-weight: 800; text-align: center; padding: 8px 4px; }
     .cp-kpi.alert .cp-kpi-label { background: var(--alert-red-bg); color: var(--alert-red-text); }
     .cp-kpi.alert .cp-kpi-value { color: var(--alert-red-text); }
 
-    /* Tabla Excel */
-    table { width: 100%; border-collapse: collapse; font-family: var(--font-data); }
-    th { background: var(--th-bg); color: var(--th-text); font-family: var(--font-main); font-size: 10px; font-weight: 700; padding: 8px; border: 1px solid #1e2f55; text-align: left; text-transform: uppercase; }
-    td { padding: 6px 8px; border: 1px solid var(--border-color); font-size: 11px; vertical-align: middle; }
+    /* Tabla */
+    table { width: 100%; border-collapse: collapse; font-family: var(--font-data); min-width: 1200px; }
+    th { background: var(--th-bg); color: var(--th-text); font-family: var(--font-main); font-size: 10px; font-weight: 700; padding: 10px 8px; border: 1px solid #1e2f55; text-align: left; text-transform: uppercase; position: sticky; top: 0; z-index: 10; }
+    td { padding: 6px 8px; border: 1px solid var(--border-color); font-size: 12px; vertical-align: middle; }
     tbody tr:nth-child(even) { background-color: var(--row-alt); }
     tbody tr:hover { background-color: #e2e8f0; }
 
-    /* Inputs y Selects (para editar en la tabla) */
-    .cell-input, .cell-select { width: 100%; padding: 4px; border: 1px solid transparent; background: transparent; font-size: 11px; font-weight: 500; outline: none; font-family: var(--font-data); }
+    /* Inputs */
+    .cell-input, .cell-select { width: 100%; padding: 4px; border: 1px solid transparent; background: transparent; font-size: 11px; outline: none; font-family: var(--font-data); }
     .cell-input:focus, .cell-select:focus { background: white; border: 1px solid var(--text-title); }
     .cell-select { cursor: pointer; font-weight: 700; text-align: center; appearance: none; }
 
-    /* Estados Condicionales */
+    /* Estados */
     .bg-green { background-color: var(--alert-green-bg) !important; color: var(--alert-green-text) !important; font-weight: bold; }
     .bg-red { background-color: var(--alert-red-bg) !important; color: var(--alert-red-text) !important; font-weight: bold; }
     .bg-yellow { background-color: #FEF3C7 !important; color: #B45309 !important; font-weight: bold; }
@@ -92,29 +90,29 @@
     /* Celdas de moneda */
     .money { font-family: monospace; font-size: 11px; font-weight: 600; }
 
-    /* --- DISEÑO ESPECÍFICO PARA PESTAÑA CLIENTES --- */
-    .clientes-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-    .audit-box { border: 1px solid var(--border-color); border-radius: 6px; overflow: hidden; background: white; }
-    .audit-header { background: var(--th-bg); color: white; padding: 10px; font-weight: bold; font-size: 11px; display: flex; justify-content: space-between; }
+    /* --- DISEÑO CLIENTES --- */
+    .clientes-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; height: 100%; }
+    .audit-box { border: 1px solid var(--border-color); border-radius: 6px; overflow: hidden; background: white; display: flex; flex-direction: column; }
+    .audit-header { background: var(--th-bg); color: white; padding: 10px; font-weight: bold; font-size: 11px; }
     .audit-top { padding: 10px; background: var(--kpi-value-bg); display: flex; gap: 10px; align-items: center; border-bottom: 1px solid var(--border-color); }
     .audit-top select { flex: 1; padding: 6px; border: 1px solid var(--border-color); border-radius: 4px; font-weight: bold; color: var(--text-title); }
     .audit-stats { display: flex; gap: 5px; }
-    .audit-stat { background: white; border: 1px solid var(--border-color); padding: 4px 8px; border-radius: 4px; text-align: center; font-size: 9px; color: var(--text-subtitle); }
+    .audit-stat { background: white; border: 1px solid var(--border-color); padding: 4px 8px; border-radius: 4px; text-align: center; font-size: 9px; color: var(--text-subtitle); min-width: 60px; }
     .audit-stat strong { display: block; font-size: 12px; color: var(--text-title); }
+    .audit-box .table-wrapper { max-height: 400px; overflow-y: auto; }
 
-    /* --- DISEÑO PESTAÑA GASTOS PERSONALES (TEMA OSCURO) --- */
-    .dark-banner { background: var(--dark-banner); color: white; padding: 15px; font-size: 14px; font-weight: bold; border-radius: 6px 6px 0 0; margin-bottom: 2px; }
-    .dark-kpi-row { display: flex; gap: 2px; margin-bottom: 2px; }
-    .dark-kpi-group { background: var(--dark-header); color: white; padding: 8px; text-align: center; font-size: 10px; font-weight: bold; flex: 1; }
-    .dark-kpi-values { display: flex; gap: 2px; margin-bottom: 15px; }
-    .dark-kpi-box { background: white; border: 1px solid var(--border-color); padding: 6px; text-align: center; flex: 1; display: flex; flex-direction: column; justify-content: center; }
+    /* --- GASTOS PERSONALES --- */
+    .dark-banner { background: var(--dark-banner); color: white; padding: 15px; font-size: 14px; font-weight: bold; border-radius: 4px; margin-bottom: 10px; }
+    .dark-kpi-row { display: flex; gap: 5px; margin-bottom: 5px; }
+    .dark-kpi-group { background: var(--dark-header); color: white; padding: 8px; text-align: center; font-size: 10px; font-weight: bold; flex: 1; border-radius: 4px; }
+    .dark-kpi-values { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-bottom: 20px; }
+    .dark-kpi-box { background: white; border: 1px solid var(--border-color); padding: 8px; text-align: center; display: flex; flex-direction: column; justify-content: center; border-radius: 4px; }
     .dark-kpi-box span { font-size: 9px; color: var(--text-subtitle); font-weight: bold; }
-    .dark-kpi-box strong { font-size: 12px; color: var(--text-title); margin-top: 2px; }
+    .dark-kpi-box strong { font-size: 13px; color: var(--text-title); margin-top: 2px; }
     .dark-kpi-box.green { background: var(--alert-green-bg); }
     .dark-kpi-box.green strong { color: var(--alert-green-text); }
     .dark-kpi-box.red { background: var(--alert-red-bg); }
     .dark-kpi-box.red strong { color: var(--alert-red-text); }
-
   </style>
 </head>
 <body>
@@ -122,9 +120,7 @@
   <div class="app-container">
     <!-- SIDEBAR -->
     <aside class="sidebar">
-      <div class="brand">
-        <img src="logo1.jpg" alt="Zona GSM" onerror="this.src='https://via.placeholder.com/150x50?text=Zona+GSM'">
-      </div>
+      <div class="brand"><img src="logo1.jpg" alt="Zona GSM" onerror="this.src='https://via.placeholder.com/150x50?text=Zona+GSM'"></div>
       <nav class="nav-list">
         <a class="nav-item active" id="tab-noreg" onclick="cambiarVista('noreg', this)">No Registros <span class="nav-count" id="cnt-noreg">0</span></a>
         <a class="nav-item" id="tab-esim" onclick="cambiarVista('esim', this)">E-SIM <span class="nav-count" id="cnt-esim">0</span></a>
@@ -148,14 +144,10 @@
       <!-- 1. VISTA NO REGISTROS -->
       <div id="view-noreg" class="vista active">
         <div class="sheet-container">
-          <!-- Panel Control -->
           <div class="control-panel">
-            <div class="cp-title-box">
-              <div class="cp-title">PANEL DE CONTROL</div>
-              <div class="cp-subtitle">Zona GSM • Resumen</div>
-            </div>
+            <div class="cp-title-box"><div class="cp-title">PANEL DE CONTROL</div><div class="cp-subtitle">Zona GSM • Resumen</div></div>
             <div class="cp-kpis">
-              <div class="cp-kpi"><div class="cp-kpi-label">DÓLAR (USD)</div><div class="cp-kpi-value" id="kpi-dolar-noreg">$3,650</div></div>
+              <div class="cp-kpi"><div class="cp-kpi-label">DÓLAR (USD)</div><div class="cp-kpi-value">$3,650</div></div>
               <div class="cp-kpi"><div class="cp-kpi-label">SERVICIOS</div><div class="cp-kpi-value" id="kpi-serv-noreg">0</div></div>
               <div class="cp-kpi"><div class="cp-kpi-label">PENDIENTES</div><div class="cp-kpi-value" id="kpi-pend-noreg">0</div></div>
               <div class="cp-kpi"><div class="cp-kpi-label">COSTO TOTAL</div><div class="cp-kpi-value" id="kpi-costo-noreg">$0</div></div>
@@ -164,15 +156,12 @@
               <div class="cp-kpi alert"><div class="cp-kpi-label">POR COBRAR</div><div class="cp-kpi-value" id="kpi-cobrar-noreg">$0</div></div>
             </div>
           </div>
-
-          <table id="table-noreg">
-            <thead>
-              <tr>
-                <th>FECHA</th><th>CLIENTE</th><th>IMEI</th><th>OPERADOR</th><th>ESTADO</th><th>COSTO</th><th>VENTA</th><th>GANANCIA</th><th>PAGADO</th><th>PROVEEDOR</th><th>PAGADO PROV.</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
+          <div class="table-wrapper">
+            <table id="table-noreg">
+              <thead><tr><th>FECHA</th><th>CLIENTE</th><th>IMEI</th><th>OPERADOR</th><th>ESTADO</th><th>COSTO</th><th>VENTA</th><th>GANANCIA</th><th>PAGADO</th><th>PROVEEDOR</th><th>PAGADO PROV.</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -191,14 +180,12 @@
               <div class="cp-kpi alert"><div class="cp-kpi-label">POR COBRAR</div><div class="cp-kpi-value" id="kpi-cobrar-esim">$0</div></div>
             </div>
           </div>
-          <table id="table-esim">
-            <thead>
-              <tr>
-                <th>FECHA</th><th>CLIENTE</th><th>E-SIM</th><th>OPERADOR</th><th>ESTADO</th><th>COSTO</th><th>VENTA</th><th>GANANCIA</th><th>PAGADO</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
+          <div class="table-wrapper">
+            <table id="table-esim">
+              <thead><tr><th>FECHA</th><th>CLIENTE</th><th>E-SIM</th><th>OPERADOR</th><th>ESTADO</th><th>COSTO</th><th>VENTA</th><th>GANANCIA</th><th>PAGADO</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -217,14 +204,12 @@
               <div class="cp-kpi alert"><div class="cp-kpi-label">POR COBRAR</div><div class="cp-kpi-value" id="kpi-cobrar-serv">$0</div></div>
             </div>
           </div>
-          <table id="table-serv">
-            <thead>
-              <tr>
-                <th>SEMANA</th><th>FECHA</th><th>CLIENTE</th><th>PROCESO</th><th>ESTADO</th><th>COSTO</th><th>VENTA</th><th>GANANCIA</th><th>PAGADO</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
+          <div class="table-wrapper">
+            <table id="table-serv">
+              <thead><tr><th>SEMANA</th><th>FECHA</th><th>CLIENTE</th><th>PROCESO</th><th>ESTADO</th><th>COSTO</th><th>VENTA</th><th>GANANCIA</th><th>PAGADO</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -243,14 +228,12 @@
               <div class="cp-kpi"><div class="cp-kpi-label">TOTAL COBRADO</div><div class="cp-kpi-value" id="kpi-cobrado-proc">$0</div></div>
             </div>
           </div>
-          <table id="table-proc">
-            <thead>
-              <tr>
-                <th>ORIGEN</th><th>FECHA</th><th>CLIENTE</th><th>DETALLE</th><th>OPERADOR / PROCESO</th><th>ESTADO</th><th>COSTO</th><th>VENTA</th><th>GANANCIA</th><th>PAGADO</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
+          <div class="table-wrapper">
+            <table id="table-proc">
+              <thead><tr><th>ORIGEN</th><th>FECHA</th><th>CLIENTE</th><th>DETALLE</th><th>OPERADOR / PROCESO</th><th>ESTADO</th><th>COSTO</th><th>VENTA</th><th>GANANCIA</th><th>PAGADO</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -270,14 +253,12 @@
               <div class="cp-kpi alert"><div class="cp-kpi-label">POR COBRAR</div><div class="cp-kpi-value" id="kpi-cobrar-cons">$0</div></div>
             </div>
           </div>
-          <table id="table-cons">
-            <thead>
-              <tr>
-                <th>ORIGEN</th><th>FECHA</th><th>CLIENTE</th><th>DETALLE</th><th>OPERADOR / PROCESO</th><th>ESTADO</th><th>COSTO</th><th>VENTA</th><th>GANANCIA</th><th>PAGADO</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
+          <div class="table-wrapper">
+            <table id="table-cons">
+              <thead><tr><th>ORIGEN</th><th>FECHA</th><th>CLIENTE</th><th>DETALLE</th><th>OPERADOR / PROCESO</th><th>ESTADO</th><th>COSTO</th><th>VENTA</th><th>GANANCIA</th><th>PAGADO</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -287,48 +268,46 @@
           <div class="clientes-grid">
             <!-- Resumen Izquierda -->
             <div>
-              <div class="control-panel" style="margin-bottom:10px; flex-direction:column; align-items:flex-start; gap:10px;">
-                <div class="cp-title">CONTROL DE CLIENTES</div>
-                <div class="cp-kpis" style="width:100%;">
-                  <div class="cp-kpi"><div class="cp-kpi-label">TOTAL POR COBRAR</div><div class="cp-kpi-value bg-red" id="kpi-cli-deuda">$0</div></div>
+              <div class="control-panel" style="margin-bottom:10px;">
+                <div class="cp-title-box"><div class="cp-title">CONTROL DE CLIENTES</div><div class="cp-subtitle">Zona GSM • Resumen</div></div>
+                <div class="cp-kpis">
+                  <div class="cp-kpi alert"><div class="cp-kpi-label">TOTAL POR COBRAR</div><div class="cp-kpi-value" id="kpi-cli-deuda">$0</div></div>
                   <div class="cp-kpi"><div class="cp-kpi-label">% RECAUDADO</div><div class="cp-kpi-value" id="kpi-cli-pct">0%</div></div>
                   <div class="cp-kpi"><div class="cp-kpi-label">CON SALDO</div><div class="cp-kpi-value" id="kpi-cli-consaldo">0</div></div>
-                  <div class="cp-kpi"><div class="cp-kpi-label">AL DÍA</div><div class="cp-kpi-value bg-green" id="kpi-cli-aldia">0</div></div>
+                  <div class="cp-kpi"><div class="cp-kpi-label">AL DÍA</div><div class="cp-kpi-value" id="kpi-cli-aldia">0</div></div>
                 </div>
               </div>
-              <table id="table-cli-resumen">
-                <thead>
-                  <tr><th>CLIENTE</th><th>SERVICIOS</th><th>FACTURADO</th><th>COBRADO</th><th>SALDO</th><th>ESTADO</th></tr>
-                </thead>
-                <tbody></tbody>
-              </table>
+              <div class="table-wrapper" style="max-height: 500px;">
+                <table id="table-cli-resumen">
+                  <thead><tr><th>CLIENTE</th><th>SERVICIOS</th><th>FACTURADO</th><th>COBRADO</th><th>SALDO</th><th>ESTADO</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
             </div>
 
             <!-- Auditoría Derecha -->
             <div class="audit-box">
               <div class="audit-header">🔍 SELECCIONAR CLIENTE PARA AUDITAR</div>
               <div class="audit-top">
-                <select id="select-cliente-audit" onchange="renderAuditoria()">
-                  <option value="">-- Seleccionar cliente --</option>
-                </select>
+                <select id="select-cliente-audit" onchange="renderAuditoria()"><option value="">-- Seleccionar --</option></select>
                 <div class="audit-stats">
                   <div class="audit-stat">SERVICIOS<br><strong id="aud-serv">0</strong></div>
                   <div class="audit-stat">FACTURADO<br><strong id="aud-fact">$0</strong></div>
                   <div class="audit-stat" style="background:var(--alert-red-bg); border-color:#fca5a5;">DEBE<br><strong id="aud-debe" style="color:var(--alert-red-text);">$0</strong></div>
                 </div>
               </div>
-              <table id="table-cli-audit">
-                <thead>
-                  <tr><th>FECHA</th><th>ORIGEN</th><th>DETALLE</th><th>ESTADO</th><th>VALOR</th><th>PAGO</th></tr>
-                </thead>
-                <tbody></tbody>
-              </table>
+              <div class="table-wrapper" style="flex:1;">
+                <table id="table-cli-audit">
+                  <thead><tr><th>FECHA</th><th>ORIGEN</th><th>DETALLE</th><th>ESTADO</th><th>VALOR</th><th>PAGO</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- 7. VISTA DEUDAS POR PAGAR -->
+      <!-- 7. VISTA DEUDAS -->
       <div id="view-deud" class="vista">
         <div class="sheet-container">
           <div class="control-panel">
@@ -343,29 +322,24 @@
               <div class="cp-kpi alert"><div class="cp-kpi-label">POR LIQUIDAR</div><div class="cp-kpi-value" id="kpi-deud-porliquidar">$0</div></div>
             </div>
           </div>
-          <table id="table-deud">
-            <thead>
-              <tr>
-                <th>FECHA</th><th>ACREEDOR / PROVEEDOR</th><th>CONCEPTO</th><th>MONEDA</th><th>VALOR TOTAL</th><th>ABONOS</th><th>SALDO PENDIENTE</th><th>ESTADO</th><th>PAGADO</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
+          <div class="table-wrapper">
+            <table id="table-deud">
+              <thead><tr><th>FECHA</th><th>ACREEDOR / PROVEEDOR</th><th>CONCEPTO</th><th>MONEDA</th><th>VALOR TOTAL</th><th>ABONOS</th><th>SALDO PENDIENTE</th><th>ESTADO</th><th>PAGADO</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
         </div>
       </div>
 
-      <!-- 8. VISTA GASTOS PERSONALES (TEMA OSCURO) -->
+      <!-- 8. VISTA GASTOS -->
       <div id="view-gast" class="vista">
-        <div class="sheet-container" style="padding:0; border:none; box-shadow:none;">
-          
+        <div class="sheet-container">
           <div class="dark-banner">CONTROL DE GASTOS Y SALIDAS • LIQUIDEZ REAL</div>
-          
           <div class="dark-kpi-row">
             <div class="dark-kpi-group">💳 DINERO DISPONIBLE</div>
             <div class="dark-kpi-group">📊 CONTROL DE GASTOS</div>
             <div class="dark-kpi-group">🛡️ AHORROS Y COMPROMISOS</div>
           </div>
-          
           <div class="dark-kpi-values">
             <div class="dark-kpi-box green"><span>Efectivo</span><strong>$0</strong></div>
             <div class="dark-kpi-box green"><span>Nequi</span><strong>$0</strong></div>
@@ -378,31 +352,21 @@
             <div class="dark-kpi-box"><span>Ahorro</span><strong>$0</strong></div>
             <div class="dark-kpi-box"><span>Deudas</span><strong>$0</strong></div>
           </div>
-
-          <div style="background:var(--dark-header); color:white; padding:10px; font-weight:bold; font-size:12px; margin-top:20px; border-radius:4px 4px 0 0;">📋 REGISTRO DETALLADO DE MOVIMIENTOS</div>
-          <table id="table-gast">
-            <thead>
-              <tr>
-                <th style="background:var(--dark-header); border-color:#0f172a;">FECHA</th>
-                <th style="background:var(--dark-header); border-color:#0f172a;">TIPO</th>
-                <th style="background:var(--dark-header); border-color:#0f172a;">CATEGORÍA</th>
-                <th style="background:var(--dark-header); border-color:#0f172a;">CONCEPTO</th>
-                <th style="background:var(--dark-header); border-color:#0f172a;">MÉTODO PAGO</th>
-                <th style="background:var(--dark-header); border-color:#0f172a;">MONTO</th>
-                <th style="background:var(--dark-header); border-color:#0f172a;">4x1000</th>
-                <th style="background:var(--dark-header); border-color:#0f172a;">NOTAS</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
+          <div style="background:var(--dark-header); color:white; padding:10px; font-weight:bold; font-size:12px; margin-bottom:0; border-radius:4px 4px 0 0;">📋 REGISTRO DETALLADO DE MOVIMIENTOS</div>
+          <div class="table-wrapper" style="border:1px solid var(--border-color); border-top:none;">
+            <table id="table-gast">
+              <thead><tr><th style="background:var(--dark-header); border-color:#0f172a;">FECHA</th><th style="background:var(--dark-header); border-color:#0f172a;">TIPO</th><th style="background:var(--dark-header); border-color:#0f172a;">CATEGORÍA</th><th style="background:var(--dark-header); border-color:#0f172a;">CONCEPTO</th><th style="background:var(--dark-header); border-color:#0f172a;">MÉTODO PAGO</th><th style="background:var(--dark-header); border-color:#0f172a;">MONTO</th><th style="background:var(--dark-header); border-color:#0f172a;">4x1000</th><th style="background:var(--dark-header); border-color:#0f172a;">NOTAS</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
         </div>
       </div>
 
-      <!-- 9. VISTA RESUMEN SEMANAL -->
+      <!-- 9. VISTA RESUMEN -->
       <div id="view-res" class="vista">
         <div class="sheet-container">
           <div class="control-panel">
-            <div class="cp-title-box"><div class="cp-title">RESUMEN SEMANAL</div><div class="cp-subtitle">Zona GSM • Rendimiento por Semana</div></div>
+            <div class="cp-title-box"><div class="cp-title">RESUMEN SEMANAL</div><div class="cp-subtitle">Zona GSM • Rendimiento</div></div>
             <div class="cp-kpis">
               <div class="cp-kpi"><div class="cp-kpi-label">DÓLAR (USD)</div><div class="cp-kpi-value">$3,650</div></div>
               <div class="cp-kpi"><div class="cp-kpi-label">TOTAL SERVICIOS</div><div class="cp-kpi-value" id="kpi-res-serv">0</div></div>
@@ -414,14 +378,12 @@
               <div class="cp-kpi"><div class="cp-kpi-label">MARGEN PROM.</div><div class="cp-kpi-value" id="kpi-res-margen">0%</div></div>
             </div>
           </div>
-          <table id="table-res">
-            <thead>
-              <tr>
-                <th>SEMANA</th><th>RANGO DE FECHAS</th><th>CORTE DOMINGO</th><th>TOTAL SERVICIOS</th><th>EXITOSOS</th><th>PENDIENTES</th><th>COSTO TOTAL</th><th>VENTA TOTAL</th><th>GANANCIA NETA</th><th>MARGEN (%)</th><th>POR COBRAR</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
+          <div class="table-wrapper">
+            <table id="table-res">
+              <thead><tr><th>SEMANA</th><th>RANGO DE FECHAS</th><th>CORTE DOMINGO</th><th>TOTAL SERVICIOS</th><th>EXITOSOS</th><th>PENDIENTES</th><th>COSTO TOTAL</th><th>VENTA TOTAL</th><th>GANANCIA NETA</th><th>MARGEN (%)</th><th>POR COBRAR</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -429,27 +391,19 @@
   </div>
 
   <script>
-    // --- LÓGICA DE DATOS ---
+    // --- DATOS SIMULADOS ---
     let dataNoreg = [
       { id: 1, fecha: '2026-11-28', cliente: 'Cliente 1', ref: '867516062071482', operador: 'Claro', costo: 8000, venta: 15000, estado: 'exitoso', pago: 'pagado', proveedor: 'Tumaco', pago_prov: 'pagado' },
       { id: 2, fecha: '2026-11-27', cliente: 'Cliente 2', ref: '359933381850048', operador: 'Tigo', costo: 7152, venta: 0, estado: 'rechazado', pago: 'no-pagado', proveedor: 'Créditos', pago_prov: 'no-pagado' }
     ];
-    let dataEsim = [
-      { id: 3, fecha: '2026-11-28', cliente: 'Cliente 3', ref: 'ESIM-1234', operador: 'Movistar', costo: 5000, venta: 15000, estado: 'exitoso', pago: 'no-pagado' }
-    ];
-    let dataServ = [
-      { id: 4, fecha: '2026-11-26', cliente: 'Cliente 4', ref: 'Desbloqueo FRP', operador: 'Servicio Técnico', costo: 0, venta: 20000, estado: 'en proceso', pago: 'pagado' }
-    ];
-    let dataDeud = [
-      { id: 1, fecha: '2026-11-20', acreedor: 'Proveedor A', concepto: 'Créditos', moneda: 'COP', valor: 50000, abonos: 20000, estado: 'Pendiente', pagado: 'No Pagado' }
-    ];
-    let dataGast = [
-      { id: 1, fecha: '2026-11-28', tipo: 'GASTO', categoria: 'Alimentación', concepto: 'Almuerzo', metodo: 'Nequi', monto: 15000, gmf: 60, notas: 'N/A' }
-    ];
+    let dataEsim = [{ id: 3, fecha: '2026-11-28', cliente: 'Cliente 3', ref: 'ESIM-1234', operador: 'Movistar', costo: 5000, venta: 15000, estado: 'exitoso', pago: 'no-pagado' }];
+    let dataServ = [{ id: 4, fecha: '2026-11-26', cliente: 'Cliente 4', ref: 'Desbloqueo FRP', operador: 'Servicio Técnico', costo: 0, venta: 20000, estado: 'en proceso', pago: 'pagado' }];
+    let dataDeud = [{ id: 1, fecha: '2026-11-20', acreedor: 'Proveedor A', concepto: 'Créditos', moneda: 'COP', valor: 50000, abonos: 20000, estado: 'Pendiente', pagado: 'No Pagado' }];
+    let dataGast = [{ id: 1, fecha: '2026-11-28', tipo: 'GASTO', categoria: 'Alimentación', concepto: 'Almuerzo', metodo: 'Nequi', monto: 15000, gmf: 60, notas: 'N/A' }];
 
     const formatCOP = (val) => '$' + Number(val).toLocaleString('es-CO');
 
-    // --- LÓGICA DE NAVEGACIÓN ---
+    // --- NAVEGACIÓN ---
     function cambiarVista(vista, element) {
       document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
       if(element) element.classList.add('active');
@@ -457,63 +411,44 @@
       document.querySelectorAll('.vista').forEach(el => el.classList.remove('active'));
       document.getElementById('view-' + vista).classList.add('active');
 
-      const titulos = {
-        noreg: 'No Registros', esim: 'E-SIM', serv: 'Servicios', proc: 'En Proceso',
-        cons: 'Consolidado', cli: 'Clientes', deud: 'Deudas por Pagar', gast: 'Gastos Personales', res: 'Resumen Semanal'
-      };
+      const titulos = { noreg: 'No Registros', esim: 'E-SIM', serv: 'Servicios', proc: 'En Proceso', cons: 'Consolidado', cli: 'Clientes', deud: 'Deudas por Pagar', gast: 'Gastos Personales', res: 'Resumen Semanal' };
       document.getElementById('pageTitle').textContent = titulos[vista];
 
       const btn = document.getElementById('btnAddRow');
-      if(vista === 'cli' || vista === 'cons' || vista === 'deud' || vista === 'gast' || vista === 'res') {
-        btn.style.display = 'none';
-      } else {
-        btn.style.display = 'block';
-      }
+      btn.style.display = (vista === 'noreg' || vista === 'esim' || vista === 'serv') ? 'block' : 'none';
 
       renderTodo();
     }
 
-    // --- RENDERIZADO DE TABLAS ---
+    // --- RENDERIZADO ---
     function renderTodo() {
-      // Contadores menú
       document.getElementById('cnt-noreg').textContent = dataNoreg.length;
       document.getElementById('cnt-esim').textContent = dataEsim.length;
       document.getElementById('cnt-serv').textContent = dataServ.length;
+      
       const pendientesTotal = [...dataNoreg.filter(r=>r.estado==='proceso'), ...dataEsim.filter(r=>r.estado==='proceso'), ...dataServ.filter(r=>r.estado==='proceso')];
       document.getElementById('cnt-proc').textContent = pendientesTotal.length;
 
-      // 1. No Registros
+      // Render tablas
       renderTabla('table-noreg', dataNoreg, 'noreg');
-      actualizarKPIs('noreg', dataNoreg);
-
-      // 2. E-SIM
       renderTabla('table-esim', dataEsim, 'esim');
-      actualizarKPIs('esim', dataEsim);
-
-      // 3. Servicios
       renderTabla('table-serv', dataServ, 'serv');
-      actualizarKPIs('serv', dataServ);
-
-      // 4. En Proceso
       renderTabla('table-proc', pendientesTotal, 'proc');
-      actualizarKPIs('proc', pendientesTotal);
-
-      // 5. Consolidado
+      
       const consData = [...dataNoreg, ...dataEsim, ...dataServ].sort((a,b) => new Date(b.fecha) - new Date(a.fecha));
       renderTabla('table-cons', consData, 'cons');
-      actualizarKPIs('cons', consData);
-
-      // 6. Clientes
+      
       renderClientes();
-
-      // 7. Deudas
       renderDeudas();
-
-      // 8. Gastos
       renderGastos();
-
-      // 9. Resumen Semanal
       renderResumen();
+
+      // Actualizar KPIs
+      actualizarKPIs('noreg', dataNoreg);
+      actualizarKPIs('esim', dataEsim);
+      actualizarKPIs('serv', dataServ);
+      actualizarKPIs('proc', pendientesTotal);
+      actualizarKPIs('cons', consData);
     }
 
     function actualizarKPIs(id, data) {
@@ -531,12 +466,8 @@
       document.getElementById(`kpi-ganancia-${id}`).textContent = formatCOP(ganancia);
       document.getElementById(`kpi-cobrar-${id}`).textContent = formatCOP(cobrar);
       
-      if (id === 'cons') {
-        document.getElementById(`kpi-cobrado-cons`).textContent = formatCOP(venta - cobrar);
-      }
-      if (id === 'proc') {
-        document.getElementById(`kpi-cobrado-proc`).textContent = formatCOP(venta - cobrar);
-      }
+      if (id === 'cons') document.getElementById(`kpi-cobrado-cons`).textContent = formatCOP(venta - cobrar);
+      if (id === 'proc') document.getElementById(`kpi-cobrado-proc`).textContent = formatCOP(venta - cobrar);
     }
 
     function renderTabla(tableId, data, tipo) {
@@ -548,61 +479,18 @@
         let html = '';
 
         if (tipo === 'noreg') {
-          html = `
-            <td>${fila.fecha}</td>
-            <td><strong>${fila.cliente}</strong></td>
-            <td>${fila.ref}</td>
-            <td>${fila.operador}</td>
-            <td><span class="cell-select ${fila.estado==='exitoso'?'bg-green':fila.estado==='rechazado'?'bg-red':'bg-yellow'}">${fila.estado}</span></td>
-            <td>${formatCOP(fila.costo)}</td>
-            <td>${formatCOP(fila.venta)}</td>
-            <td>${formatCOP(fila.venta-fila.costo)}</td>
-            <td><span class="cell-select ${fila.pago==='pagado'?'bg-green':'bg-red'}">${fila.pago}</span></td>
-            <td>${fila.proveedor || '-'}</td>
-            <td>${fila.pago_prov || '-'}</td>
-          `;
+          html = `<td>${fila.fecha}</td><td><strong>${fila.cliente}</strong></td><td>${fila.ref}</td><td>${fila.operador}</td><td><span class="cell-select ${fila.estado==='exitoso'?'bg-green':fila.estado==='rechazado'?'bg-red':'bg-yellow'}">${fila.estado}</span></td><td class="money">${formatCOP(fila.costo)}</td><td class="money">${formatCOP(fila.venta)}</td><td class="money">${formatCOP(fila.venta-fila.costo)}</td><td><span class="cell-select ${fila.pago==='pagado'?'bg-green':'bg-red'}">${fila.pago}</span></td><td>${fila.proveedor || '-'}</td><td>${fila.pago_prov || '-'}</td>`;
         } else if (tipo === 'esim') {
-          html = `
-            <td>${fila.fecha}</td>
-            <td><strong>${fila.cliente}</strong></td>
-            <td>${fila.ref}</td>
-            <td>${fila.operador}</td>
-            <td><span class="cell-select ${fila.estado==='exitoso'?'bg-green':fila.estado==='rechazado'?'bg-red':'bg-yellow'}">${fila.estado}</span></td>
-            <td>${formatCOP(fila.costo)}</td>
-            <td>${formatCOP(fila.venta)}</td>
-            <td>${formatCOP(fila.venta-fila.costo)}</td>
-            <td><span class="cell-select ${fila.pago==='pagado'?'bg-green':'bg-red'}">${fila.pago}</span></td>
-          `;
+          html = `<td>${fila.fecha}</td><td><strong>${fila.cliente}</strong></td><td>${fila.ref}</td><td>${fila.operador}</td><td><span class="cell-select ${fila.estado==='exitoso'?'bg-green':fila.estado==='rechazado'?'bg-red':'bg-yellow'}">${fila.estado}</span></td><td class="money">${formatCOP(fila.costo)}</td><td class="money">${formatCOP(fila.venta)}</td><td class="money">${formatCOP(fila.venta-fila.costo)}</td><td><span class="cell-select ${fila.pago==='pagado'?'bg-green':'bg-red'}">${fila.pago}</span></td>`;
         } else if (tipo === 'serv') {
           const semana = "Semana " + Math.ceil(new Date(fila.fecha).getDate() / 7);
-          html = `
-            <td>${semana}</td>
-            <td>${fila.fecha}</td>
-            <td><strong>${fila.cliente}</strong></td>
-            <td>${fila.ref}</td>
-            <td><span class="cell-select ${fila.estado==='exitoso'?'bg-green':fila.estado==='rechazado'?'bg-red':'bg-yellow'}">${fila.estado}</span></td>
-            <td>${formatCOP(fila.costo)}</td>
-            <td>${formatCOP(fila.venta)}</td>
-            <td>${formatCOP(fila.venta-fila.costo)}</td>
-            <td><span class="cell-select ${fila.pago==='pagado'?'bg-green':'bg-red'}">${fila.pago}</span></td>
-          `;
+          html = `<td>${semana}</td><td>${fila.fecha}</td><td><strong>${fila.cliente}</strong></td><td>${fila.ref}</td><td><span class="cell-select ${fila.estado==='exitoso'?'bg-green':fila.estado==='rechazado'?'bg-red':'bg-yellow'}">${fila.estado}</span></td><td class="money">${formatCOP(fila.costo)}</td><td class="money">${formatCOP(fila.venta)}</td><td class="money">${formatCOP(fila.venta-fila.costo)}</td><td><span class="cell-select ${fila.pago==='pagado'?'bg-green':'bg-red'}">${fila.pago}</span></td>`;
         } else if (tipo === 'proc' || tipo === 'cons') {
           let origen = 'NO REG';
           if (dataEsim.includes(fila)) origen = 'E-SIM';
           if (dataServ.includes(fila)) origen = 'SERVICIO';
 
-          html = `
-            <td><span style="font-size:9px; font-weight:bold; padding:2px 4px; background:#e2e8f0; border-radius:3px;">${origen}</span></td>
-            <td>${fila.fecha}</td>
-            <td><strong>${fila.cliente}</strong></td>
-            <td>${fila.ref}</td>
-            <td>${fila.operador}</td>
-            <td><span class="cell-select ${fila.estado==='exitoso'?'bg-green':fila.estado==='rechazado'?'bg-red':'bg-yellow'}">${fila.estado}</span></td>
-            <td>${formatCOP(fila.costo)}</td>
-            <td>${formatCOP(fila.venta)}</td>
-            <td>${formatCOP(fila.venta-fila.costo)}</td>
-            <td><span class="cell-select ${fila.pago==='pagado'?'bg-green':'bg-red'}">${fila.pago}</span></td>
-          `;
+          html = `<td><span style="font-size:9px; font-weight:bold; padding:2px 4px; background:#e2e8f0; border-radius:3px;">${origen}</span></td><td>${fila.fecha}</td><td><strong>${fila.cliente}</strong></td><td>${fila.ref}</td><td>${fila.operador}</td><td><span class="cell-select ${fila.estado==='exitoso'?'bg-green':fila.estado==='rechazado'?'bg-red':'bg-yellow'}">${fila.estado}</span></td><td class="money">${formatCOP(fila.costo)}</td><td class="money">${formatCOP(fila.venta)}</td><td class="money">${formatCOP(fila.venta-fila.costo)}</td><td><span class="cell-select ${fila.pago==='pagado'?'bg-green':'bg-red'}">${fila.pago}</span></td>`;
         }
 
         tr.innerHTML = html;
@@ -610,7 +498,7 @@
       });
     }
 
-    // --- PESTAÑA CLIENTES ---
+    // --- CLIENTES ---
     function renderClientes() {
       const todos = [...dataNoreg, ...dataEsim, ...dataServ];
       const agrupados = {};
@@ -625,21 +513,19 @@
       });
 
       const lista = Object.values(agrupados);
-      
-      // Llenar tabla izquierda
       const tbodyRes = document.querySelector('#table-cli-resumen tbody');
+      
       tbodyRes.innerHTML = lista.map(c => `
         <tr onclick="seleccionarCliente('${c.cliente}')" style="cursor:pointer;">
           <td><strong>${c.cliente}</strong></td>
           <td>${c.servicios}</td>
-          <td>${formatCOP(c.facturado)}</td>
-          <td>${formatCOP(c.cobrado)}</td>
-          <td class="${c.pendiente>0?'bg-red':''}">${formatCOP(c.pendiente)}</td>
+          <td class="money">${formatCOP(c.facturado)}</td>
+          <td class="money">${formatCOP(c.cobrado)}</td>
+          <td class="money ${c.pendiente>0?'bg-red':''}">${formatCOP(c.pendiente)}</td>
           <td class="${c.pendiente>0?'bg-red':'bg-green'}">${c.pendiente>0?'CON SALDO':'AL DÍA'}</td>
         </tr>
       `).join('');
 
-      // KPIs Cabecera Clientes
       const totalCobrar = lista.reduce((s,c)=>s+c.pendiente, 0);
       const totalFact = lista.reduce((s,c)=>s+c.facturado, 0);
       const totalCobrado = lista.reduce((s,c)=>s+c.cobrado, 0);
@@ -648,9 +534,8 @@
       document.getElementById('kpi-cli-consaldo').textContent = lista.filter(c=>c.pendiente>0).length;
       document.getElementById('kpi-cli-aldia').textContent = lista.filter(c=>c.pendiente<=0).length;
 
-      // Llenar Select Auditoría
       const select = document.getElementById('select-cliente-audit');
-      select.innerHTML = '<option value="">-- Seleccionar cliente --</option>' + lista.map(c => `<option value="${c.cliente}">${c.cliente}</option>`).join('');
+      select.innerHTML = '<option value="">-- Seleccionar --</option>' + lista.map(c => `<option value="${c.cliente}">${c.cliente}</option>`).join('');
     }
 
     function seleccionarCliente(cliente) {
@@ -682,16 +567,7 @@
         if(dataEsim.includes(f)) origen = 'E-SIM';
         if(dataServ.includes(f)) origen = 'SERVICIO';
 
-        return `
-          <tr>
-            <td>${f.fecha}</td>
-            <td><span style="font-size:9px; font-weight:bold;">${origen}</span></td>
-            <td>${f.operador} / ${f.ref}</td>
-            <td><span class="cell-select ${f.estado==='exitoso'?'bg-green':f.estado==='rechazado'?'bg-red':'bg-yellow'}">${f.estado}</span></td>
-            <td>${formatCOP(f.venta)}</td>
-            <td><span class="cell-select ${f.pago==='pagado'?'bg-green':'bg-red'}">${f.pago}</span></td>
-          </tr>
-        `;
+        return `<tr><td>${f.fecha}</td><td><span style="font-size:9px; font-weight:bold;">${origen}</span></td><td>${f.operador} / ${f.ref}</td><td><span class="cell-select ${f.estado==='exitoso'?'bg-green':f.estado==='rechazado'?'bg-red':'bg-yellow'}">${f.estado}</span></td><td class="money">${formatCOP(f.venta)}</td><td><span class="cell-select ${f.pago==='pagado'?'bg-green':'bg-red'}">${f.pago}</span></td></tr>`;
       }).join('');
 
       document.getElementById('aud-serv').textContent = filtrados.length;
@@ -699,27 +575,14 @@
       document.getElementById('aud-debe').textContent = formatCOP(debe);
     }
 
-    // --- PESTAÑA DEUDAS ---
+    // --- DEUDAS ---
     function renderDeudas() {
       const tbody = document.querySelector('#table-deud tbody');
       tbody.innerHTML = dataDeud.map(d => {
         const saldo = d.valor - d.abonos;
-        return `
-          <tr>
-            <td>${d.fecha}</td>
-            <td><strong>${d.acreedor}</strong></td>
-            <td>${d.concepto}</td>
-            <td>${d.moneda}</td>
-            <td>${formatCOP(d.valor)}</td>
-            <td>${formatCOP(d.abonos)}</td>
-            <td class="${saldo>0?'bg-red':'bg-green'}">${formatCOP(saldo)}</td>
-            <td>${d.estado}</td>
-            <td>${d.pagado}</td>
-          </tr>
-        `;
+        return `<tr><td>${d.fecha}</td><td><strong>${d.acreedor}</strong></td><td>${d.concepto}</td><td>${d.moneda}</td><td class="money">${formatCOP(d.valor)}</td><td class="money">${formatCOP(d.abonos)}</td><td class="money ${saldo>0?'bg-red':'bg-green'}">${formatCOP(saldo)}</td><td>${d.estado}</td><td>${d.pagado}</td></tr>`;
       }).join('');
 
-      // KPIs Deudas
       const activas = dataDeud.filter(d => (d.valor - d.abonos) > 0).length;
       const total = dataDeud.reduce((s,d)=>s+d.valor, 0);
       const abonado = dataDeud.reduce((s,d)=>s+d.abonos, 0);
@@ -729,53 +592,26 @@
       document.getElementById('kpi-deud-saldo').textContent = formatCOP(total - abonado);
     }
 
-    // --- PESTAÑA GASTOS ---
+    // --- GASTOS ---
     function renderGastos() {
       const tbody = document.querySelector('#table-gast tbody');
       tbody.innerHTML = dataGast.map(g => `
-        <tr>
-          <td>${g.fecha}</td>
-          <td><span class="${g.tipo==='GASTO'?'bg-red':'bg-green'}" style="padding:2px 6px; border-radius:3px;">${g.tipo}</span></td>
-          <td>${g.categoria}</td>
-          <td>${g.concepto}</td>
-          <td>${g.metodo}</td>
-          <td>${formatCOP(g.monto)}</td>
-          <td>${formatCOP(g.gmf)}</td>
-          <td>${g.notas}</td>
-        </tr>
+        <tr><td>${g.fecha}</td><td><span class="${g.tipo==='GASTO'?'bg-red':'bg-green'}" style="padding:2px 6px; border-radius:3px;">${g.tipo}</span></td><td>${g.categoria}</td><td>${g.concepto}</td><td>${g.metodo}</td><td class="money">${formatCOP(g.monto)}</td><td class="money">${formatCOP(g.gmf)}</td><td>${g.notas}</td></tr>
       `).join('');
     }
 
-    // --- PESTAÑA RESUMEN SEMANAL ---
+    // --- RESUMEN ---
     function renderResumen() {
-      // Simulamos datos semanales
       const tbody = document.querySelector('#table-res tbody');
-      tbody.innerHTML = `
-        <tr>
-          <td>Semana 48</td>
-          <td>2026-11-23 - 2026-11-29</td>
-          <td>2026-11-29</td>
-          <td>4</td>
-          <td>2</td>
-          <td>2</td>
-          <td>${formatCOP(15152)}</td>
-          <td>${formatCOP(50000)}</td>
-          <td>${formatCOP(34848)}</td>
-          <td>69.7%</td>
-          <td>${formatCOP(15000)}</td>
-        </tr>
-      `;
+      tbody.innerHTML = `<tr><td>Semana 48</td><td>2026-11-23 - 2026-11-29</td><td>2026-11-29</td><td>4</td><td>2</td><td>2</td><td class="money">${formatCOP(15152)}</td><td class="money">${formatCOP(50000)}</td><td class="money">${formatCOP(34848)}</td><td>69.7%</td><td class="money">${formatCOP(15000)}</td></tr>`;
     }
 
-    // --- AGREGAR FILA (FUNCIÓN SIMPLE) ---
+    // --- AÑADIR FILA ---
     function agregarFila() {
       const nueva = { id: Date.now(), fecha: new Date().toISOString().split('T')[0], cliente: 'Nuevo Cliente', ref: '-', operador: 'Claro', costo: 0, venta: 0, estado: 'proceso', pago: 'no-pagado', proveedor: '-', pago_prov: '-' };
-      
-      // Detectamos en qué pestaña estamos
       if(document.getElementById('view-noreg').classList.contains('active')) dataNoreg.unshift(nueva);
       else if(document.getElementById('view-esim').classList.contains('active')) dataEsim.unshift(nueva);
       else if(document.getElementById('view-serv').classList.contains('active')) dataServ.unshift(nueva);
-      
       renderTodo();
     }
 
