@@ -578,7 +578,52 @@
       font-weight: 700;
       text-align: center;
     }
+
+    /* Bandas alternas exactas (estilo Excel: #E6EDF5 y #FFFFFF) */
+    table.gs-grid tbody tr:nth-child(odd) td:not(.status-pagado):not(.status-pendiente):not(.status-proceso) {
+      background-color: #E6EDF5;
+    }
+    table.gs-grid tbody tr:nth-child(even) td:not(.status-pagado):not(.status-pendiente):not(.status-proceso) {
+      background-color: #FFFFFF;
+    }
+    table.gs-grid tbody tr:hover td:not(.status-pagado):not(.status-pendiente):not(.status-proceso) {
+      background-color: #DCE6F2;
+    }
+    table.gs-grid tbody tr.week-separator td {
+      background-color: #D5E0ED !important;
+      color: var(--brand-crimson-dark) !important;
+    }
+
+    /* Redimensionamiento de columnas con el mouse */
+    .thead-corp th,
+    .gp-thead th {
+      position: relative;
+      user-select: none;
+    }
+    .col-resizer {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 6px;
+      height: 100%;
+      cursor: col-resize;
+      z-index: 25;
+      background: transparent;
+      transition: background 0.15s;
+    }
+    .col-resizer:hover,
+    .col-resizer.resizing {
+      background: rgba(255, 255, 255, 0.55);
+    }
+
+    .btn-export {
+      background: #137133;
+    }
+    .btn-export:hover {
+      background: #0E5827;
+    }
   </style>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 </head>
 <body>
 
@@ -598,8 +643,9 @@
         <input type="number" id="globalUsdRate" value="3486.64" step="0.01" onchange="recalculateAll()">
       </div>
       <button class="btn-action" onclick="addRowToActiveTab()">+ Agregar Fila</button>
+      <button class="btn-action btn-export" onclick="exportToExcelBackup()">📥 Exportar Excel</button>
       <button class="btn-action btn-secondary" onclick="resetToExcelData()">Restaurar Excel</button>
-      <button class="btn-action btn-secondary" onclick="clearAllData()">Limpiar Registros</button>
+      <button class="btn-action btn-secondary" onclick="clearAllData()">Reiniciar Cuentas</button>
     </div>
   </header>
 
@@ -1374,7 +1420,8 @@
     }
 
     function clearAllData() {
-      if (confirm('¿Deseas vaciar todas las celdas y dejar únicamente la estructura limpia de Control Zona GSM?')) {
+      if (confirm('⚠️ REINICIAR CUENTAS: ¿Estás seguro de borrar todos los registros y dejar todas las hojas en blanco (en cero)?\n\nSugerencia: Usa "Exportar Excel" antes si deseas guardar un respaldo.')) {
+        localStorage.removeItem(STORAGE_KEY);
         appState = getEmptyState();
         document.getElementById('globalUsdRate').value = appState.usdRate;
         saveState();
@@ -2239,7 +2286,270 @@
       recalculateAll();
     }
 
-    window.addEventListener('DOMContentLoaded', renderAll);
+
+    /* ==========================================================================
+       REDIMENSIONAR ANCHO DE COLUMNAS CON EL MOUSE
+       ========================================================================== */
+    function initColumnResizers() {
+      document.querySelectorAll('table.gs-grid').forEach(table => {
+        const cols = table.querySelectorAll('colgroup col');
+        const headerRows = table.querySelectorAll('thead tr.thead-corp, thead tr.gp-thead');
+        headerRows.forEach(tr => {
+          let colIndex = 0;
+          Array.from(tr.children).forEach(cell => {
+            const span = parseInt(cell.getAttribute('colspan') || '1', 10);
+            if (cell.tagName === 'TH' && span === 1 && cols[colIndex]) {
+              if (!cell.querySelector('.col-resizer')) {
+                const resizer = document.createElement('div');
+                resizer.className = 'col-resizer';
+                resizer.title = 'Arrastra para ajustar el ancho de la columna';
+                const targetCol = cols[colIndex];
+                resizer.addEventListener('mousedown', function(e) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const startX = e.pageX;
+                  const startWidth = parseInt(targetCol.style.width, 10) || cell.offsetWidth;
+                  resizer.classList.add('resizing');
+
+                  function onMouseMove(ev) {
+                    const newWidth = Math.max(45, startWidth + (ev.pageX - startX));
+                    targetCol.style.width = newWidth + 'px';
+                  }
+
+                  function onMouseUp() {
+                    resizer.classList.remove('resizing');
+                    document.removeEventListener('mousemove', onMouseMove);
+                    document.removeEventListener('mouseup', onMouseUp);
+                  }
+
+                  document.addEventListener('mousemove', onMouseMove);
+                  document.addEventListener('mouseup', onMouseUp);
+                });
+                cell.appendChild(resizer);
+              }
+            }
+            colIndex += span;
+          });
+        });
+      });
+    }
+
+    /* ==========================================================================
+       EXPORTAR RESPALDO COMPLETO A EXCEL (.XLSX)
+       ========================================================================== */
+    function exportToExcelBackup() {
+      const usdRate = parseFloat(document.getElementById('globalUsdRate').value) || 3486.64;
+      const consolidated = getConsolidatedRecords();
+      const wb = XLSX.utils.book_new();
+
+      // 1. NO REGISTROS
+      const nrRows = appState.noRegistros
+        .filter(r => r.fecha || r.cliente || r.imei || r.operador || r.costo !== '' || r.venta !== '')
+        .map(r => {
+          const c = r.costo !== '' ? parseNum(r.costo) : 0;
+          const v = r.venta !== '' ? parseNum(r.venta) : 0;
+          const g = r.venta === '' ? -c : v - c;
+          return {
+            'FECHA': r.fecha,
+            'CLIENTE': r.cliente,
+            'IMEI': r.imei,
+            'OPERADOR': r.operador,
+            'ESTADO': r.estado,
+            'COSTO': c,
+            'VENTA': v,
+            'GANANCIA': g,
+            'PAGADO': r.pagado,
+            'PROVEEDOR': r.proveedor,
+            'PAGADO PROVEEDOR': r.pagadoProv
+          };
+        });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(nrRows.length ? nrRows : [{'FECHA':'','CLIENTE':'','IMEI':'','OPERADOR':'','ESTADO':'','COSTO':'','VENTA':'','GANANCIA':'','PAGADO':'','PROVEEDOR':'','PAGADO PROVEEDOR':''}]), 'NO REGISTROS');
+
+      // 2. E-SIM
+      const esimRows = appState.esim
+        .filter(r => r.fecha || r.cliente || r.esim || r.operador || r.costo !== '' || r.venta !== '')
+        .map(r => {
+          let rawC = r.costo;
+          if (r.operador && r.operador.trim().toUpperCase() === 'CLARO' && r.costo === '') rawC = Math.round(3.3 * usdRate);
+          const c = rawC !== '' ? parseNum(rawC) : 0;
+          const v = r.venta !== '' ? parseNum(r.venta) : 0;
+          const g = r.venta === '' ? -c : v - c;
+          return {
+            'FECHA': r.fecha,
+            'CLIENTE': r.cliente,
+            'E-SIM': r.esim,
+            'OPERADOR': r.operador,
+            'ESTADO': r.estado,
+            'COSTO': c,
+            'VENTA': v,
+            'GANANCIA': g,
+            'PAGADO': r.pagado
+          };
+        });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(esimRows.length ? esimRows : [{'FECHA':'','CLIENTE':'','E-SIM':'','OPERADOR':'','ESTADO':'','COSTO':'','VENTA':'','GANANCIA':'','PAGADO':''}]), 'E-SIM');
+
+      // 3. SERVICIOS
+      const servRows = appState.servicios
+        .filter(r => r.fecha || r.cliente || r.proceso || r.costo !== '' || r.venta !== '')
+        .map(r => {
+          const c = r.costo !== '' ? parseNum(r.costo) : 0;
+          const v = r.venta !== '' ? parseNum(r.venta) : 0;
+          const g = r.venta === '' ? -c : v - c;
+          return {
+            'SEMANA': getIsoWeekLabel(r.fecha),
+            'FECHA': r.fecha,
+            'CLIENTE': r.cliente,
+            'PROCESO': r.proceso,
+            'ESTADO': r.estado,
+            'COSTO': c,
+            'VENTA': v,
+            'GANANCIA': g,
+            'PAGADO': r.pagado
+          };
+        });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(servRows.length ? servRows : [{'SEMANA':'','FECHA':'','CLIENTE':'','PROCESO':'','ESTADO':'','COSTO':'','VENTA':'','GANANCIA':'','PAGADO':''}]), 'SERVICIOS');
+
+      // 4. EN PROCESO
+      const epRows = consolidated
+        .filter(x => x.estado === 'EN PROCESO' || x.estado === 'PENDIENTE')
+        .map(x => ({
+          'ORIGEN': x.origen,
+          'FECHA': x.fecha,
+          'CLIENTE': x.cliente,
+          'DETALLE': x.detalle,
+          'OPERADOR / PROCESO': x.operadorProceso,
+          'ESTADO': x.estado,
+          'COSTO': x.costo,
+          'VENTA': x.venta,
+          'GANANCIA': x.ganancia,
+          'PAGADO': x.pagado
+        }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(epRows.length ? epRows : [{'ORIGEN':'','FECHA':'','CLIENTE':'','DETALLE':'','OPERADOR / PROCESO':'','ESTADO':'','COSTO':'','VENTA':'','GANANCIA':'','PAGADO':''}]), 'EN PROCESO');
+
+      // 5. CONSOLIDADO
+      const consRows = consolidated.map(x => ({
+        'ORIGEN': x.origen,
+        'FECHA': x.fecha,
+        'CLIENTE': x.cliente,
+        'DETALLE': x.detalle,
+        'OPERADOR / PROCESO': x.operadorProceso,
+        'ESTADO': x.estado,
+        'COSTO': x.costo,
+        'VENTA': x.venta,
+        'GANANCIA': x.ganancia,
+        'PAGADO': x.pagado
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(consRows.length ? consRows : [{'ORIGEN':'','FECHA':'','CLIENTE':'','DETALLE':'','OPERADOR / PROCESO':'','ESTADO':'','COSTO':'','VENTA':'','GANANCIA':'','PAGADO':''}]), 'CONSOLIDADO');
+
+      // 6. CLIENTES
+      const clientMap = {};
+      consolidated.filter(r => r.cliente && r.estado !== 'RECHAZADO').forEach(r => {
+        const key = r.cliente.toUpperCase();
+        if (!clientMap[key]) clientMap[key] = { nombre: r.cliente, servicios: 0, facturado: 0, cobrado: 0 };
+        clientMap[key].servicios += 1;
+        clientMap[key].facturado += r.venta;
+        if (r.pagado === 'PAGADO') clientMap[key].cobrado += r.venta;
+      });
+      const cliRows = Object.values(clientMap).sort((a,b) => a.nombre.localeCompare(b.nombre)).map(c => {
+        const saldo = c.facturado - c.cobrado;
+        return {
+          'CLIENTE': c.nombre,
+          'SERVICIOS': c.servicios,
+          'FACTURADO': c.facturado,
+          'COBRADO': c.cobrado,
+          'SALDO PENDIENTE': saldo,
+          '% COBRADO': c.facturado > 0 ? Number(((c.cobrado / c.facturado) * 100).toFixed(1)) : 100,
+          'ESTADO': saldo > 0 ? 'CON SALDO' : 'AL DÍA'
+        };
+      });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cliRows.length ? cliRows : [{'CLIENTE':'','SERVICIOS':'','FACTURADO':'','COBRADO':'','SALDO PENDIENTE':'','% COBRADO':'','ESTADO':''}]), 'CLIENTES');
+
+      // 7. DEUDAS POR PAGAR
+      const deuRows = appState.deudas
+        .filter(r => r.fecha || r.acreedor || r.concepto || r.valor !== '')
+        .map(r => {
+          const val = parseNum(r.valor);
+          const abo = parseNum(r.abonos);
+          return {
+            'FECHA': r.fecha,
+            'ACREEDOR / PROVEEDOR': r.acreedor,
+            'CONCEPTO': r.concepto,
+            'MONEDA': r.moneda,
+            'VALOR TOTAL': val,
+            'ABONOS': abo,
+            'SALDO PENDIENTE': val - abo,
+            'ESTADO': r.estado,
+            'PAGADO': r.pagado,
+            'NOTAS': r.notas
+          };
+        });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(deuRows.length ? deuRows : [{'FECHA':'','ACREEDOR / PROVEEDOR':'','CONCEPTO':'','MONEDA':'','VALOR TOTAL':'','ABONOS':'','SALDO PENDIENTE':'','ESTADO':'','PAGADO':'','NOTAS':''}]), 'DEUDAS POR PAGAR');
+
+      // 8. GASTOS PERSONALES
+      const gpRows = appState.gastos
+        .filter(r => r.fecha || r.tipo || r.concepto || r.monto !== '')
+        .map(r => {
+          const m = parseNum(r.monto);
+          const gmf = ((r.tipo || '').toUpperCase() === 'GASTO' && r.metodo !== 'Efectivo') ? Math.round(m * 0.004) : 0;
+          return {
+            'FECHA': r.fecha,
+            'TIPO': r.tipo,
+            'CATEGORÍA': r.categoria,
+            'CONCEPTO': r.concepto,
+            'MÉTODO DE PAGO': r.metodo,
+            'MONTO': m,
+            '4x1000 (GMF)': gmf,
+            'NOTAS': r.notas
+          };
+        });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(gpRows.length ? gpRows : [{'FECHA':'','TIPO':'','CATEGORÍA':'','CONCEPTO':'','MÉTODO DE PAGO':'','MONTO':'','4x1000 (GMF)':'','NOTAS':''}]), 'GASTOS PERSONALES');
+
+      // 9. RESUMEN SEMANAL
+      const semRows = appState.semanalCortes.map(row => {
+        let rango = '', totServ = 0, exitosos = 0, pendientes = 0, costo = 0, venta = 0, cobrar = 0;
+        if (row.corteDomingo && /^\d{4}-\d{2}-\d{2}$/.test(row.corteDomingo)) {
+          const [y, m, d] = row.corteDomingo.split('-').map(Number);
+          const sunDate = new Date(Date.UTC(y, m - 1, d));
+          const monDate = new Date(sunDate);
+          monDate.setUTCDate(sunDate.getUTCDate() - 6);
+          const startStr = monDate.toISOString().slice(0, 10);
+          const endStr = sunDate.toISOString().slice(0, 10);
+          rango = `${startStr} al ${endStr}`;
+          const inWeek = consolidated.filter(item => item.fecha >= startStr && item.fecha <= endStr);
+          totServ = inWeek.length;
+          exitosos = inWeek.filter(x => x.estado === 'EXITOSO').length;
+          pendientes = inWeek.filter(x => x.estado === 'PENDIENTE' || x.estado === 'EN PROCESO').length;
+          costo = inWeek.reduce((s, x) => s + x.costo, 0);
+          venta = inWeek.reduce((s, x) => s + x.venta, 0);
+          cobrar = inWeek.filter(x => x.pagado === 'NO PAGADO' && x.venta > 0).reduce((s, x) => s + x.venta, 0);
+        }
+        const ganNeta = venta - costo;
+        const margen = venta > 0 ? Number(((ganNeta / venta) * 100).toFixed(1)) : 0;
+        return {
+          'SEMANA': row.semana,
+          'RANGO DE FECHAS': rango,
+          'CORTE DOMINGO': row.corteDomingo,
+          'TOTAL SERVICIOS': totServ,
+          'EXITOSOS': exitosos,
+          'PENDIENTES': pendientes,
+          'COSTO TOTAL': costo,
+          'VENTA TOTAL': venta,
+          'GANANCIA NETA': ganNeta,
+          'MARGEN (%)': margen,
+          'POR COBRAR': cobrar
+        };
+      });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(semRows), 'RESUMEN SEMANAL');
+
+      const today = new Date().toISOString().slice(0, 10);
+      XLSX.writeFile(wb, `Respaldo_Control_Zona_GSM_${today}.xlsx`);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      renderAll();
+      initColumnResizers();
+    });
+
   </script>
 </body>
 </html>
