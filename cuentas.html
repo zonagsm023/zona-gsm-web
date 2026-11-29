@@ -1073,10 +1073,205 @@
       border-top-color: #0F172A !important;
     }
 
+
+    /* ==========================================================================
+       ACCESO (LOGIN), SINCRONIZACIÓN CLOUDFLARE EN VIVO, CLIENTES FIJOS Y SOLICITUDES WEB
+       ========================================================================== */
+    .auth-overlay {
+      position: fixed;
+      inset: 0;
+      background: #0B0E14;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .auth-overlay.unlocked {
+      display: none;
+    }
+    .auth-card {
+      width: 100%;
+      max-width: 390px;
+      background: #181C26;
+      color: #F8FAFC;
+      border: 1px solid rgba(255,255,255,0.12);
+      border-top: 4px solid var(--brand-crimson);
+      border-radius: 10px;
+      padding: 24px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+    }
+    .auth-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .auth-header h2 {
+      font-family: 'Montserrat', sans-serif;
+      font-size: 15px;
+      font-weight: 800;
+    }
+    .auth-header p {
+      font-size: 11.5px;
+      color: #94A3B8;
+    }
+    .auth-field {
+      margin-bottom: 14px;
+    }
+    .auth-field label {
+      display: block;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 11px;
+      font-weight: 700;
+      color: #CBD5E1;
+      margin-bottom: 5px;
+    }
+    .auth-field input {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 6px;
+      border: 1px solid #334155;
+      background: #0F172A;
+      color: #FFFFFF;
+      font-size: 13px;
+      outline: none;
+    }
+    .auth-field input:focus {
+      border-color: var(--brand-crimson);
+    }
+    .auth-error {
+      color: #FCA5A5;
+      background: rgba(185, 28, 28, 0.2);
+      border: 1px solid rgba(248, 113, 113, 0.4);
+      padding: 7px 10px;
+      border-radius: 5px;
+      font-size: 11.5px;
+      margin-bottom: 12px;
+      display: none;
+    }
+    .auth-submit {
+      width: 100%;
+      padding: 10px;
+      border: none;
+      border-radius: 6px;
+      background: var(--brand-crimson);
+      color: #FFFFFF;
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 700;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .auth-submit:hover {
+      background: var(--brand-crimson-dark);
+    }
+    .auth-hint {
+      margin-top: 12px;
+      font-size: 10.5px;
+      color: #64748B;
+      text-align: center;
+    }
+
+    .sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 10.5px;
+      font-weight: 700;
+      background: rgba(255,255,255,0.1);
+      color: #E2E8F0;
+      border: 1px solid rgba(255,255,255,0.16);
+    }
+    .sync-pill.live {
+      background: rgba(16, 185, 129, 0.2);
+      color: #6EE7B7;
+      border-color: rgba(16, 185, 129, 0.5);
+    }
+
+    .special-module-box {
+      padding: 18px;
+      max-width: 1280px;
+    }
+    .module-card {
+      background: #F8FAFC;
+      border: 1px solid #D5DCE6;
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+    }
+    .module-card h3 {
+      font-family: 'Montserrat', sans-serif;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--brand-crimson);
+      margin-bottom: 10px;
+    }
+    .form-grid-inline {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 10px;
+      align-items: end;
+    }
+    .form-grid-inline label {
+      display: block;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #334155;
+      margin-bottom: 3px;
+    }
+    .form-grid-inline input,
+    .form-grid-inline select,
+    .form-grid-inline textarea {
+      width: 100%;
+      padding: 7px 9px;
+      border: 1px solid #CBD5E1;
+      border-radius: 5px;
+      font-size: 12px;
+      background: #FFFFFF;
+      color: #0F172A;
+    }
+    .fixed-client-badge {
+      display: inline-block;
+      background: #DBEAFE;
+      color: #1E3A8A;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 8.5pt;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+      margin-left: 5px;
+    }
+
   </style>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 </head>
 <body>
+  <!-- PANTALLA DE INICIO DE SESIÓN -->
+  <div class="auth-overlay" id="authOverlay">
+    <form class="auth-card" onsubmit="handleLoginSubmit(event)">
+      <div class="auth-header">
+        <div>
+          <h2>Acceso • Zona GSM</h2>
+          <p>Ingresa usuario y contraseña para sincronizar en vivo</p>
+        </div>
+      </div>
+      <div class="auth-error" id="authError">Usuario o contraseña incorrectos.</div>
+      <div class="auth-field">
+        <label for="loginUser">Usuario</label>
+        <input type="text" id="loginUser" placeholder="Ej: admin" required autocomplete="username">
+      </div>
+      <div class="auth-field">
+        <label for="loginPass">Contraseña</label>
+        <input type="password" id="loginPass" placeholder="••••••••" required autocomplete="current-password">
+      </div>
+      <button type="submit" class="auth-submit">🔐 Ingresar al Sistema</button>
+      <div class="auth-hint">Acceso por defecto: <strong>admin</strong> / <strong>zonagsm2026</strong></div>
+    </form>
+  </div>
+
 
   <!-- BARRA SUPERIOR DE CONTROL GLOBAL -->
   <header class="top-bar">
@@ -1089,6 +1284,8 @@
       <span class="brand-title">Control de Cuentas • Libro Maestro</span>
     </div>
     <div class="meta-controls">
+      <span class="sync-pill" id="cloudSyncPill" title="Estado de sincronización en vivo con Cloudflare">⚪ Local</span>
+      <button class="btn-action btn-secondary" onclick="openCloudSyncModal()" title="Configurar Cloudflare Worker / Credenciales de Acceso">☁️ Sync / Claves</button>
       <div class="trm-box" title="Valor base TRM USD/COP usado en fórmulas">
         <span>DÓLAR (USD/COP): $</span>
         <input type="number" id="globalUsdRate" value="3486.64" step="0.01" onchange="recalculateAll()">
@@ -1176,6 +1373,22 @@
             <span class="tab-name-text">GASTOS PERSONALES</span>
           </span>
           <span class="tab-counter-badge" id="count-gastos">0</span>
+        </button>
+
+        <button class="side-tab-btn" data-target="tab-clientes-fijos" onclick="switchTab(this)">
+          <span class="tab-label-group">
+            <span class="tab-indicator"></span>
+            <span class="tab-name-text">CLIENTES FIJOS</span>
+          </span>
+          <span class="tab-counter-badge" id="count-clientes-fijos">0</span>
+        </button>
+
+        <button class="side-tab-btn" data-target="tab-solicitudes-web" onclick="switchTab(this)">
+          <span class="tab-label-group">
+            <span class="tab-indicator"></span>
+            <span class="tab-name-text">SOLICITUDES WEB</span>
+          </span>
+          <span class="tab-counter-badge" id="count-solicitudes-web">0</span>
         </button>
 
 
@@ -1751,6 +1964,148 @@
         </table>
       </section>
 
+          <!-- ==================================================================
+           PESTAÑA 9: BASE DE DATOS DE CLIENTES FIJOS
+           ================================================================== -->
+      <section id="tab-clientes-fijos" class="tab-panel">
+        <div class="special-module-box">
+          <div class="module-card">
+            <h3>👥 Registrar / Actualizar Cliente Fijo</h3>
+            <div class="form-grid-inline">
+              <div>
+                <label>Nombre Oficial / Cliente *</label>
+                <input type="text" id="fc-nombre" placeholder="Ej: Daniel Moreno">
+              </div>
+              <div>
+                <label>Alias / WhatsApp / Teléfono</label>
+                <input type="text" id="fc-alias" placeholder="Ej: +57 311..., Dani">
+              </div>
+              <div>
+                <label>Operador / Servicio Frecuente</label>
+                <input type="text" id="fc-operador" placeholder="Ej: Claro / Tigo / eSIM">
+              </div>
+              <div>
+                <label>Descuento / Tarifa Especial</label>
+                <input type="text" id="fc-tarifa" placeholder="Ej: Mayorista -15%">
+              </div>
+              <div>
+                <label>Notas</label>
+                <input type="text" id="fc-notas" placeholder="Notas internas">
+              </div>
+              <div>
+                <button type="button" class="btn-action" style="width:100%; padding:8px;" onclick="saveFixedClient()">+ Guardar Cliente Fijo</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="module-card">
+            <h3>📋 Directorio de Clientes Fijos (Reconocimiento Automático en Toda la Web)</h3>
+            <table class="gs-grid" style="width:100% !important;">
+              <thead>
+                <tr style="height:32px;" class="thead-corp">
+                  <th>CLIENTE FIJO</th>
+                  <th>ALIAS / WHATSAPP</th>
+                  <th>OPERADOR / PREFERENCIA</th>
+                  <th>TARIFA / NOTAS</th>
+                  <th>SERVICIOS DETECTADOS</th>
+                  <th>ACCIONES</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-clientes-fijos"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           PESTAÑA 10: INGRESO AUTOMÁTICO DE SOLICITUDES WEB (NO REGISTROS & E-SIM)
+           ================================================================== -->
+      <section id="tab-solicitudes-web" class="tab-panel">
+        <div class="special-module-box">
+          <div class="module-card">
+            <h3>🌐 Entrada Automática desde Página Web (No Registros y E-SIM)</h3>
+            <p style="font-size:12px; color:#334155; margin-bottom:10px;">
+              Cada solicitud entrante desde tu Cloudflare Worker (<code>/api/solicitud</code>), parámetros URL (<code>?web_tipo=esim&amp;cliente=...</code>) o envío manual se agrega automáticamente a <strong>NO REGISTROS</strong> o <strong>E-SIM</strong>, identifica si el cliente es <strong>FIJO</strong> y sincroniza en vivo.
+            </p>
+            <div class="form-grid-inline">
+              <div>
+                <label>Tipo de Solicitud *</label>
+                <select id="ws-tipo">
+                  <option value="NO_REGISTRO">NO REGISTRO (IMEI)</option>
+                  <option value="ESIM">E-SIM</option>
+                </select>
+              </div>
+              <div>
+                <label>Cliente / Nombre / WhatsApp *</label>
+                <input type="text" id="ws-cliente" placeholder="Ej: Johana o +57 315...">
+              </div>
+              <div>
+                <label>IMEI / Número o Link E-SIM</label>
+                <input type="text" id="ws-detalle" placeholder="IMEI 15 dígitos o E-SIM">
+              </div>
+              <div>
+                <label>Operador</label>
+                <input type="text" id="ws-operador" placeholder="Claro / Tigo / Movistar">
+              </div>
+              <div>
+                <label>Venta Estimada (COP)</label>
+                <input type="number" id="ws-venta" placeholder="25000">
+              </div>
+              <div>
+                <button type="button" class="btn-action" style="width:100%; padding:8px;" onclick="submitManualWebRequest()">⚡ Añadir Automáticamente</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="module-card">
+            <h3>🕒 Historial de Solicitudes Web Añadidas Automáticamente</h3>
+            <table class="gs-grid" style="width:100% !important;">
+              <thead>
+                <tr style="height:32px;" class="thead-corp">
+                  <th>FECHA / HORA</th>
+                  <th>DESTINO</th>
+                  <th>CLIENTE (RECONOCIMIENTO FIJO)</th>
+                  <th>IMEI / E-SIM</th>
+                  <th>OPERADOR</th>
+                  <th>VENTA</th>
+                  <th>ESTADO</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-solicitudes-web"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- MODAL DE CONFIGURACIÓN CLOUDFLARE & CREDENCIALES -->
+      <div id="cloudSyncModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.65); z-index:9998; align-items:center; justify-content:center; padding:16px;">
+        <div style="background:#181C26; color:#F8FAFC; border:1px solid #334155; border-top:4px solid var(--brand-crimson); border-radius:10px; max-width:520px; width:100%; padding:20px;">
+          <h3 style="font-family:'Montserrat'; font-size:14px; margin-bottom:10px;">☁️ Sincronización en Vivo Cloudflare &amp; Acceso</h3>
+          <div class="auth-field">
+            <label>URL de tu Cloudflare Worker (Sync KV/D1)</label>
+            <input type="text" id="cfgWorkerUrl" placeholder="https://tu-worker.tu-subdominio.workers.dev">
+          </div>
+          <div class="auth-field">
+            <label>Token / Clave de Sincronización (Opcional)</label>
+            <input type="text" id="cfgSyncToken" placeholder="Clave secreta del Worker">
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+            <div class="auth-field">
+              <label>Usuario de Ingreso</label>
+              <input type="text" id="cfgAuthUser">
+            </div>
+            <div class="auth-field">
+              <label>Contraseña de Ingreso</label>
+              <input type="text" id="cfgAuthPass">
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:8px;">
+            <button type="button" class="btn-action btn-secondary" onclick="closeCloudSyncModal()">Cancelar</button>
+            <button type="button" class="btn-action" onclick="saveCloudSyncConfig()">Guardar y Sincronizar Ahora</button>
+          </div>
+        </div>
+      </div>
+
     </main>
   </div>
 
@@ -1783,8 +2138,10 @@
     }
 
     function saveState() {
-      appState.usdRate = parseFloat(document.getElementById('globalUsdRate').value) || 3109.73;
+      ensureExtendedState();
+      appState.usdRate = parseFloat(document.getElementById('globalUsdRate').value) || 3486.64;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      pushToCloudflare();
     }
 
     function clearAllData() {
@@ -2514,7 +2871,7 @@
         const r = rightRows[i];
 
         const leftCells = c ? `
-          <td class="formula-cell text-left" style="font-weight:600;">${c.nombre}</td>
+          <td class="formula-cell text-left" style="font-weight:600;">${c.nombre}${resolveFixedClient(c.nombre) ? '<span class="fixed-client-badge">FIJO</span>' : ''}</td>
           <td class="formula-cell text-center">${c.servicios}</td>
           <td class="formula-cell text-right">${fmtCOP(c.facturado)}</td>
           <td class="formula-cell text-right">${fmtCOP(c.cobrado)}</td>
@@ -2896,6 +3253,7 @@
     }
 
     function renderAll() {
+      ensureExtendedState();
       document.getElementById('globalUsdRate').value = appState.usdRate;
       renderNoRegistros();
       renderEsim();
@@ -2903,6 +3261,8 @@
       renderDeudas();
       renderGastosPersonales();
       recalculateAll();
+      renderClientesFijosTab();
+      renderSolicitudesWebTab();
     }
 
     /* ==========================================================================
@@ -3214,13 +3574,341 @@
       applyInvertPanelsState();
     }
 
+
+    /* ==========================================================================
+       SISTEMA DE ACCESO (LOGIN), CLOUDFLARE SYNC EN VIVO, CLIENTES FIJOS Y WEB INTAKE
+       ========================================================================== */
+    const AUTH_SESSION_KEY = 'zona_gsm_auth_ok_v1';
+    let cloudPollTimer = null;
+    let isPullingCloud = false;
+
+    function ensureExtendedState() {
+      if (!appState.auth) {
+        appState.auth = { user: 'admin', pass: 'zonagsm2026' };
+      }
+      if (!appState.cloud) {
+        appState.cloud = { workerUrl: '', token: '', lastSync: '' };
+      }
+      if (!Array.isArray(appState.clientesFijos)) {
+        appState.clientesFijos = [];
+      }
+      if (!Array.isArray(appState.solicitudesWeb)) {
+        appState.solicitudesWeb = [];
+      }
+    }
+
+    function initAuthGate() {
+      ensureExtendedState();
+      const overlay = document.getElementById('authOverlay');
+      if (sessionStorage.getItem(AUTH_SESSION_KEY) === 'true') {
+        if (overlay) overlay.classList.add('unlocked');
+      } else {
+        if (overlay) overlay.classList.remove('unlocked');
+      }
+    }
+
+    function handleLoginSubmit(e) {
+      e.preventDefault();
+      ensureExtendedState();
+      const u = (document.getElementById('loginUser').value || '').trim();
+      const p = (document.getElementById('loginPass').value || '').trim();
+      const errEl = document.getElementById('authError');
+
+      if (u === appState.auth.user && p === appState.auth.pass) {
+        sessionStorage.setItem(AUTH_SESSION_KEY, 'true');
+        if (errEl) errEl.style.display = 'none';
+        document.getElementById('authOverlay').classList.add('unlocked');
+        pullFromCloudflare(true);
+      } else {
+        if (errEl) errEl.style.display = 'block';
+      }
+    }
+
+    function openCloudSyncModal() {
+      ensureExtendedState();
+      document.getElementById('cfgWorkerUrl').value = appState.cloud.workerUrl || '';
+      document.getElementById('cfgSyncToken').value = appState.cloud.token || '';
+      document.getElementById('cfgAuthUser').value = appState.auth.user || 'admin';
+      document.getElementById('cfgAuthPass').value = appState.auth.pass || 'zonagsm2026';
+      document.getElementById('cloudSyncModal').style.display = 'flex';
+    }
+
+    function closeCloudSyncModal() {
+      document.getElementById('cloudSyncModal').style.display = 'none';
+    }
+
+    function saveCloudSyncConfig() {
+      ensureExtendedState();
+      appState.cloud.workerUrl = (document.getElementById('cfgWorkerUrl').value || '').trim().replace(/\/+$/, '');
+      appState.cloud.token = (document.getElementById('cfgSyncToken').value || '').trim();
+      const newUser = (document.getElementById('cfgAuthUser').value || '').trim();
+      const newPass = (document.getElementById('cfgAuthPass').value || '').trim();
+      if (newUser) appState.auth.user = newUser;
+      if (newPass) appState.auth.pass = newPass;
+      saveState();
+      closeCloudSyncModal();
+      startCloudPolling();
+      pushToCloudflare();
+    }
+
+    function updateSyncPill(mode, text) {
+      const pill = document.getElementById('cloudSyncPill');
+      if (!pill) return;
+      pill.classList.toggle('live', mode === 'live');
+      pill.innerText = text;
+    }
+
+    async function pushToCloudflare() {
+      ensureExtendedState();
+      const url = appState.cloud.workerUrl;
+      if (!url) {
+        updateSyncPill('local', '⚪ Local');
+        return;
+      }
+      try {
+        updateSyncPill('live', '🔄 Enviando...');
+        const res = await fetch(url + '/api/state', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(appState.cloud.token ? { 'Authorization': 'Bearer ' + appState.cloud.token } : {})
+          },
+          body: JSON.stringify({ state: appState, updatedAt: Date.now() })
+        });
+        if (res.ok) {
+          appState.cloud.lastSync = new Date().toISOString();
+          updateSyncPill('live', '🟢 En Vivo CF');
+        } else {
+          updateSyncPill('local', '🟡 Error CF');
+        }
+      } catch (err) {
+        updateSyncPill('local', '🟡 Sin Conexión CF');
+      }
+    }
+
+    async function pullFromCloudflare(initial = false) {
+      ensureExtendedState();
+      const url = appState.cloud.workerUrl;
+      if (!url || isPullingCloud) return;
+      isPullingCloud = true;
+      try {
+        const res = await fetch(url + '/api/state', {
+          method: 'GET',
+          headers: {
+            ...(appState.cloud.token ? { 'Authorization': 'Bearer ' + appState.cloud.token } : {})
+          }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const remoteState = data && data.state ? data.state : data;
+          if (remoteState && typeof remoteState === 'object') {
+            const localStr = JSON.stringify(appState);
+            const remoteStr = JSON.stringify(remoteState);
+            if (localStr !== remoteStr) {
+              appState = remoteState;
+              ensureExtendedState();
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+              renderAll();
+            }
+            updateSyncPill('live', '🟢 En Vivo CF');
+          }
+        } else if (!initial) {
+          updateSyncPill('local', '🟡 Error CF');
+        }
+      } catch (err) {
+        if (!initial) updateSyncPill('local', '🟡 Sin Conexión CF');
+      } finally {
+        isPullingCloud = false;
+      }
+    }
+
+    function startCloudPolling() {
+      if (cloudPollTimer) clearInterval(cloudPollTimer);
+      ensureExtendedState();
+      if (appState.cloud.workerUrl) {
+        updateSyncPill('live', '🟢 En Vivo CF');
+        cloudPollTimer = setInterval(() => {
+          if (sessionStorage.getItem(AUTH_SESSION_KEY) === 'true') {
+            pullFromCloudflare(false);
+          }
+        }, 5000);
+      } else {
+        updateSyncPill('local', '⚪ Local');
+      }
+    }
+
+    function resolveFixedClient(rawName) {
+      ensureExtendedState();
+      const clean = (rawName || '').trim().toLowerCase();
+      if (!clean) return null;
+      return appState.clientesFijos.find(fc => {
+        const n = (fc.nombre || '').trim().toLowerCase();
+        const aliases = (fc.alias || '').split(',').map(a => a.trim().toLowerCase()).filter(Boolean);
+        return (n && (n === clean || clean.includes(n) || n.includes(clean))) ||
+               aliases.some(al => clean === al || clean.includes(al));
+      }) || null;
+    }
+
+    function saveFixedClient() {
+      ensureExtendedState();
+      const nombre = (document.getElementById('fc-nombre').value || '').trim();
+      const alias = (document.getElementById('fc-alias').value || '').trim();
+      const operador = (document.getElementById('fc-operador').value || '').trim();
+      const tarifa = (document.getElementById('fc-tarifa').value || '').trim();
+      const notas = (document.getElementById('fc-notas').value || '').trim();
+      if (!nombre) return alert('Ingresa el nombre del cliente fijo.');
+
+      const existingIdx = appState.clientesFijos.findIndex(c => c.nombre.toLowerCase() === nombre.toLowerCase());
+      const item = { nombre, alias, operador, tarifa, notas };
+      if (existingIdx >= 0) appState.clientesFijos[existingIdx] = item;
+      else appState.clientesFijos.push(item);
+
+      document.getElementById('fc-nombre').value = '';
+      document.getElementById('fc-alias').value = '';
+      document.getElementById('fc-operador').value = '';
+      document.getElementById('fc-tarifa').value = '';
+      document.getElementById('fc-notas').value = '';
+
+      saveState();
+      renderAll();
+    }
+
+    function deleteFixedClient(idx) {
+      ensureExtendedState();
+      appState.clientesFijos.splice(idx, 1);
+      saveState();
+      renderAll();
+    }
+
+    function renderClientesFijosTab() {
+      ensureExtendedState();
+      const consolidated = getConsolidatedRecords();
+      const tbody = document.getElementById('tbody-clientes-fijos');
+      if (!tbody) return;
+      tbody.innerHTML = '';
+
+      appState.clientesFijos.forEach((fc, idx) => {
+        const countServ = consolidated.filter(r => resolveFixedClient(r.cliente)?.nombre.toLowerCase() === fc.nombre.toLowerCase()).length;
+        const tr = document.createElement('tr');
+        tr.style.height = '28px';
+        tr.innerHTML = `
+          <td class="formula-cell text-left" style="font-weight:700;">${fc.nombre} <span class="fixed-client-badge">FIJO</span></td>
+          <td class="formula-cell text-left">${fc.alias || '-'}</td>
+          <td class="formula-cell text-center">${fc.operador || '-'}</td>
+          <td class="formula-cell text-left">${[fc.tarifa, fc.notas].filter(Boolean).join(' • ') || '-'}</td>
+          <td class="formula-cell text-center">${fmtNum(countServ)}</td>
+          <td class="formula-cell text-center"><button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:10px;" onclick="deleteFixedClient(${idx})">Eliminar</button></td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      document.getElementById('count-clientes-fijos').innerText = fmtNum(appState.clientesFijos.length);
+    }
+
+    function ingestWebRequest(payload) {
+      ensureExtendedState();
+      const tipo = (payload.tipo || 'NO_REGISTRO').toUpperCase();
+      const fecha = payload.fecha || new Date().toISOString().slice(0, 10);
+      const rawCliente = (payload.cliente || '').trim();
+      const matched = resolveFixedClient(rawCliente);
+      const clienteFinal = matched ? matched.nombre : (rawCliente || 'Cliente Web');
+      const detalle = (payload.detalle || payload.imei || payload.esim || '').trim();
+      const operador = (payload.operador || matched?.operador || '').trim();
+      const venta = payload.venta !== '' && payload.venta !== undefined ? parseNum(payload.venta) : '';
+
+      if (tipo === 'ESIM' || tipo === 'E-SIM') {
+        appState.esim.unshift({
+          fecha, cliente: clienteFinal, esim: detalle || 'E-SIM WEB',
+          operador, estado: 'EN PROCESO', costo: '', venta, pagado: 'NO PAGADO'
+        });
+      } else {
+        appState.noRegistros.unshift({
+          fecha, cliente: clienteFinal, imei: detalle,
+          operador, estado: 'EN PROCESO', costo: '', venta, pagado: 'NO PAGADO',
+          proveedor: '', pagadoProv: ''
+        });
+      }
+
+      appState.solicitudesWeb.unshift({
+        fechaHora: new Date().toLocaleString('es-MX'),
+        destino: (tipo === 'ESIM' || tipo === 'E-SIM') ? 'E-SIM' : 'NO REGISTROS',
+        cliente: clienteFinal,
+        isFixed: Boolean(matched),
+        detalle,
+        operador,
+        venta: venta !== '' ? fmtCOP(venta) : '$0',
+        estado: 'AÑADIDO AUTO'
+      });
+
+      saveState();
+      renderAll();
+    }
+
+    function submitManualWebRequest() {
+      const tipo = document.getElementById('ws-tipo').value;
+      const cliente = document.getElementById('ws-cliente').value;
+      const detalle = document.getElementById('ws-detalle').value;
+      const operador = document.getElementById('ws-operador').value;
+      const venta = document.getElementById('ws-venta').value;
+      if (!cliente.trim() && !detalle.trim()) return alert('Ingresa al menos el cliente o el IMEI/E-SIM.');
+
+      ingestWebRequest({ tipo, cliente, detalle, operador, venta });
+      document.getElementById('ws-cliente').value = '';
+      document.getElementById('ws-detalle').value = '';
+      document.getElementById('ws-operador').value = '';
+      document.getElementById('ws-venta').value = '';
+    }
+
+    function renderSolicitudesWebTab() {
+      ensureExtendedState();
+      const tbody = document.getElementById('tbody-solicitudes-web');
+      if (!tbody) return;
+      tbody.innerHTML = '';
+      appState.solicitudesWeb.forEach(s => {
+        const tr = document.createElement('tr');
+        tr.style.height = '28px';
+        tr.innerHTML = `
+          <td class="formula-cell text-center">${s.fechaHora}</td>
+          <td class="formula-cell text-center" style="font-weight:700;">${s.destino}</td>
+          <td class="formula-cell text-left">${s.cliente} ${s.isFixed ? '<span class="fixed-client-badge">FIJO</span>' : ''}</td>
+          <td class="formula-cell text-left">${s.detalle}</td>
+          <td class="formula-cell text-center">${s.operador || '-'}</td>
+          <td class="formula-cell text-right">${s.venta}</td>
+          <td class="formula-cell text-center status-pagado">${s.estado}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+      document.getElementById('count-solicitudes-web').innerText = fmtNum(appState.solicitudesWeb.length);
+    }
+
+    function checkUrlAutoWebIntake() {
+      const params = new URLSearchParams(window.location.search);
+      const webTipo = params.get('web_tipo');
+      if (webTipo) {
+        ingestWebRequest({
+          tipo: webTipo,
+          cliente: params.get('cliente') || '',
+          detalle: params.get('detalle') || params.get('imei') || params.get('esim') || '',
+          operador: params.get('operador') || '',
+          venta: params.get('venta') || '',
+          fecha: params.get('fecha') || ''
+        });
+      }
+    }
+
+
     window.addEventListener('DOMContentLoaded', () => {
+      ensureExtendedState();
+      initAuthGate();
       applyChromeTheme();
       applyInvertPanelsState();
       applySavedSidebarState();
       applyWeeklyToggleState();
       renderAll();
+      checkUrlAutoWebIntake();
       initColumnResizers();
+      startCloudPolling();
+      pullFromCloudflare(true);
     });
 
   </script>
