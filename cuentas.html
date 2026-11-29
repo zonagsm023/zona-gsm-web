@@ -1074,9 +1074,6 @@
     }
 
 
-    /* ==========================================================================
-       ACCESO (LOGIN), SINCRONIZACIÓN CLOUDFLARE EN VIVO, CLIENTES FIJOS Y SOLICITUDES WEB
-       ========================================================================== */
     .auth-overlay {
       position: fixed;
       inset: 0;
@@ -1102,9 +1099,6 @@
       box-shadow: 0 20px 50px rgba(0,0,0,0.6);
     }
     .auth-header {
-      display: flex;
-      align-items: center;
-      gap: 10px;
       margin-bottom: 18px;
     }
     .auth-header h2 {
@@ -1223,8 +1217,7 @@
       margin-bottom: 3px;
     }
     .form-grid-inline input,
-    .form-grid-inline select,
-    .form-grid-inline textarea {
+    .form-grid-inline select {
       width: 100%;
       padding: 7px 9px;
       border: 1px solid #CBD5E1;
@@ -1253,10 +1246,8 @@
   <div class="auth-overlay" id="authOverlay">
     <form class="auth-card" onsubmit="handleLoginSubmit(event)">
       <div class="auth-header">
-        <div>
-          <h2>Acceso • Zona GSM</h2>
-          <p>Ingresa usuario y contraseña para sincronizar en vivo</p>
-        </div>
+        <h2>Acceso • Zona GSM</h2>
+        <p>Ingresa usuario y contraseña para sincronizar en vivo con Cloudflare</p>
       </div>
       <div class="auth-error" id="authError">Usuario o contraseña incorrectos.</div>
       <div class="auth-field">
@@ -1268,7 +1259,7 @@
         <input type="password" id="loginPass" placeholder="••••••••" required autocomplete="current-password">
       </div>
       <button type="submit" class="auth-submit">🔐 Ingresar al Sistema</button>
-      <div class="auth-hint">Acceso por defecto: <strong>admin</strong> / <strong>zonagsm2026</strong></div>
+      <div class="auth-hint">Credenciales iniciales: <strong>admin</strong> / <strong>zonagsm2026</strong></div>
     </form>
   </div>
 
@@ -1284,8 +1275,8 @@
       <span class="brand-title">Control de Cuentas • Libro Maestro</span>
     </div>
     <div class="meta-controls">
-      <span class="sync-pill" id="cloudSyncPill" title="Estado de sincronización en vivo con Cloudflare">⚪ Local</span>
-      <button class="btn-action btn-secondary" onclick="openCloudSyncModal()" title="Configurar Cloudflare Worker / Credenciales de Acceso">☁️ Sync / Claves</button>
+      <span class="sync-pill" id="cloudSyncPill" title="Estado de sincronización en vivo con Cloudflare">🔄 Conectando CF...</span>
+      <button class="btn-action btn-secondary" onclick="openCloudSyncModal()" title="Configurar Worker Cloudflare / Credenciales">☁️ Sync / Claves</button>
       <div class="trm-box" title="Valor base TRM USD/COP usado en fórmulas">
         <span>DÓLAR (USD/COP): $</span>
         <input type="number" id="globalUsdRate" value="3486.64" step="0.01" onchange="recalculateAll()">
@@ -1978,7 +1969,7 @@
               </div>
               <div>
                 <label>Alias / WhatsApp / Teléfono</label>
-                <input type="text" id="fc-alias" placeholder="Ej: +57 311..., Dani">
+                <input type="text" id="fc-alias" placeholder="Ej: 311..., Dani">
               </div>
               <div>
                 <label>Operador / Servicio Frecuente</label>
@@ -1986,7 +1977,7 @@
               </div>
               <div>
                 <label>Descuento / Tarifa Especial</label>
-                <input type="text" id="fc-tarifa" placeholder="Ej: Mayorista -15%">
+                <input type="text" id="fc-tarifa" placeholder="Ej: Mayorista">
               </div>
               <div>
                 <label>Notas</label>
@@ -1999,12 +1990,12 @@
           </div>
 
           <div class="module-card">
-            <h3>📋 Directorio de Clientes Fijos (Reconocimiento Automático en Toda la Web)</h3>
+            <h3>📋 Directorio de Clientes Fijos (Sincronizado con D1 y Reconocimiento Automático)</h3>
             <table class="gs-grid" style="width:100% !important;">
               <thead>
                 <tr style="height:32px;" class="thead-corp">
                   <th>CLIENTE FIJO</th>
-                  <th>ALIAS / WHATSAPP</th>
+                  <th>CELULAR / ALIAS</th>
                   <th>OPERADOR / PREFERENCIA</th>
                   <th>TARIFA / NOTAS</th>
                   <th>SERVICIOS DETECTADOS</th>
@@ -2018,14 +2009,14 @@
       </section>
 
       <!-- ==================================================================
-           PESTAÑA 10: INGRESO AUTOMÁTICO DE SOLICITUDES WEB (NO REGISTROS & E-SIM)
+           PESTAÑA 10: SOLICITUDES WEB AUTOMÁTICAS (NO REGISTROS & E-SIM)
            ================================================================== -->
       <section id="tab-solicitudes-web" class="tab-panel">
         <div class="special-module-box">
           <div class="module-card">
-            <h3>🌐 Entrada Automática desde Página Web (No Registros y E-SIM)</h3>
+            <h3>🌐 Solicitudes Web Automáticas (Worker telegram-zonagsm)</h3>
             <p style="font-size:12px; color:#334155; margin-bottom:10px;">
-              Cada solicitud entrante desde tu Cloudflare Worker (<code>/api/solicitud</code>), parámetros URL (<code>?web_tipo=esim&amp;cliente=...</code>) o envío manual se agrega automáticamente a <strong>NO REGISTROS</strong> o <strong>E-SIM</strong>, identifica si el cliente es <strong>FIJO</strong> y sincroniza en vivo.
+              Las órdenes de <strong>No Registro</strong> (<code>ordenes</code>) y <strong>E-SIM</strong> (<code>ordenes_esim</code>) creadas desde tu página web en Cloudflare se importan automáticamente a <strong>NO REGISTROS</strong> y <strong>E-SIM</strong>, reconociendo a tus <strong>CLIENTES FIJOS</strong> por nombre o teléfono.
             </p>
             <div class="form-grid-inline">
               <div>
@@ -2036,36 +2027,36 @@
                 </select>
               </div>
               <div>
-                <label>Cliente / Nombre / WhatsApp *</label>
-                <input type="text" id="ws-cliente" placeholder="Ej: Johana o +57 315...">
+                <label>Cliente / Nombre / Celular *</label>
+                <input type="text" id="ws-cliente" placeholder="Nombre o celular">
               </div>
               <div>
-                <label>IMEI / Número o Link E-SIM</label>
-                <input type="text" id="ws-detalle" placeholder="IMEI 15 dígitos o E-SIM">
+                <label>IMEI / Número o Detalle E-SIM</label>
+                <input type="text" id="ws-detalle" placeholder="IMEI o E-SIM">
               </div>
               <div>
                 <label>Operador</label>
                 <input type="text" id="ws-operador" placeholder="Claro / Tigo / Movistar">
               </div>
               <div>
-                <label>Venta Estimada (COP)</label>
+                <label>Venta (COP)</label>
                 <input type="number" id="ws-venta" placeholder="25000">
               </div>
               <div>
-                <button type="button" class="btn-action" style="width:100%; padding:8px;" onclick="submitManualWebRequest()">⚡ Añadir Automáticamente</button>
+                <button type="button" class="btn-action" style="width:100%; padding:8px;" onclick="submitManualWebRequest()">⚡ Añadir a Pestaña</button>
               </div>
             </div>
           </div>
 
           <div class="module-card">
-            <h3>🕒 Historial de Solicitudes Web Añadidas Automáticamente</h3>
+            <h3>🕒 Registro de Solicitudes Web Detectadas</h3>
             <table class="gs-grid" style="width:100% !important;">
               <thead>
                 <tr style="height:32px;" class="thead-corp">
-                  <th>FECHA / HORA</th>
+                  <th>ORDEN / FECHA</th>
                   <th>DESTINO</th>
                   <th>CLIENTE (RECONOCIMIENTO FIJO)</th>
-                  <th>IMEI / E-SIM</th>
+                  <th>IMEI / DETALLE</th>
                   <th>OPERADOR</th>
                   <th>VENTA</th>
                   <th>ESTADO</th>
@@ -2082,12 +2073,12 @@
         <div style="background:#181C26; color:#F8FAFC; border:1px solid #334155; border-top:4px solid var(--brand-crimson); border-radius:10px; max-width:520px; width:100%; padding:20px;">
           <h3 style="font-family:'Montserrat'; font-size:14px; margin-bottom:10px;">☁️ Sincronización en Vivo Cloudflare &amp; Acceso</h3>
           <div class="auth-field">
-            <label>URL de tu Cloudflare Worker (Sync KV/D1)</label>
-            <input type="text" id="cfgWorkerUrl" placeholder="https://tu-worker.tu-subdominio.workers.dev">
+            <label>URL del Worker Cloudflare</label>
+            <input type="text" id="cfgWorkerUrl" placeholder="https://telegram-zonagsm.zonagsm023.workers.dev">
           </div>
           <div class="auth-field">
-            <label>Token / Clave de Sincronización (Opcional)</label>
-            <input type="text" id="cfgSyncToken" placeholder="Clave secreta del Worker">
+            <label>Token de Sincronización (Opcional)</label>
+            <input type="text" id="cfgSyncToken" placeholder="Opcional">
           </div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
             <div class="auth-field">
@@ -3576,8 +3567,9 @@
 
 
     /* ==========================================================================
-       SISTEMA DE ACCESO (LOGIN), CLOUDFLARE SYNC EN VIVO, CLIENTES FIJOS Y WEB INTAKE
+       CONEXIÓN EN VIVO CON WORKER CLOUDFLARE (telegram-zonagsm.zonagsm023.workers.dev)
        ========================================================================== */
+    const DEFAULT_WORKER_URL = 'https://telegram-zonagsm.zonagsm023.workers.dev';
     const AUTH_SESSION_KEY = 'zona_gsm_auth_ok_v1';
     let cloudPollTimer = null;
     let isPullingCloud = false;
@@ -3587,13 +3579,18 @@
         appState.auth = { user: 'admin', pass: 'zonagsm2026' };
       }
       if (!appState.cloud) {
-        appState.cloud = { workerUrl: '', token: '', lastSync: '' };
+        appState.cloud = { workerUrl: DEFAULT_WORKER_URL, token: '', lastSync: '' };
+      } else if (!appState.cloud.workerUrl) {
+        appState.cloud.workerUrl = DEFAULT_WORKER_URL;
       }
       if (!Array.isArray(appState.clientesFijos)) {
         appState.clientesFijos = [];
       }
       if (!Array.isArray(appState.solicitudesWeb)) {
         appState.solicitudesWeb = [];
+      }
+      if (!Array.isArray(appState.importedOrderKeys)) {
+        appState.importedOrderKeys = [];
       }
     }
 
@@ -3626,7 +3623,7 @@
 
     function openCloudSyncModal() {
       ensureExtendedState();
-      document.getElementById('cfgWorkerUrl').value = appState.cloud.workerUrl || '';
+      document.getElementById('cfgWorkerUrl').value = appState.cloud.workerUrl || DEFAULT_WORKER_URL;
       document.getElementById('cfgSyncToken').value = appState.cloud.token || '';
       document.getElementById('cfgAuthUser').value = appState.auth.user || 'admin';
       document.getElementById('cfgAuthPass').value = appState.auth.pass || 'zonagsm2026';
@@ -3639,7 +3636,8 @@
 
     function saveCloudSyncConfig() {
       ensureExtendedState();
-      appState.cloud.workerUrl = (document.getElementById('cfgWorkerUrl').value || '').trim().replace(/\/+$/, '');
+      const rawUrl = (document.getElementById('cfgWorkerUrl').value || '').trim().replace(/\/+$/, '');
+      appState.cloud.workerUrl = rawUrl || DEFAULT_WORKER_URL;
       appState.cloud.token = (document.getElementById('cfgSyncToken').value || '').trim();
       const newUser = (document.getElementById('cfgAuthUser').value || '').trim();
       const newPass = (document.getElementById('cfgAuthPass').value || '').trim();
@@ -3648,7 +3646,7 @@
       saveState();
       closeCloudSyncModal();
       startCloudPolling();
-      pushToCloudflare();
+      pullFromCloudflare(true);
     }
 
     function updateSyncPill(mode, text) {
@@ -3658,95 +3656,205 @@
       pill.innerText = text;
     }
 
-    async function pushToCloudflare() {
+    function mapWorkerEstado(st) {
+      const s = String(st || '').toUpperCase().trim();
+      if (s === 'EXITOSO' || s === 'COMPLETADO' || s === 'ENTREGADO') return 'EXITOSO';
+      if (s === 'RECHAZADO' || s === 'CANCELADO') return 'RECHAZADO';
+      return 'EN PROCESO';
+    }
+
+    function mapWorkerPago(pg, comp) {
+      const p = String(pg || '').toUpperCase().trim();
+      if (p === 'PAGADO') return 'PAGADO';
+      if (p === 'NO PAGADO') return 'NO PAGADO';
+      return comp ? 'PAGADO' : 'NO PAGADO';
+    }
+
+    function resolveFixedClient(rawNameOrPhone) {
       ensureExtendedState();
-      const url = appState.cloud.workerUrl;
-      if (!url) {
-        updateSyncPill('local', '⚪ Local');
-        return;
-      }
-      try {
-        updateSyncPill('live', '🔄 Enviando...');
-        const res = await fetch(url + '/api/state', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(appState.cloud.token ? { 'Authorization': 'Bearer ' + appState.cloud.token } : {})
-          },
-          body: JSON.stringify({ state: appState, updatedAt: Date.now() })
-        });
-        if (res.ok) {
-          appState.cloud.lastSync = new Date().toISOString();
-          updateSyncPill('live', '🟢 En Vivo CF');
-        } else {
-          updateSyncPill('local', '🟡 Error CF');
-        }
-      } catch (err) {
-        updateSyncPill('local', '🟡 Sin Conexión CF');
-      }
+      const clean = String(rawNameOrPhone || '').trim().toLowerCase();
+      if (!clean) return null;
+      const digitsOnly = clean.replace(/[^0-9]/g, '');
+
+      return appState.clientesFijos.find(fc => {
+        const n = String(fc.nombre || '').trim().toLowerCase();
+        const aliases = String(fc.alias || '').split(',').map(a => a.trim().toLowerCase()).filter(Boolean);
+        const aliasDigits = aliases.map(a => a.replace(/[^0-9]/g, '')).filter(d => d.length >= 6);
+
+        const matchText = (n && (n === clean || clean.includes(n) || n.includes(clean))) ||
+                        aliases.some(al => clean === al || clean.includes(al));
+        const matchPhone = digitsOnly.length >= 6 && aliasDigits.some(ad => digitsOnly.endsWith(ad) || ad.endsWith(digitsOnly));
+        return matchText || matchPhone;
+      }) || null;
     }
 
     async function pullFromCloudflare(initial = false) {
       ensureExtendedState();
-      const url = appState.cloud.workerUrl;
-      if (!url || isPullingCloud) return;
+      const baseUrl = (appState.cloud.workerUrl || DEFAULT_WORKER_URL).replace(/\/+$/, '');
+      if (!baseUrl || isPullingCloud) return;
       isPullingCloud = true;
+
       try {
-        const res = await fetch(url + '/api/state', {
-          method: 'GET',
-          headers: {
-            ...(appState.cloud.token ? { 'Authorization': 'Bearer ' + appState.cloud.token } : {})
-          }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const remoteState = data && data.state ? data.state : data;
-          if (remoteState && typeof remoteState === 'object') {
-            const localStr = JSON.stringify(appState);
-            const remoteStr = JSON.stringify(remoteState);
-            if (localStr !== remoteStr) {
-              appState = remoteState;
-              ensureExtendedState();
-              localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
-              renderAll();
+        const [resOrders, resEsim, resClients] = await Promise.all([
+          fetch(baseUrl + '?action=get_orders'),
+          fetch(baseUrl + '?action=get_esim_orders'),
+          fetch(baseUrl + '?action=get_clients')
+        ]);
+
+        let changed = false;
+        const importedSet = new Set(appState.importedOrderKeys);
+
+        // 1. Sincronizar clientes fijos desde tabla `clientes` de D1 si existen
+        if (resClients.ok) {
+          const dataCli = await resClients.json();
+          if (dataCli && dataCli.success && Array.isArray(dataCli.clientes)) {
+            for (const c of dataCli.clientes) {
+              const nombre = String(c.nombre || '').trim();
+              const cel = String(c.celular || '').trim();
+              if (!nombre && !cel) continue;
+              const existingIdx = appState.clientesFijos.findIndex(
+                x => (nombre && x.nombre.toLowerCase() === nombre.toLowerCase()) ||
+                     (cel && String(x.alias || '').includes(cel))
+              );
+              if (existingIdx === -1) {
+                appState.clientesFijos.push({
+                  nombre: nombre || cel,
+                  alias: cel,
+                  operador: '',
+                  tarifa: 'Cliente Web D1',
+                  notas: c.pin ? ('PIN: ' + c.pin) : ''
+                });
+                changed = true;
+              }
             }
-            updateSyncPill('live', '🟢 En Vivo CF');
           }
-        } else if (!initial) {
-          updateSyncPill('local', '🟡 Error CF');
         }
+
+        // 2. Añadir automáticamente nuevas órdenes de No Registro (`ordenes`)
+        if (resOrders.ok) {
+          const dataOrd = await resOrders.json();
+          if (dataOrd && dataOrd.success && Array.isArray(dataOrd.ordenes)) {
+            for (const o of dataOrd.ordenes) {
+              if (!o.numero_orden) continue;
+              const extKey = 'ORD:' + o.numero_orden;
+              if (importedSet.has(extKey)) continue;
+
+              const matched = resolveFixedClient(o.nombre) || resolveFixedClient(o.celular);
+              const clienteFinal = matched ? matched.nombre : (String(o.nombre || '').trim() || String(o.celular || 'Cliente Web'));
+              const fechaStr = o.fecha ? String(o.fecha).slice(0, 10) : new Date().toISOString().slice(0, 10);
+              const ventaNum = parseNum(o.precio);
+
+              // Insertar en primera fila vacía o al inicio
+              const newRow = {
+                fecha: fechaStr,
+                cliente: clienteFinal,
+                imei: String(o.imei || '').trim(),
+                operador: String(o.operador || '').trim(),
+                estado: mapWorkerEstado(o.estado),
+                costo: '',
+                venta: ventaNum || '',
+                pagado: mapWorkerPago(o.pago, o.comprobante_url),
+                proveedor: 'Web Cloudflare',
+                pagadoProv: ''
+              };
+              const emptyIdx = appState.noRegistros.findIndex(r => !r.fecha && !r.cliente && !r.imei);
+              if (emptyIdx >= 0) appState.noRegistros[emptyIdx] = newRow;
+              else appState.noRegistros.unshift(newRow);
+
+              appState.solicitudesWeb.unshift({
+                fechaHora: o.numero_orden + ' • ' + fechaStr,
+                destino: 'NO REGISTROS',
+                cliente: clienteFinal,
+                isFixed: Boolean(matched),
+                detalle: String(o.imei || '').trim(),
+                operador: String(o.operador || '').trim(),
+                venta: fmtCOP(ventaNum),
+                estado: mapWorkerEstado(o.estado)
+              });
+
+              importedSet.add(extKey);
+              changed = true;
+            }
+          }
+        }
+
+        // 3. Añadir automáticamente nuevas órdenes de E-SIM (`ordenes_esim`)
+        if (resEsim.ok) {
+          const dataEsim = await resEsim.json();
+          if (dataEsim && dataEsim.success && Array.isArray(dataEsim.ordenes)) {
+            for (const e of dataEsim.ordenes) {
+              if (!e.numero_orden) continue;
+              const extKey = 'ESIM:' + e.numero_orden;
+              if (importedSet.has(extKey)) continue;
+
+              const matched = resolveFixedClient(e.nombre) || resolveFixedClient(e.celular);
+              const clienteFinal = matched ? matched.nombre : (String(e.nombre || '').trim() || String(e.celular || 'Cliente Web'));
+              const fechaStr = e.fecha ? String(e.fecha).slice(0, 10) : new Date().toISOString().slice(0, 10);
+              const ventaNum = parseNum(e.precio);
+              const detalleEsim = [e.numero_esim, e.cantidad ? ('Cant: ' + e.cantidad) : ''].filter(Boolean).join(' · ') || 'E-SIM WEB';
+
+              const newEsimRow = {
+                fecha: fechaStr,
+                cliente: clienteFinal,
+                esim: detalleEsim,
+                operador: String(e.operador || '').trim(),
+                estado: mapWorkerEstado(e.estado),
+                costo: '',
+                venta: ventaNum || '',
+                pagado: mapWorkerPago(e.pago, e.comprobante_url)
+              };
+              const emptyEsimIdx = appState.esim.findIndex(r => !r.fecha && !r.cliente && !r.esim);
+              if (emptyEsimIdx >= 0) appState.esim[emptyEsimIdx] = newEsimRow;
+              else appState.esim.unshift(newEsimRow);
+
+              appState.solicitudesWeb.unshift({
+                fechaHora: e.numero_orden + ' • ' + fechaStr,
+                destino: 'E-SIM',
+                cliente: clienteFinal,
+                isFixed: Boolean(matched),
+                detalle: detalleEsim,
+                operador: String(e.operador || '').trim(),
+                venta: fmtCOP(ventaNum),
+                estado: mapWorkerEstado(e.estado)
+              });
+
+              importedSet.add(extKey);
+              changed = true;
+            }
+          }
+        }
+
+        appState.importedOrderKeys = Array.from(importedSet);
+        appState.cloud.lastSync = new Date().toISOString();
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+
+        if (changed || initial) {
+          renderAll();
+        }
+        updateSyncPill('live', '🟢 En Vivo CF');
       } catch (err) {
-        if (!initial) updateSyncPill('local', '🟡 Sin Conexión CF');
+        if (!initial) updateSyncPill('local', '🟡 Revisando CF...');
+        else updateSyncPill('local', '🟡 Sin Conexión CF');
       } finally {
         isPullingCloud = false;
       }
     }
 
+    function pushToCloudflare() {
+      ensureExtendedState();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      updateSyncPill('live', '🟢 En Vivo CF');
+    }
+
     function startCloudPolling() {
       if (cloudPollTimer) clearInterval(cloudPollTimer);
       ensureExtendedState();
-      if (appState.cloud.workerUrl) {
-        updateSyncPill('live', '🟢 En Vivo CF');
-        cloudPollTimer = setInterval(() => {
-          if (sessionStorage.getItem(AUTH_SESSION_KEY) === 'true') {
-            pullFromCloudflare(false);
-          }
-        }, 5000);
-      } else {
-        updateSyncPill('local', '⚪ Local');
-      }
-    }
-
-    function resolveFixedClient(rawName) {
-      ensureExtendedState();
-      const clean = (rawName || '').trim().toLowerCase();
-      if (!clean) return null;
-      return appState.clientesFijos.find(fc => {
-        const n = (fc.nombre || '').trim().toLowerCase();
-        const aliases = (fc.alias || '').split(',').map(a => a.trim().toLowerCase()).filter(Boolean);
-        return (n && (n === clean || clean.includes(n) || n.includes(clean))) ||
-               aliases.some(al => clean === al || clean.includes(al));
-      }) || null;
+      updateSyncPill('live', '🟢 En Vivo CF');
+      cloudPollTimer = setInterval(() => {
+        if (sessionStorage.getItem(AUTH_SESSION_KEY) === 'true') {
+          pullFromCloudflare(false);
+        }
+      }, 6000);
     }
 
     function saveFixedClient() {
@@ -3825,7 +3933,7 @@
         appState.noRegistros.unshift({
           fecha, cliente: clienteFinal, imei: detalle,
           operador, estado: 'EN PROCESO', costo: '', venta, pagado: 'NO PAGADO',
-          proveedor: '', pagadoProv: ''
+          proveedor: 'Web', pagadoProv: ''
         });
       }
 
