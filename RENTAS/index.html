@@ -111,7 +111,6 @@
     .online-dot { width: 6px; height: 6px; border-radius: 50%; background: #10b981; animation: breatheOnline 1.8s ease-in-out infinite; }
     @keyframes breatheOnline { 0%, 100% { transform: scale(0.9); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65); opacity: 0.85; } 50% { transform: scale(1.2); box-shadow: 0 0 0 4px rgba(16, 185, 129, 0); opacity: 1; } }
 
-    /* Modales */
     .rent-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; padding: 18px; z-index: 10001; }
     .rent-overlay.open { display: flex; }
     .rent-box { width: 100%; max-width: 420px; background: #ffffff; border-radius: 22px; padding: 18px; box-shadow: 0 18px 40px rgba(15, 23, 42, 0.22); text-align: left; max-height: 90vh; overflow-y: auto; }
@@ -277,7 +276,6 @@
     </div>
   </main>
 
-  <!-- MODAL: SOLICITAR RENTA -->
   <div id="rentOverlay" class="rent-overlay" onclick="closeRentOutside(event)">
     <div class="rent-box" role="dialog" aria-modal="true" aria-labelledby="rentModalTitle">
       <div class="rent-box-top">
@@ -342,7 +340,6 @@
     </div>
   </div>
 
-  <!-- MODAL: RENTA CREADA CON ÉXITO -->
   <div id="rentCreatedOverlay" class="rent-overlay" style="z-index: 10002;" onclick="closeRentCreatedOutside(event)">
     <div class="order-created-card" role="dialog" aria-modal="true" aria-labelledby="rentCreatedTitle">
       <div class="check-loading-wrap">
@@ -359,7 +356,6 @@
     </div>
   </div>
 
-  <!-- MODAL: QR DE PAGO -->
   <div id="payQrOverlay" class="rent-overlay" style="z-index: 10002;" onclick="closePayQrOutside(event)">
     <div class="rent-box" style="max-width: 320px; text-align: center;">
       <div class="rent-box-top">
@@ -374,7 +370,6 @@
     </div>
   </div>
 
-  <!-- MODAL: REGISTRO DE NUEVO PIN -->
   <div id="registerOverlay" class="rent-overlay" onclick="closeRegisterOutside(event)">
     <div class="rent-box" style="max-width: 340px; text-align: center;">
       <div style="display: flex; justify-content: flex-end; margin-bottom: -10px;">
@@ -403,7 +398,6 @@
     </div>
   </div>
 
-  <!-- MODAL: HISTORIAL DE RENTAS DEL CLIENTE -->
   <div id="rentClientOverlay" class="rent-overlay" onclick="closeRentClientOutside(event)">
     <div class="rent-box" style="max-width: 440px;">
       <div class="rent-box-top">
@@ -427,6 +421,9 @@
       </div>
 
       <div id="rentClientOrdersView" style="display: none;">
+        <!-- === VIP: saludo === -->
+        <div id="rentVipGreeting" style="display:none; margin-bottom:10px; padding:8px 12px; background:#fef3c7; border:1px solid #f59e0b; border-radius:10px; font-size:13px; color:#92400e;"></div>
+        <!-- === FIN VIP === -->
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; flex-wrap: wrap;">
           <div style="display:flex; align-items:center; gap:8px;">
             <span style="font-size: 12px; font-weight: 700; color: #10b981; animation: pulse 1.5s infinite;">● En vivo</span>
@@ -522,12 +519,21 @@
       return Number((Number(baseUsd || 0) + MARGIN_USD).toFixed(2));
     }
 
-    function calcToolPriceCop(finalUsd) {
-      const rawCop = finalUsd * currentUsdToCop;
-      return Math.round(rawCop / 100) * 100;
+    // === VIP: helpers ===
+    function esSesionVip() {
+      const s = obtenerSesionPinActiva();
+      return !!(s && s.is_vip === 1);
     }
 
-    function guardarSesionPin(pin, celular, nombre = "") {
+    function calcToolPriceCop(finalUsd) {
+      const rawCop = finalUsd * currentUsdToCop;
+      let cop = Math.round(rawCop / 100) * 100;
+      if (esSesionVip()) cop = Math.round((cop * 0.95) / 100) * 100;
+      return cop;
+    }
+    // === FIN VIP helpers ===
+
+    function guardarSesionPin(pin, celular, nombre = "", isVip = 0) {
       const cleanPin = String(pin || "").replace(/\D/g, "");
       const cleanPhone = String(celular || "").replace(/\D/g, "");
       if (cleanPin.length !== 4 || cleanPhone.length !== 10) return;
@@ -536,6 +542,7 @@
           pin: cleanPin,
           celular: cleanPhone,
           nombre: String(nombre || "").trim(),
+          is_vip: Number(isVip) === 1 ? 1 : 0,
           expiresAt: Date.now() + SESSION_DURATION_MS,
         }));
       } catch (e) {}
@@ -553,7 +560,12 @@
         const pin = String(sesion.pin || "").replace(/\D/g, "");
         const celular = String(sesion.celular || "").replace(/\D/g, "");
         if (pin.length !== 4 || celular.length !== 10) return null;
-        return { pin, celular, nombre: String(sesion.nombre || "").trim() };
+        return {
+          pin,
+          celular,
+          nombre: String(sesion.nombre || "").trim(),
+          is_vip: Number(sesion.is_vip) === 1 ? 1 : 0,
+        };
       } catch (e) { return null; }
     }
 
@@ -587,8 +599,11 @@
 
         const finalUsd = calcFinalUsd(t.baseUsd);
         const finalCop = calcToolPriceCop(finalUsd);
+        const esVip = esSesionVip();
         const usdLabel = formatUsd(finalUsd);
-        const copLabel = formatCop(finalCop);
+        const copLabel = esVip
+          ? `<span style="text-decoration:line-through;color:#94a3b8;font-weight:600;">${formatCop(Math.round((finalUsd * currentUsdToCop) / 100) * 100)}</span> <span style="color:#059669;">${formatCop(finalCop)} ⭐</span>`
+          : formatCop(finalCop);
         return `
           <div class="card clickable-rent" onclick="openRentBoxById('${t.id}')">
             <div class="card-left">
@@ -647,11 +662,19 @@
       else cargarClientesDesdeNube();
     }
 
+    // === VIP: total pill con descuento ===
     function updateRentTotalPill() {
       const qty = Math.max(1, parseInt(document.getElementById("rentQtyField").value, 10) || 1);
-      document.getElementById("rentModalPrice").textContent =
-        "Total: " + formatCop(currentRentUnitCop * qty) + " (" + formatUsd(currentRentUnitUsd * qty) + ")";
+      const totalCop = currentRentUnitCop * qty;
+      const totalUsd = currentRentUnitUsd * qty;
+      const pill = document.getElementById("rentModalPrice");
+      if (esSesionVip()) {
+        pill.innerHTML = `Total VIP ⭐: <strong>${formatCop(totalCop)}</strong> (${formatUsd(totalUsd)}) <span style="font-size:10px;color:#b45309;">-5%</span>`;
+      } else {
+        pill.textContent = "Total: " + formatCop(totalCop) + " (" + formatUsd(totalUsd) + ")";
+      }
     }
+    // === FIN VIP total pill ===
 
     function closeRentBox() { document.getElementById("rentOverlay").classList.remove("open"); }
     function closeRentOutside(e) { if (e.target.id === "rentOverlay") closeRentBox(); }
@@ -788,10 +811,17 @@
           if (cliente) {
             input.classList.add("success");
             input.classList.remove("error");
-            msg.textContent = "✓ Identidad verificada (" + cliente.nombre + ")";
+            const vipTag = Number(cliente.is_vip) === 1 ? " ⭐ VIP" : "";
+            msg.textContent = "✓ Identidad verificada (" + cliente.nombre + vipTag + ")";
             msg.className = "pin-msg success";
             currentCelular = num;
-            guardarSesionPin(currentPin, num, cliente.nombre);
+            guardarSesionPin(currentPin, num, cliente.nombre, cliente.is_vip);
+            // Recalcular precio si cambió el estado VIP al loguearse
+            if (currentRentTool) {
+              currentRentUnitCop = calcToolPriceCop(currentRentUnitUsd);
+              updateRentTotalPill();
+            }
+            renderToolsCatalog();
             input.blur();
           } else {
             input.classList.add("error");
@@ -857,7 +887,7 @@
         const result = await res.json();
         if (result.success) {
           await cargarClientesDesdeNube();
-          guardarSesionPin(pin, cel, nombre);
+          guardarSesionPin(pin, cel, nombre, 0);
           document.getElementById("registerOverlay").classList.remove("open");
           document.getElementById("rentPinInput").value = pin;
           await checkRentPin(pin);
@@ -883,7 +913,7 @@
           document.getElementById("rentVerifyPhoneInput").focus();
           return;
         }
-        guardarSesionPin(currentPin, currentCelular, cliente.nombre);
+        guardarSesionPin(currentPin, currentCelular, cliente.nombre, cliente.is_vip);
 
         const qty = Math.max(1, parseInt(document.getElementById("rentQtyField").value, 10) || 1);
         const totalCop = formatCop(currentRentUnitCop * qty);
@@ -940,16 +970,32 @@
       document.getElementById("clientRentPhoneInput").value = "";
     }
 
+    // === VIP: saludo en el panel ===
     async function iniciarVistaRentConSesion(pin, phone) {
       activeClientPin = pin;
       activeClientPhone = phone;
       document.getElementById("rentClientLoginForm").style.display = "none";
       document.getElementById("rentClientOrdersView").style.display = "block";
       document.getElementById("rentClientOrdersList").innerHTML = '<p style="text-align:center; color:#64748b; font-size:13px;">Cargando tus rentas...</p>';
+
+      const sesion = obtenerSesionPinActiva();
+      const esVip = sesion && sesion.pin === pin && sesion.celular === phone && sesion.is_vip === 1;
+      const nombre = sesion && sesion.pin === pin ? (sesion.nombre || "") : "";
+      const saludoEl = document.getElementById("rentVipGreeting");
+      if (saludoEl) {
+        if (esVip) {
+          saludoEl.innerHTML = `Bienvenido, <strong>${escapeHtml(nombre)}</strong> ⭐ <span style="color:#b45309;font-weight:900;">VIP</span>`;
+          saludoEl.style.display = "block";
+        } else {
+          saludoEl.style.display = "none";
+        }
+      }
+
       await fetchRentClientOrders(true);
       if (rentPollingInterval) clearInterval(rentPollingInterval);
       rentPollingInterval = setInterval(() => fetchRentClientOrders(false), 7000);
     }
+    // === FIN VIP saludo ===
 
     function closeRentClientPanel() {
       document.getElementById("rentClientOverlay").classList.remove("open");
@@ -963,6 +1009,7 @@
       document.getElementById("rentClientOrdersView").style.display = "none";
       document.getElementById("rentClientLoginForm").style.display = "block";
       if (rentPollingInterval) { clearInterval(rentPollingInterval); rentPollingInterval = null; }
+      renderToolsCatalog();
     }
 
     async function loginRentClientPanel() {
@@ -972,8 +1019,11 @@
         alert("Ingresa tu PIN de 4 dígitos y tu WhatsApp de 10 dígitos.");
         return;
       }
-      guardarSesionPin(pin, phone);
+      // Buscar cliente para guardar is_vip real
+      const cliente = await consultarClienteEnNube(pin, phone);
+      guardarSesionPin(pin, phone, cliente ? cliente.nombre : "", cliente ? cliente.is_vip : 0);
       await iniciarVistaRentConSesion(pin, phone);
+      renderToolsCatalog();
     }
 
     function escapeHtml(str) {
