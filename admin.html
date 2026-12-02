@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Panel de Administración — Zona GSM</title>
+  <link rel="icon" type="image/jpeg" href="logo_favicon.jpg?v=3">
   <style>
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { background: #e2e8f0; padding: 20px; color: #111827; margin: 0; }
@@ -192,6 +193,7 @@
     <div class="tabs">
       <button class="tab-btn active" id="tab-orders-btn" onclick="showTab('orders')">Órdenes</button>
       <button class="tab-btn" id="tab-esim-btn" onclick="showTab('esim')">Órdenes E-SIM</button>
+      <button class="tab-btn" id="tab-rentals-btn" onclick="showTab('rentals')">Órdenes Rentas</button>
       <button class="tab-btn" id="tab-clients-btn" onclick="showTab('clients')">Clientes</button>
     </div>
 
@@ -281,6 +283,47 @@
       </div>
     </div>
 
+    <!-- VISTA: ÓRDENES RENTAS -->
+    <div id="view-rentals" class="hidden">
+      <div class="filter-bar">
+        <div class="filter-group">
+          <select id="filtroPagoRent" class="filter-select" style="min-width: 120px;" onchange="renderRentalOrdenes(rentalsCache)">
+            <option value="">Todos los pagos</option>
+            <option value="Pagado">Pagado</option>
+            <option value="No Pagado">No Pagado</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <input type="text" id="buscadorRent" class="search-input" placeholder="Buscar orden, tool, cliente..." oninput="renderRentalOrdenes(rentalsCache)">
+        </div>
+        <button type="button" class="btn-clear" onclick="limpiarFiltrosRent()">Limpiar</button>
+      </div>
+
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>ORDEN</th>
+              <th>FECHA</th>
+              <th>CLIENTE</th>
+              <th>WHATSAPP</th>
+              <th>TOOL</th>
+              <th>CANT.</th>
+              <th>TOTAL</th>
+              <th>COMPROBANTE</th>
+              <th>PAGO</th>
+              <th>ESTADO</th>
+              <th>ACCESO</th>
+              <th>ACCIONES</th>
+            </tr>
+          </thead>
+          <tbody id="tablaRentalOrdenes">
+            <tr><td colspan="12" style="text-align: center; padding: 20px;">Cargando órdenes de rentas...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <!-- VISTA: CLIENTES -->
     <div id="view-clients" class="hidden">
       <div class="table-container">
@@ -358,6 +401,29 @@
     </div>
   </div>
 
+  <div id="deliverRentOverlay" class="new-order-overlay" onclick="if(event.target.id==='deliverRentOverlay') closeDeliverRentModal()">
+    <div class="new-order-modal" style="max-width: 420px;">
+      <div class="new-order-header">
+        <h3 id="deliverRentTitle">🔑 Entregar Renta</h3>
+        <button type="button" onclick="closeDeliverRentModal()" style="background:none; border:none; color:white; font-size:20px; cursor:pointer;">&times;</button>
+      </div>
+      <div class="new-order-body">
+        <div class="field-group">
+          <label>Datos de acceso / credenciales / enlace</label>
+          <textarea id="deliverRentCredentials" class="field-input" rows="4" placeholder="Usuario, contraseña, enlace o instrucciones de acceso..."></textarea>
+        </div>
+        <div class="field-group">
+          <label>Estado final</label>
+          <select id="deliverRentStatus" class="field-input">
+            <option value="Exitoso">Exitoso</option>
+            <option value="En Proceso">En Proceso</option>
+          </select>
+        </div>
+        <button type="button" id="btnSaveDeliverRent" class="btn-modal-accept" onclick="guardarEntregaRent()">💾 Guardar Entrega</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const WORKER_URL = "https://telegram-zonagsm.zonagsm023.workers.dev";
     const SEEN_ORDERS_KEY = "zg_admin_seen_orders";
@@ -365,12 +431,14 @@
 
     let ordenesCache = [];
     let esimCache = [];
+    let rentalsCache = [];
     let clientesCache = [];
     let colaNuevasOrdenes = [];
     let ordenActualModal = null;
     let adminPollingTimer = null;
     let esimAEntregar = null;
     let deliverQrBase64 = null;
+    let rentAEntregar = null;
 
     let sharedAudioCtx = null;
     let audioUnlocked = false;
@@ -431,8 +499,10 @@
     }
 
     function anunciarOrdenConCampanaYVoz(orden, tipo, desdeDesbloqueo = false) {
-      const esEsim = tipo === "esim";
-      const tipoServicio = esEsim ? "E SIM" : "registro";
+      let tipoServicio = "registro";
+      if (tipo === "esim") tipoServicio = "E SIM";
+      else if (tipo === "rental") tipoServicio = "renta";
+
       const cliente = (orden && orden.nombre && String(orden.nombre).trim())
         ? String(orden.nombre).trim()
         : "cliente";
@@ -517,6 +587,7 @@
       adminPollingTimer = setInterval(() => {
         cargarOrdenes(true);
         cargarEsimOrdenes(true);
+        cargarRentalOrdenes(true);
       }, 8000);
     }
 
@@ -545,15 +616,17 @@
     function showTab(tabName) {
       document.getElementById('tab-orders-btn').classList.toggle('active', tabName === 'orders');
       document.getElementById('tab-esim-btn').classList.toggle('active', tabName === 'esim');
+      document.getElementById('tab-rentals-btn').classList.toggle('active', tabName === 'rentals');
       document.getElementById('tab-clients-btn').classList.toggle('active', tabName === 'clients');
 
       document.getElementById('view-orders').classList.toggle('hidden', tabName !== 'orders');
       document.getElementById('view-esim').classList.toggle('hidden', tabName !== 'esim');
+      document.getElementById('view-rentals').classList.toggle('hidden', tabName !== 'rentals');
       document.getElementById('view-clients').classList.toggle('hidden', tabName !== 'clients');
     }
 
     async function recargarTodo() {
-      await Promise.all([cargarClientes(), cargarOrdenes(false), cargarEsimOrdenes(false)]);
+      await Promise.all([cargarClientes(), cargarOrdenes(false), cargarEsimOrdenes(false), cargarRentalOrdenes(false)]);
     }
 
     function poblarFiltroClientes() {
@@ -580,6 +653,11 @@
       document.getElementById('filtroPagoEsim').value = '';
       document.getElementById('buscadorEsim').value = '';
       renderEsimOrdenes(esimCache);
+    }
+    function limpiarFiltrosRent() {
+      document.getElementById('filtroPagoRent').value = '';
+      document.getElementById('buscadorRent').value = '';
+      renderRentalOrdenes(rentalsCache);
     }
 
     function evaluarNuevasEnCola(items, tipo) {
@@ -617,16 +695,27 @@
       ordenActualModal = colaNuevasOrdenes[0];
       const o = ordenActualModal;
       const esEsim = o._tipo === 'esim';
+      const esRent = o._tipo === 'rental';
       const estadoPagoActual = resolverEstadoPago(o);
 
-      document.getElementById('newOrderModalTitle').textContent = esEsim ? '📱 ¡Nueva Orden E-SIM Recibida!' : '🔔 ¡Nueva Orden Recibida!';
+      if (esEsim) {
+        document.getElementById('newOrderModalTitle').textContent = '📱 ¡Nueva Orden E-SIM Recibida!';
+      } else if (esRent) {
+        document.getElementById('newOrderModalTitle').textContent = '🔑 ¡Nueva Orden de Renta Recibida!';
+      } else {
+        document.getElementById('newOrderModalTitle').textContent = '🔔 ¡Nueva Orden Recibida!';
+      }
       document.getElementById('modalPagoSelect').value = estadoPagoActual;
+
+      let servicioTexto = `No Registro ${o.operador}`;
+      if (esEsim) servicioTexto = `${o.operador} (${o.cantidad || 1} und)`;
+      else if (esRent) servicioTexto = `${o.tool} (${o.duracion || ''} · ${o.cantidad || 1} und)`;
 
       document.getElementById('newOrderDetails').innerHTML = `
         <div class="order-detail-row"><span class="order-detail-label">Orden</span><span class="order-detail-value" style="color:#c81d4e;">${o.numero_orden}</span></div>
         <div class="order-detail-row"><span class="order-detail-label">Cliente</span><span class="order-detail-value">${o.nombre || 'Sin nombre'}</span></div>
         <div class="order-detail-row"><span class="order-detail-label">WhatsApp</span><span class="order-detail-value">${o.celular}</span></div>
-        <div class="order-detail-row"><span class="order-detail-label">Servicio</span><span class="order-detail-value">${esEsim ? `${o.operador} (${o.cantidad || 1} und)` : `No Registro ${o.operador}`}</span></div>
+        <div class="order-detail-row"><span class="order-detail-label">Servicio</span><span class="order-detail-value">${servicioTexto}</span></div>
         <div class="order-detail-row"><span class="order-detail-label">Valor</span><span class="order-detail-value" style="color:#059669;">${o.precio}</span></div>
       `;
       overlay.classList.add('open');
@@ -635,6 +724,7 @@
     function cambiarPagoModal(nuevoPago) {
       if (!ordenActualModal) return;
       if (ordenActualModal._tipo === 'esim') cambiarPagoEsim(ordenActualModal.numero_orden, nuevoPago);
+      else if (ordenActualModal._tipo === 'rental') cambiarPagoRent(ordenActualModal.numero_orden, nuevoPago);
       else cambiarPago(ordenActualModal.numero_orden, nuevoPago);
     }
 
@@ -656,6 +746,7 @@
         const pagoSeleccionado = document.getElementById('modalPagoSelect').value;
         guardarEstadoPagoLocal(o.numero_orden, pagoSeleccionado);
         if (o._tipo === 'esim') await cambiarEstadoEsim(o.numero_orden, nuevoEstado);
+        else if (o._tipo === 'rental') await cambiarEstadoRent(o.numero_orden, nuevoEstado);
         else await cambiarEstado(o.numero_orden, nuevoEstado);
         marcarOrdenComoVista(o._key);
         colaNuevasOrdenes.shift();
@@ -839,6 +930,88 @@
       });
     }
 
+    // --- RENDERIZADO TIPO EXCEL: RENTAS ---
+    function renderRentalOrdenes(lista) {
+      const tbody = document.getElementById('tablaRentalOrdenes');
+      const filtroPagoVal = document.getElementById('filtroPagoRent').value;
+      const textoBusqueda = String(document.getElementById('buscadorRent').value || '').trim().toLowerCase();
+
+      let filtradas = lista.map(o => ({ ...o, _pago: resolverEstadoPago(o) }));
+
+      if (filtroPagoVal) filtradas = filtradas.filter(o => o._pago === filtroPagoVal);
+      if (textoBusqueda) {
+        filtradas = filtradas.filter(o =>
+          String(o.numero_orden || '').toLowerCase().includes(textoBusqueda) ||
+          String(o.celular || '').toLowerCase().includes(textoBusqueda) ||
+          String(o.tool || '').toLowerCase().includes(textoBusqueda) ||
+          String(o.nombre || '').toLowerCase().includes(textoBusqueda)
+        );
+      }
+
+      tbody.innerHTML = '';
+      if (filtradas.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="12" style="text-align: center; padding: 20px;">No hay órdenes de rentas.</td></tr>';
+        return;
+      }
+
+      filtradas.forEach(o => {
+        const tr = document.createElement('tr');
+        const fecha = new Date(o.fecha + "Z").toLocaleString('es-CO', { timeZone: 'America/Bogota' });
+        const pagoActual = o._pago;
+        const estadoActual = o.estado || 'Pendiente';
+
+        let rowClass = '';
+        if (estadoActual === 'Exitoso') rowClass = 'fila-exito';
+        if (estadoActual === 'Rechazado') rowClass = 'fila-rechazado';
+        if (estadoActual === 'En Proceso') rowClass = 'fila-proceso';
+        if (rowClass) tr.className = rowClass;
+
+        const selectOptions = `
+          <option value="Pendiente" ${estadoActual === 'Pendiente' ? 'selected' : ''}>Pendiente</option>
+          <option value="En Proceso" ${estadoActual === 'En Proceso' ? 'selected' : ''}>En Proceso</option>
+          <option value="Exitoso" ${estadoActual === 'Exitoso' ? 'selected' : ''}>Exitoso</option>
+          <option value="Rechazado" ${estadoActual === 'Rechazado' ? 'selected' : ''}>Rechazado</option>
+        `;
+        const pagoOptions = `
+          <option value="Pagado" ${pagoActual === 'Pagado' ? 'selected' : ''}>Pagado</option>
+          <option value="No Pagado" ${pagoActual === 'No Pagado' ? 'selected' : ''}>No Pagado</option>
+        `;
+
+        const accesoInfo = o.credenciales
+          ? `<span style="font-family:monospace; font-size:11px; color:#065f46; white-space:pre-line;">${o.credenciales}</span>`
+          : '<span style="color:#64748b;">Sin acceso</span>';
+
+        tr.innerHTML = `
+          <td><strong>${o.numero_orden}</strong></td>
+          <td>${fecha}</td>
+          <td>${o.nombre || 'Sin nombre'}</td>
+          <td>${o.celular}</td>
+          <td>${o.tool || ''} ${o.duracion ? `(${o.duracion})` : ''}</td>
+          <td>${o.cantidad || 1}</td>
+          <td><strong>${o.precio}</strong></td>
+          <td>${o.comprobante_url ? `<a href="${o.comprobante_url}" target="_blank" style="color: #2563eb; font-weight: 700;">Ver foto</a>` : '<span style="color:#94a3b8;">Sin foto</span>'}</td>
+          <td style="padding: 0;">
+            <div class="cell-select-wrapper ${pagoActual === 'Pagado' ? 'bg-pagado' : 'bg-no-pagado'}">
+              <select class="pago-select" onchange="cambiarPagoRent('${o.numero_orden}', this.value)">${pagoOptions}</select>
+            </div>
+          </td>
+          <td style="padding: 0;">
+            <div class="cell-select-wrapper ${obtenerClaseEstadoSelect(estadoActual)}">
+              <select class="estado-select" onchange="cambiarEstadoRent('${o.numero_orden}', this.value)">${selectOptions}</select>
+            </div>
+          </td>
+          <td>${accesoInfo}</td>
+          <td>
+            <div class="row-actions-group">
+              <button type="button" class="btn-mini btn-deliver" onclick="openDeliverRentModal('${o.numero_orden}')">🔑 Entregar</button>
+              <button type="button" class="btn-mini btn-delete" onclick="eliminarRentOrden('${o.numero_orden}')">🗑️ Eliminar</button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
     // --- FUNCIONES DE MODAL ---
     function openDeliverEsimModal(numeroOrden) {
       const orden = esimCache.find(o => o.numero_orden === numeroOrden);
@@ -922,6 +1095,56 @@
       }
     }
 
+    function openDeliverRentModal(numeroOrden) {
+      const orden = rentalsCache.find(o => o.numero_orden === numeroOrden);
+      if (!orden) return;
+      rentAEntregar = orden;
+      document.getElementById('deliverRentTitle').textContent = `🔑 Entregar ${orden.numero_orden}`;
+      document.getElementById('deliverRentCredentials').value = orden.credenciales || '';
+      document.getElementById('deliverRentStatus').value = 'Exitoso';
+      document.getElementById('deliverRentOverlay').classList.add('open');
+    }
+
+    function closeDeliverRentModal() {
+      document.getElementById('deliverRentOverlay').classList.remove('open');
+      rentAEntregar = null;
+    }
+
+    async function guardarEntregaRent() {
+      if (!rentAEntregar) return;
+      const btn = document.getElementById('btnSaveDeliverRent');
+      const orig = btn.textContent;
+      btn.textContent = "Guardando...";
+      btn.disabled = true;
+
+      try {
+        const res = await fetch(WORKER_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'deliver_rental',
+            numero_orden: rentAEntregar.numero_orden,
+            credenciales: document.getElementById('deliverRentCredentials').value.trim(),
+            estado: document.getElementById('deliverRentStatus').value,
+            admin_token: 'admin'
+          })
+        });
+        const data = await res.json();
+        if (data.success) {
+          closeDeliverRentModal();
+          await cargarRentalOrdenes(true);
+          alert("Renta entregada correctamente.");
+        } else {
+          alert("Error: " + (data.error || "No se pudo guardar"));
+        }
+      } catch (err) {
+        alert("Error de conexión al guardar la renta.");
+      } finally {
+        btn.textContent = orig;
+        btn.disabled = false;
+      }
+    }
+
     // --- ACCIONES ---
     async function cambiarPago(numeroOrden, nuevoPago) {
       guardarEstadoPagoLocal(numeroOrden, nuevoPago);
@@ -945,6 +1168,19 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'update_esim_payment', numero_orden: numeroOrden, pago: nuevoPago, admin_token: 'admin' })
+        });
+      } catch (err) {}
+    }
+
+    async function cambiarPagoRent(numeroOrden, nuevoPago) {
+      guardarEstadoPagoLocal(numeroOrden, nuevoPago);
+      rentalsCache = rentalsCache.map(o => o.numero_orden === numeroOrden ? { ...o, pago: nuevoPago } : o);
+      renderRentalOrdenes(rentalsCache);
+      try {
+        await fetch(WORKER_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'update_rental_payment', numero_orden: numeroOrden, pago: nuevoPago, admin_token: 'admin' })
         });
       } catch (err) {}
     }
@@ -990,6 +1226,28 @@
       } catch (err) {
         alert("Error de conexión al eliminar.");
         await cargarEsimOrdenes(true);
+      }
+    }
+
+    async function eliminarRentOrden(numeroOrden) {
+      if (!confirm(`¿Seguro que deseas eliminar la orden de renta ${numeroOrden}?`)) return;
+      rentalsCache = rentalsCache.filter(o => o.numero_orden !== numeroOrden);
+      colaNuevasOrdenes = colaNuevasOrdenes.filter(o => !(o._tipo === 'rental' && o.numero_orden === numeroOrden));
+      renderRentalOrdenes(rentalsCache);
+      try {
+        const res = await fetch(WORKER_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'delete_rental_order', numero_orden: numeroOrden, admin_token: 'admin' })
+        });
+        const data = await res.json();
+        if (!data.success) {
+          alert("No se pudo eliminar: " + (data.error || "Error desconocido"));
+          await cargarRentalOrdenes(true);
+        }
+      } catch (err) {
+        alert("Error de conexión al eliminar.");
+        await cargarRentalOrdenes(true);
       }
     }
 
@@ -1046,6 +1304,22 @@
           esimCache = data.ordenes || [];
           renderEsimOrdenes(esimCache);
           evaluarNuevasEnCola(esimCache, 'esim');
+        }
+      } catch (err) {}
+    }
+
+    async function cargarRentalOrdenes(silencioso = false) {
+      const tbody = document.getElementById('tablaRentalOrdenes');
+      if (!silencioso && rentalsCache.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="12" style="text-align: center; padding: 20px;">Cargando...</td></tr>';
+      }
+      try {
+        const res = await fetch(WORKER_URL + "?action=get_rental_orders");
+        const data = await res.json();
+        if (data.success) {
+          rentalsCache = data.ordenes || [];
+          renderRentalOrdenes(rentalsCache);
+          evaluarNuevasEnCola(rentalsCache, 'rental');
         }
       } catch (err) {}
     }
@@ -1113,6 +1387,21 @@
         if (data.success) {
           marcarOrdenComoVista(`esim:${numeroOrden}`);
           await cargarEsimOrdenes(true);
+        } else alert("Error al actualizar: " + data.error);
+      } catch (err) { alert("Error de conexión al actualizar."); }
+    }
+
+    async function cambiarEstadoRent(numeroOrden, nuevoEstado) {
+      try {
+        const res = await fetch(WORKER_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'update_rental_status', numero_orden: numeroOrden, estado: nuevoEstado, admin_token: 'admin' })
+        });
+        const data = await res.json();
+        if (data.success) {
+          marcarOrdenComoVista(`rental:${numeroOrden}`);
+          await cargarRentalOrdenes(true);
         } else alert("Error al actualizar: " + data.error);
       } catch (err) { alert("Error de conexión al actualizar."); }
     }
