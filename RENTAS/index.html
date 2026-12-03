@@ -750,20 +750,25 @@
       else copyText(NEQUI_NUMBER, "Nequi");
     }
 
-    async function cargarClientesDesdeNube() {
-      try {
-        const res = await fetch(`${WORKER_URL}?action=get_clients`);
-        const data = await res.json();
-        if (data.success && Array.isArray(data.clientes)) dbClientesNube = data.clientes;
-      } catch (err) {}
-    }
+    async function cargarClientesDesdeNube() { /* ya no se descarga la lista de clientes */ }
 
     async function consultarClienteEnNube(pin, celular = null) {
-      await cargarClientesDesdeNube();
-      if (celular) {
-        return dbClientesNube.find(c => String(c.pin) === String(pin) && String(c.celular) === String(celular)) || null;
+      try {
+        const body = celular
+          ? { action: 'login_client', pin: String(pin), celular: String(celular) }
+          : { action: 'pin_exists', pin: String(pin) };
+        const res = await fetch(WORKER_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (celular) return (data.success && data.cliente) ? data.cliente : null;
+        return (data.success && data.exists) ? { pin: String(pin) } : null;
+      } catch (err) {
+        console.error('No se pudo verificar el cliente:', err);
+        return null;
       }
-      return dbClientesNube.find(c => String(c.pin) === String(pin)) || null;
     }
 
     function previewRentReceipt(input) {
