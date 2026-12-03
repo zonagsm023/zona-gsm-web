@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Zona GSM — No Registro Colombia</title>
-  <link rel="icon" type="image/png" href="logo.png" />
+  <link rel="icon" type="image/jpeg" href="logo_favicon.jpg?v=3" />
 
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 
@@ -236,7 +236,7 @@
     <div class="loader-circle-wrap">
       <div class="loader-ring-2"></div>
       <div class="loader-ring"></div>
-      <div class="avatar"><img src="logo.png" alt="Zona GSM" class="avatar-img" onerror="handleLogoError(this)" /></div>
+      <div class="avatar"><img src="logo_favicon.jpg?v=3" alt="Zona GSM" class="avatar-img" onerror="handleLogoError(this)" /></div>
     </div>
   </div>
 
@@ -254,7 +254,7 @@
     <div class="avatar-wrapper">
       <div class="pulse-ring ring-2"></div>
       <div class="pulse-ring ring-1"></div>
-      <div class="avatar"><img src="logo.png" alt="Zona GSM" class="avatar-img" onerror="handleLogoError(this)" /></div>
+      <div class="avatar"><img src="logo_favicon.jpg?v=3" alt="Zona GSM" class="avatar-img" onerror="handleLogoError(this)" /></div>
     </div>
 
     <div class="content-box">
@@ -607,7 +607,7 @@
     const WORKER_URL = "https://telegram-zonagsm.zonagsm023.workers.dev";
     const PAYMENT_STATE_KEY = "zg_admin_payment_states";
     const PIN_SESSION_KEY = "zg_registros_pin_session_v1";
-    const SESSION_DURATION_MS = 60 * 60 * 1000; // 1 hora
+    const SESSION_DURATION_MS = 5 * 60 * 60 * 1000; // 5 horas (compartida)
     const NEQUI_NUMBER = "3226108075";
     const NEQUI_KEY = "@NEQUIVIC7388";
 
@@ -636,52 +636,68 @@
     let lastCreatedOrderNum = '';
     let highlightedOrderNum = '';
 
-    function guardarSesionPin(pin, celular, nombre = '') {
-      const cleanPin = String(pin || '').replace(/\D/g, '');
-      const cleanPhone = String(celular || '').replace(/\D/g, '');
+    function guardarSesionPin(pin, celular, nombre, isVip) {
+      // Sesión compartida entre registros., esim. y rentas. (cookie en .zonagsm.site, 5 h)
+      const cleanPin = String(pin || "").replace(/\D/g, "");
+      const cleanPhone = String(celular || "").replace(/\D/g, "");
       if (cleanPin.length !== 4 || cleanPhone.length !== 10) return;
-
+      const previa = obtenerSesionPinActiva();
+      const mismo = !!(previa && previa.pin === cleanPin && previa.celular === cleanPhone);
       const payload = {
         pin: cleanPin,
         celular: cleanPhone,
-        nombre: String(nombre || '').trim(),
+        nombre: String(nombre || "").trim() || (mismo ? previa.nombre : ""),
+        is_vip: (isVip === undefined || isVip === null) ? (mismo ? previa.is_vip : 0) : (Number(isVip) === 1 ? 1 : 0),
         expiresAt: Date.now() + SESSION_DURATION_MS
       };
-      try {
-        localStorage.setItem(PIN_SESSION_KEY, JSON.stringify(payload));
-      } catch (e) {}
+      zgEscribirCookie(payload, SESSION_DURATION_MS / 1000);
     }
 
     function obtenerSesionPinActiva() {
-      try {
-        const raw = localStorage.getItem(PIN_SESSION_KEY);
-        if (!raw) return null;
-        const sesion = JSON.parse(raw);
-        if (!sesion || !sesion.expiresAt || Date.now() > Number(sesion.expiresAt)) {
-          localStorage.removeItem(PIN_SESSION_KEY);
-          return null;
-        }
-        const pin = String(sesion.pin || '').replace(/\D/g, '');
-        const celular = String(sesion.celular || '').replace(/\D/g, '');
-        if (pin.length !== 4 || celular.length !== 10) {
-          localStorage.removeItem(PIN_SESSION_KEY);
-          return null;
-        }
-        return {
-          pin,
-          celular,
-          nombre: String(sesion.nombre || '').trim(),
-          expiresAt: Number(sesion.expiresAt)
-        };
-      } catch (e) {
-        return null;
-      }
+      const sesion = zgLeerCookie();
+      if (!sesion || !sesion.expiresAt || Date.now() > Number(sesion.expiresAt)) return null;
+      const pin = String(sesion.pin || "").replace(/\D/g, "");
+      const celular = String(sesion.celular || "").replace(/\D/g, "");
+      if (pin.length !== 4 || celular.length !== 10) return null;
+      return {
+        pin,
+        celular,
+        nombre: String(sesion.nombre || "").trim(),
+        is_vip: Number(sesion.is_vip) === 1 ? 1 : 0,
+        expiresAt: Number(sesion.expiresAt)
+      };
     }
 
     function limpiarSesionPin() {
+      zgEscribirCookie({}, 0);
+      try { localStorage.removeItem(PIN_SESSION_KEY); } catch (e) {}
+    }
+
+    function esSesionVip() {
+      const s = obtenerSesionPinActiva();
+      return !!(s && s.is_vip === 1);
+    }
+
+    function zgCookieNombre() { return "zg_cliente_v2"; }
+    function zgCookieDomain() {
+      const h = location.hostname;
+      return (h === "zonagsm.site" || h.endsWith(".zonagsm.site")) ? "; Domain=.zonagsm.site" : "";
+    }
+    function zgLeerCookie() {
       try {
-        localStorage.removeItem(PIN_SESSION_KEY);
+        const m = document.cookie.match(new RegExp("(?:^|; )" + zgCookieNombre() + "=([^;]*)"));
+        return m ? JSON.parse(decodeURIComponent(m[1])) : null;
+      } catch (e) { return null; }
+    }
+    function zgEscribirCookie(obj, segundos) {
+      try {
+        document.cookie = zgCookieNombre() + "=" + encodeURIComponent(JSON.stringify(obj)) +
+          "; Max-Age=" + Math.max(0, Math.floor(segundos)) + "; Path=/" + zgCookieDomain() +
+          (location.protocol === "https:" ? "; Secure" : "") + "; SameSite=Lax";
       } catch (e) {}
+    }
+    function zgFormatoCop(n) {
+      return "$" + Math.round(Number(n) || 0).toLocaleString("es-CO");
     }
 
     function normalizarPago(valor) {
@@ -898,7 +914,9 @@
             msg.className = 'pin-msg success';
             clienteVerificado = cliente;
             currentCelular = num;
-            guardarSesionPin(currentPin, num, cliente.nombre);
+            guardarSesionPin(currentPin, num, cliente.nombre, cliente.is_vip);
+            if (Number(cliente.is_vip) === 1) msg.textContent += ' · ⭐ VIP -5%';
+            actualizarPrecioRegistro();
             input.blur();
           } else {
             input.classList.add('error');
@@ -1060,7 +1078,7 @@
         simWrap.classList.add('visible');
         simInput.required = true;
       }
-      document.getElementById('imeiPrice').textContent = 'Valor: ' + currentPrice;
+      actualizarPrecioRegistro();
       document.getElementById('imeiTime').textContent = 'Tiempo: ' + currentTime;
     }
 
@@ -1233,6 +1251,18 @@
       }
     }
 
+    function actualizarPrecioRegistro() {
+      const el = document.getElementById('imeiPrice');
+      if (!el) return;
+      const base = Number(String(currentPrice || '').replace(/\D/g, '')) || 0;
+      if (base > 0 && esSesionVip()) {
+        el.innerHTML = 'Valor VIP ⭐: ' + zgFormatoCop(Math.round(base * 0.95)) +
+          ' <span style="text-decoration:line-through;opacity:.6;">' + zgFormatoCop(base) + '</span>';
+      } else {
+        el.textContent = 'Valor: ' + currentPrice;
+      }
+    }
+
     function openImeiBox(operatorName, logoSrc, fallbackText, bgClass, price, waitTime, isOnline) {
       if (!isOnline) { showToast('NO REGISTRO ' + operatorName + ' está OFFLINE'); return; }
       currentOperator = operatorName.toUpperCase();
@@ -1273,7 +1303,7 @@
       updateImeiVisualState('');
 
       document.getElementById('imeiTitle').textContent = 'No Registro ' + operatorName;
-      document.getElementById('imeiPrice').textContent = 'Valor: ' + price;
+      actualizarPrecioRegistro();
       document.getElementById('imeiTime').textContent = 'Tiempo: ' + waitTime;
 
       const claroSwitch = document.getElementById('claroModeSwitch');
@@ -1328,7 +1358,7 @@
           return;
         }
         clienteVerificado = cliente;
-        guardarSesionPin(currentPin, currentCelular, cliente.nombre);
+        guardarSesionPin(currentPin, currentCelular, cliente.nombre, cliente.is_vip);
 
         const input = document.getElementById('imeiField');
         const simInput = document.getElementById('simLineField');
@@ -1399,7 +1429,7 @@
 
       const sesion = obtenerSesionPinActiva();
       if (sesion) {
-        guardarSesionPin(sesion.pin, sesion.celular, sesion.nombre);
+        guardarSesionPin(sesion.pin, sesion.celular, sesion.nombre, sesion.is_vip);
         await iniciarVistaHistorialConSesion(sesion.pin, sesion.celular);
         return;
       }
@@ -1467,7 +1497,12 @@
         return;
       }
 
-      guardarSesionPin(pin, phone);
+      const cliente = await consultarClienteEnNube(pin, phone);
+      if (!cliente) {
+        alert("PIN o número de WhatsApp incorrectos.");
+        return;
+      }
+      guardarSesionPin(pin, phone, cliente.nombre, cliente.is_vip);
       await iniciarVistaHistorialConSesion(pin, phone);
     }
 
