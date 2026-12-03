@@ -210,6 +210,14 @@
 
     .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(20px); background: #0f172a; color: #ffffff; padding: 10px 18px; border-radius: 999px; font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity 0.25s ease, transform 0.25s ease; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2); z-index: 10003; }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    /* Tarjeta del cliente verificado (nombre + corona VIP) */
+    .verified-card { background: #ecfdf5; border: 1.5px solid #10b981; border-radius: 12px; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; animation: popIn 0.3s ease-out; }
+    .verified-info { display: flex; flex-direction: column; gap: 2px; text-align: left; }
+    .verified-name { font-size: 14px; font-weight: 800; color: #065f46; }
+    .verified-sub { font-size: 11px; color: #059669; font-weight: 600; }
+    .verified-badge { background: #fef3c7; color: #92400e; font-size: 11px; font-weight: 900; padding: 4px 10px; border-radius: 999px; border: 1px solid #f59e0b; display: flex; align-items: center; gap: 4px; }
+    .btn-change-user { background: none; border: none; color: #64748b; font-size: 11px; text-decoration: underline; cursor: pointer; padding: 0; margin-top: 4px; align-self: flex-start; }
+    @keyframes popIn { 0% { opacity: 0; transform: scale(0.95); } 100% { opacity: 1; transform: scale(1); } }
   </style>
 </head>
 <body>
@@ -363,16 +371,28 @@
       </div>
 
       <form onsubmit="sendEsimOrder(event)">
-        <div class="input-group">
-          <label>Tu PIN de 4 dígitos:</label>
-          <input id="esimPinInput" class="pin-input" type="text" maxlength="4" inputmode="numeric" placeholder="••••" oninput="checkEsimPin(this.value)">
-          <div id="esimPinMsg" class="pin-msg"></div>
+        <!-- Cliente verificado: solo nombre + corona VIP (sesión de 5 h) -->
+        <div id="zgVerifiedCard" class="verified-card" style="display: none;">
+          <div class="verified-info">
+            <span id="zgVerifiedName" class="verified-name">Cliente</span>
+            <span id="zgVerifiedSub" class="verified-sub">✓ Identidad verificada</span>
+            <button type="button" class="btn-change-user" onclick="cambiarUsuarioSesion()">Cambiar usuario</button>
+          </div>
+          <div id="zgVerifiedBadge" class="verified-badge" style="display: none;">👑 <strong>VIP</strong></div>
         </div>
 
-        <div id="esimPhoneGroup" class="input-group" style="display: none;">
-          <label>Confirma tu Número de WhatsApp (10 dígitos):</label>
-          <input id="esimVerifyPhoneInput" type="tel" inputmode="numeric" maxlength="10" placeholder="Ej: 3104141805" style="width: 100%; padding: 10px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 14px; font-weight: 700; outline: none;" oninput="verifyEsimPhone(this.value)">
-          <div id="esimPhoneMsg" class="pin-msg"></div>
+        <div id="zgIdentityInputs">
+          <div class="input-group">
+            <label>Tu PIN de 4 dígitos:</label>
+            <input id="esimPinInput" class="pin-input" type="text" maxlength="4" inputmode="numeric" placeholder="••••" oninput="checkEsimPin(this.value)">
+            <div id="esimPinMsg" class="pin-msg"></div>
+          </div>
+
+          <div id="esimPhoneGroup" class="input-group" style="display: none;">
+            <label>Confirma tu Número de WhatsApp (10 dígitos):</label>
+            <input id="esimVerifyPhoneInput" type="tel" inputmode="numeric" maxlength="10" placeholder="Ej: 3104141805" style="width: 100%; padding: 10px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 14px; font-weight: 700; outline: none;" oninput="verifyEsimPhone(this.value)">
+            <div id="esimPhoneMsg" class="pin-msg"></div>
+          </div>
         </div>
 
         <div class="input-group">
@@ -563,9 +583,11 @@
         celular: cleanPhone,
         nombre: String(nombre || "").trim() || (mismo ? previa.nombre : ""),
         is_vip: (isVip === undefined || isVip === null) ? (mismo ? previa.is_vip : 0) : (Number(isVip) === 1 ? 1 : 0),
-        expiresAt: Date.now() + SESSION_DURATION_MS
+        // 5 horas fijas desde la verificación: abrir pedidos o páginas no la alarga
+        expiresAt: (mismo && Number(previa.expiresAt) > Date.now()) ? Number(previa.expiresAt) : Date.now() + SESSION_DURATION_MS
       };
-      zgEscribirCookie(payload, SESSION_DURATION_MS / 1000);
+      zgEscribirCookie(payload, (payload.expiresAt - Date.now()) / 1000);
+      if (typeof window.zgSesionRefresh === "function") window.zgSesionRefresh();
     }
 
     function obtenerSesionPinActiva() {
@@ -586,6 +608,7 @@
     function limpiarSesionPin() {
       zgEscribirCookie({}, 0);
       try { localStorage.removeItem(PIN_SESSION_KEY); } catch (e) {}
+      if (typeof window.zgSesionRefresh === "function") window.zgSesionRefresh();
     }
 
     function esSesionVip() {
@@ -613,6 +636,54 @@
     }
     function zgFormatoCop(n) {
       return "$" + Math.round(Number(n) || 0).toLocaleString("es-CO");
+    }
+
+    /* --- TARJETA DEL CLIENTE VERIFICADO (nombre + corona VIP, sesión de 5 h) --- */
+    function mostrarTarjetaCliente(nombre, isVip, subtitulo) {
+      document.getElementById("zgVerifiedName").textContent = String(nombre || "").trim() || "Cliente";
+      document.getElementById("zgVerifiedSub").textContent = subtitulo || "✓ Identidad verificada";
+      document.getElementById("zgVerifiedBadge").style.display = Number(isVip) === 1 ? "flex" : "none";
+      document.getElementById("zgVerifiedCard").style.display = "flex";
+      document.getElementById("zgIdentityInputs").style.display = "none";
+    }
+
+    function ocultarTarjetaCliente() {
+      document.getElementById("zgVerifiedCard").style.display = "none";
+      document.getElementById("zgIdentityInputs").style.display = "";
+    }
+
+    function reiniciarIdentidadFormulario() {
+      ocultarTarjetaCliente();
+      currentPin = "";
+      currentCelular = "";
+      clienteVerificado = null;
+      const pinInput = document.getElementById("esimPinInput");
+      pinInput.value = "";
+      pinInput.classList.remove("error", "success");
+      document.getElementById("esimPinMsg").textContent = "";
+      document.getElementById("esimPhoneGroup").style.display = "none";
+      const phoneInput = document.getElementById("esimVerifyPhoneInput");
+      phoneInput.value = "";
+      phoneInput.classList.remove("error", "success");
+      document.getElementById("esimPhoneMsg").textContent = "";
+      updateEsimTotalPill();
+    }
+
+    function cambiarUsuarioSesion() {
+      limpiarSesionPin();
+      reiniciarIdentidadFormulario();
+      document.getElementById("esimPinInput").focus();
+    }
+
+    // Se llama cuando la sesión se cierra (Salir) o vence a las 5 horas
+    window.zgOnSesionCerrada = function () {
+      reiniciarIdentidadFormulario();
+      if (activeClientPin) logoutEsimClientPanel();
+    };
+
+    function sesionCoincideConFormulario() {
+      const s = obtenerSesionPinActiva();
+      return !!(s && s.pin === currentPin && s.celular === currentCelular);
     }
 
     window.addEventListener("DOMContentLoaded", () => {
@@ -763,6 +834,7 @@
               await verifyEsimPhone(celGuardado);
             }
           } else {
+            ocultarTarjetaCliente();
             input.classList.add("error");
             input.classList.remove("success");
             msg.textContent = "❌ PIN no encontrado. Regístrate.";
@@ -773,6 +845,7 @@
             }, 350);
           }
         } catch (err) {
+          ocultarTarjetaCliente();
           msg.textContent = "Error al verificar PIN.";
           msg.className = "pin-msg error";
         }
@@ -809,14 +882,17 @@
             guardarSesionPin(currentPin, num, cliente.nombre, cliente.is_vip);
             if (Number(cliente.is_vip) === 1) msg.textContent += " · ⭐ VIP -5%";
             updateEsimTotalPill();
+            mostrarTarjetaCliente(cliente.nombre, cliente.is_vip);
             input.blur();
           } else {
+            ocultarTarjetaCliente();
             input.classList.add("error");
             input.classList.remove("success");
             msg.textContent = "❌ Número incorrecto para este PIN";
             msg.className = "pin-msg error";
           }
         } catch (err) {
+          ocultarTarjetaCliente();
           msg.textContent = "Error al verificar número.";
           msg.className = "pin-msg error";
         }
@@ -968,8 +1044,11 @@
       document.getElementById("esimReceiptPreview").style.display = "none";
 
       updateEsimTotalPill();
+      ocultarTarjetaCliente();
       document.getElementById("esimOverlay").classList.add("open");
       if (sesionActiva) {
+        // Sesión abierta: mostrar de una vez el usuario y revalidar en la nube por detrás
+        mostrarTarjetaCliente(sesionActiva.nombre, sesionActiva.is_vip, "Verificando sesión...");
         checkEsimPin(sesionActiva.pin);
       } else {
         cargarClientesDesdeNube();
@@ -992,8 +1071,16 @@
       btn.disabled = true;
 
       try {
+        // La sesión dura 5 h: si venció (o la cerraron), hay que verificar PIN y número otra vez
+        if (!sesionCoincideConFormulario()) {
+          reiniciarIdentidadFormulario();
+          showToast("Tu sesión expiró. Verifica tu PIN y número de nuevo");
+          document.getElementById("esimPinInput").focus();
+          return;
+        }
         const cliente = await consultarClienteEnNube(currentPin, currentCelular);
         if (!cliente || !currentCelular || String(cliente.celular) !== String(currentCelular)) {
+          ocultarTarjetaCliente();
           showToast("Debes verificar tu PIN y número de WhatsApp");
           document.getElementById("esimVerifyPhoneInput").focus();
           return;
@@ -1006,7 +1093,10 @@
           return;
         }
 
-        const totalFormatted = formatCOP(currentEsimUnitPrice * qty);
+        // Precio final = el mismo que ve el cliente (VIP -5% según la nube, no según la cookie)
+        const totalLista = currentEsimUnitPrice * qty;
+        const totalFinal = Number(cliente.is_vip) === 1 ? Math.round(totalLista * 0.95) : totalLista;
+        const totalFormatted = formatCOP(totalFinal);
         btn.textContent = "Enviando...";
 
         const res = await fetch(WORKER_URL, {
@@ -1360,6 +1450,94 @@
       if (navigator.share) navigator.share({ title: "Zona GSM — E-SIM Colombia", url: window.location.href }).catch(() => copyText(window.location.href, "Enlace"));
       else copyText(window.location.href, "Enlace");
     }
+  </script>
+
+  <!-- ZG SESIÓN: barra con el usuario de la sesión compartida (cookie zg_cliente_v2 en .zonagsm.site, 5 h fijas) -->
+  <style>
+    .zg-session-bar { display: none; align-items: center; justify-content: center; gap: 7px; flex-wrap: wrap; margin: -8px auto 18px; padding: 6px 6px 6px 14px; width: fit-content; max-width: 100%; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 999px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06); font-size: 12.5px; color: #0f172a; }
+    .zg-session-bar.show { display: flex; }
+    .zg-session-user { font-weight: 800; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .zg-session-vip { background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 900; }
+    .zg-session-time { color: #64748b; font-size: 11px; font-weight: 600; }
+    .zg-session-exit { border: none; background: #f1f5f9; color: #334155; border-radius: 999px; padding: 5px 11px; font-size: 11px; font-weight: 800; cursor: pointer; }
+    .zg-session-exit:hover { background: #fee2e2; color: #b91c1c; }
+  </style>
+  <script>
+    (function () {
+      var COOKIE = "zg_cliente_v2";
+      var barra = null;
+      var habiaSesion = false;
+
+      function leerSesion() {
+        try {
+          var m = document.cookie.match(new RegExp("(?:^|; )" + COOKIE + "=([^;]*)"));
+          var s = m ? JSON.parse(decodeURIComponent(m[1])) : null;
+          if (!s || !s.expiresAt || Date.now() > Number(s.expiresAt)) return null;
+          var pin = String(s.pin || "").replace(/\D/g, "");
+          var cel = String(s.celular || "").replace(/\D/g, "");
+          if (pin.length !== 4 || cel.length !== 10) return null;
+          return s;
+        } catch (e) { return null; }
+      }
+
+      function borrarSesion() {
+        var h = location.hostname;
+        var dominio = (h === "zonagsm.site" || h.endsWith(".zonagsm.site")) ? "; Domain=.zonagsm.site" : "";
+        document.cookie = COOKIE + "=; Max-Age=0; Path=/" + dominio + (location.protocol === "https:" ? "; Secure" : "") + "; SameSite=Lax";
+      }
+
+      function tiempoRestante(ms) {
+        var min = Math.max(1, Math.ceil(ms / 60000));
+        var h = Math.floor(min / 60), m = min % 60;
+        if (!h) return m + " min";
+        return m ? (h + " h " + m + " min") : (h + " h");
+      }
+
+      function asegurarBarra() {
+        if (barra) return barra;
+        barra = document.createElement("div");
+        barra.className = "zg-session-bar";
+        barra.id = "zgSessionBar";
+        barra.innerHTML =
+          '<span aria-hidden="true">👤</span>' +
+          '<span class="zg-session-user"></span>' +
+          '<span class="zg-session-vip">👑 VIP</span>' +
+          '<span class="zg-session-time"></span>' +
+          '<button type="button" class="zg-session-exit">Salir</button>';
+        barra.querySelector(".zg-session-exit").addEventListener("click", function () {
+          borrarSesion();
+          refrescar();
+        });
+        var bio = document.querySelector(".content-box .bio") || document.querySelector(".bio");
+        if (bio && bio.parentNode) bio.parentNode.insertBefore(barra, bio.nextSibling);
+        else document.body.insertBefore(barra, document.body.firstChild);
+        return barra;
+      }
+
+      function refrescar() {
+        var s = leerSesion();
+        var b = asegurarBarra();
+        if (!s) {
+          b.classList.remove("show");
+          if (habiaSesion) {
+            habiaSesion = false;
+            if (typeof window.zgOnSesionCerrada === "function") window.zgOnSesionCerrada();
+          }
+          return;
+        }
+        habiaSesion = true;
+        b.querySelector(".zg-session-user").textContent = String(s.nombre || "").trim() || "Cliente";
+        b.querySelector(".zg-session-vip").style.display = Number(s.is_vip) === 1 ? "" : "none";
+        b.querySelector(".zg-session-time").textContent = "· quedan " + tiempoRestante(Number(s.expiresAt) - Date.now());
+        b.classList.add("show");
+      }
+
+      window.zgSesionRefresh = refrescar;
+      if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", refrescar);
+      else refrescar();
+      setInterval(refrescar, 30000);
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) refrescar(); });
+    })();
   </script>
 </body>
 </html>

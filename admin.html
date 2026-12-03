@@ -444,6 +444,30 @@
     let deliverQrBase64 = null;
     let rentAEntregar = null;
 
+    // ---- Seguridad: todo dato que viene de clientes se escapa antes de ponerlo en la página ----
+    function esc(v) {
+      return String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+    // Enlaces (comprobante, QR): solo http(s), rutas relativas o imágenes en base64
+    function safeUrl(u) {
+      const s = String(u ?? '').trim();
+      if (!s) return '';
+      const sinEspacios = s.replace(/[\u0000- ]/g, '').toLowerCase();
+      if (/^(javascript|vbscript|data):/.test(sinEspacios) && !/^data:image\//.test(sinEspacios)) return '';
+      return esc(s);
+    }
+    function linkFoto(u, texto, color) {
+      const href = safeUrl(u);
+      return href
+        ? `<a href="${href}" target="_blank" rel="noopener noreferrer" style="color: ${color}; font-weight: 700;">${texto}</a>`
+        : '';
+    }
+
     let sharedAudioCtx = null;
     let audioUnlocked = false;
     let pendingVoicePayload = null;
@@ -743,11 +767,11 @@
       else if (esRent) servicioTexto = `${o.tool} (${o.duracion || ''} · ${o.cantidad || 1} und)`;
 
       document.getElementById('newOrderDetails').innerHTML = `
-        <div class="order-detail-row"><span class="order-detail-label">Orden</span><span class="order-detail-value" style="color:#c81d4e;">${o.numero_orden}</span></div>
-        <div class="order-detail-row"><span class="order-detail-label">Cliente</span><span class="order-detail-value">${o.nombre || 'Sin nombre'}</span></div>
-        <div class="order-detail-row"><span class="order-detail-label">WhatsApp</span><span class="order-detail-value">${o.celular}</span></div>
-        <div class="order-detail-row"><span class="order-detail-label">Servicio</span><span class="order-detail-value">${servicioTexto}</span></div>
-        <div class="order-detail-row"><span class="order-detail-label">Valor</span><span class="order-detail-value" style="color:#059669;">${o.precio}</span></div>
+        <div class="order-detail-row"><span class="order-detail-label">Orden</span><span class="order-detail-value" style="color:#c81d4e;">${esc(o.numero_orden)}</span></div>
+        <div class="order-detail-row"><span class="order-detail-label">Cliente</span><span class="order-detail-value">${esc(o.nombre || 'Sin nombre')}</span></div>
+        <div class="order-detail-row"><span class="order-detail-label">WhatsApp</span><span class="order-detail-value">${esc(o.celular)}</span></div>
+        <div class="order-detail-row"><span class="order-detail-label">Servicio</span><span class="order-detail-value">${esc(servicioTexto)}</span></div>
+        <div class="order-detail-row"><span class="order-detail-label">Valor</span><span class="order-detail-value" style="color:#059669;">${esc(o.precio)}</span></div>
       `;
       overlay.classList.add('open');
     }
@@ -847,28 +871,29 @@
           <option value="No Pagado" ${pagoActual === 'No Pagado' ? 'selected' : ''}>No Pagado</option>
         `;
 
+        const n = esc(o.numero_orden);
         tr.innerHTML = `
-          <td><strong>${o.numero_orden}</strong></td>
-          <td>${fecha}</td>
-          <td>${o.nombre || 'Sin nombre'}</td>
-          <td>${o.celular}</td>
-          <td>${o.operador}</td>
-          <td style="font-family: monospace;">${o.imei}</td>
-          <td><strong>${o.precio}</strong></td>
-          <td>${o.comprobante_url ? `<a href="${o.comprobante_url}" target="_blank" style="color: #2563eb; font-weight: 700;">Ver foto</a>` : '<span style="color:#94a3b8;">Sin foto</span>'}</td>
+          <td><strong>${n}</strong></td>
+          <td>${esc(fecha)}</td>
+          <td>${esc(o.nombre || 'Sin nombre')}</td>
+          <td>${esc(o.celular)}</td>
+          <td>${esc(o.operador)}</td>
+          <td style="font-family: monospace;">${esc(o.imei)}</td>
+          <td><strong>${esc(o.precio)}</strong></td>
+          <td>${linkFoto(o.comprobante_url, 'Ver foto', '#2563eb') || '<span style="color:#94a3b8;">Sin foto</span>'}</td>
           <td style="padding: 0;">
             <div class="cell-select-wrapper ${pagoActual === 'Pagado' ? 'bg-pagado' : 'bg-no-pagado'}">
-              <select class="pago-select" onchange="cambiarPago('${o.numero_orden}', this.value)">${pagoOptions}</select>
+              <select class="pago-select" data-n="${n}" onchange="cambiarPago(this.dataset.n, this.value)">${pagoOptions}</select>
             </div>
           </td>
           <td style="padding: 0;">
             <div class="cell-select-wrapper ${obtenerClaseEstadoSelect(estadoActual)}">
-              <select class="estado-select" onchange="cambiarEstado('${o.numero_orden}', this.value)">${selectOptions}</select>
+              <select class="estado-select" data-n="${n}" onchange="cambiarEstado(this.dataset.n, this.value)">${selectOptions}</select>
             </div>
           </td>
           <td>
             <div class="row-actions-group">
-              <button type="button" class="btn-mini btn-delete" onclick="eliminarOrden('${o.numero_orden}')">🗑️ Eliminar</button>
+              <button type="button" class="btn-mini btn-delete" data-n="${n}" onclick="eliminarOrden(this.dataset.n)">🗑️ Eliminar</button>
             </div>
           </td>
         `;
@@ -921,36 +946,37 @@
           <option value="Pagado" ${pagoActual === 'Pagado' ? 'selected' : ''}>Pagado</option>
           <option value="No Pagado" ${pagoActual === 'No Pagado' ? 'selected' : ''}>No Pagado</option>
         `;
+        const n = esc(o.numero_orden);
         const qrInfo = `
           <div style="display:flex; flex-direction:column; gap:3px;">
-            <div><strong>N°:</strong> <span style="font-family:monospace;">${o.numero_esim || '—'}</span></div>
-            <div>${o.qr_url ? `<a href="${o.qr_url}" target="_blank" style="color:#059669; font-weight:700;">Ver QR</a>` : '<span style="color:#64748b;">Sin QR</span>'}</div>
+            <div><strong>N°:</strong> <span style="font-family:monospace;">${esc(o.numero_esim || '—')}</span></div>
+            <div>${linkFoto(o.qr_url, 'Ver QR', '#059669') || '<span style="color:#64748b;">Sin QR</span>'}</div>
           </div>
         `;
         tr.innerHTML = `
-          <td><strong>${o.numero_orden}</strong></td>
-          <td>${fecha}</td>
-          <td>${o.nombre || 'Sin nombre'}</td>
-          <td>${o.celular}</td>
-          <td>${o.operador}</td>
-          <td>${o.cantidad || 1}</td>
-          <td><strong>${o.precio}</strong></td>
-          <td>${o.comprobante_url ? `<a href="${o.comprobante_url}" target="_blank" style="color: #2563eb; font-weight: 700;">Ver foto</a>` : '<span style="color:#94a3b8;">Sin foto</span>'}</td>
+          <td><strong>${n}</strong></td>
+          <td>${esc(fecha)}</td>
+          <td>${esc(o.nombre || 'Sin nombre')}</td>
+          <td>${esc(o.celular)}</td>
+          <td>${esc(o.operador)}</td>
+          <td>${esc(o.cantidad || 1)}</td>
+          <td><strong>${esc(o.precio)}</strong></td>
+          <td>${linkFoto(o.comprobante_url, 'Ver foto', '#2563eb') || '<span style="color:#94a3b8;">Sin foto</span>'}</td>
           <td style="padding: 0;">
             <div class="cell-select-wrapper ${pagoActual === 'Pagado' ? 'bg-pagado' : 'bg-no-pagado'}">
-              <select class="pago-select" onchange="cambiarPagoEsim('${o.numero_orden}', this.value)">${pagoOptions}</select>
+              <select class="pago-select" data-n="${n}" onchange="cambiarPagoEsim(this.dataset.n, this.value)">${pagoOptions}</select>
             </div>
           </td>
           <td style="padding: 0;">
             <div class="cell-select-wrapper ${obtenerClaseEstadoSelect(estadoActual)}">
-              <select class="estado-select" onchange="cambiarEstadoEsim('${o.numero_orden}', this.value)">${selectOptions}</select>
+              <select class="estado-select" data-n="${n}" onchange="cambiarEstadoEsim(this.dataset.n, this.value)">${selectOptions}</select>
             </div>
           </td>
           <td>${qrInfo}</td>
           <td>
             <div class="row-actions-group">
-              <button type="button" class="btn-mini btn-deliver" onclick="openDeliverEsimModal('${o.numero_orden}')">📲 Entregar</button>
-              <button type="button" class="btn-mini btn-delete" onclick="eliminarEsimOrden('${o.numero_orden}')">🗑️ Eliminar</button>
+              <button type="button" class="btn-mini btn-deliver" data-n="${n}" onclick="openDeliverEsimModal(this.dataset.n)">📲 Entregar</button>
+              <button type="button" class="btn-mini btn-delete" data-n="${n}" onclick="eliminarEsimOrden(this.dataset.n)">🗑️ Eliminar</button>
             </div>
           </td>
         `;
@@ -1002,34 +1028,35 @@
           <option value="Pagado" ${pagoActual === 'Pagado' ? 'selected' : ''}>Pagado</option>
           <option value="No Pagado" ${pagoActual === 'No Pagado' ? 'selected' : ''}>No Pagado</option>
         `;
+        const n = esc(o.numero_orden);
         const accesoInfo = o.credenciales
-          ? `<span style="font-family:monospace; font-size:11px; color:#065f46; white-space:pre-line;">${o.credenciales}</span>`
+          ? `<span style="font-family:monospace; font-size:11px; color:#065f46; white-space:pre-line;">${esc(o.credenciales)}</span>`
           : '<span style="color:#64748b;">Sin acceso</span>';
 
         tr.innerHTML = `
-          <td><strong>${o.numero_orden}</strong></td>
-          <td>${fecha}</td>
-          <td>${o.nombre || 'Sin nombre'}</td>
-          <td>${o.celular}</td>
-          <td>${o.tool || ''} ${o.duracion ? `(${o.duracion})` : ''}</td>
-          <td>${o.cantidad || 1}</td>
-          <td><strong>${o.precio}</strong></td>
-          <td>${o.comprobante_url ? `<a href="${o.comprobante_url}" target="_blank" style="color: #2563eb; font-weight: 700;">Ver foto</a>` : '<span style="color:#94a3b8;">Sin foto</span>'}</td>
+          <td><strong>${n}</strong></td>
+          <td>${esc(fecha)}</td>
+          <td>${esc(o.nombre || 'Sin nombre')}</td>
+          <td>${esc(o.celular)}</td>
+          <td>${esc(o.tool || '')} ${o.duracion ? `(${esc(o.duracion)})` : ''}</td>
+          <td>${esc(o.cantidad || 1)}</td>
+          <td><strong>${esc(o.precio)}</strong></td>
+          <td>${linkFoto(o.comprobante_url, 'Ver foto', '#2563eb') || '<span style="color:#94a3b8;">Sin foto</span>'}</td>
           <td style="padding: 0;">
             <div class="cell-select-wrapper ${pagoActual === 'Pagado' ? 'bg-pagado' : 'bg-no-pagado'}">
-              <select class="pago-select" onchange="cambiarPagoRent('${o.numero_orden}', this.value)">${pagoOptions}</select>
+              <select class="pago-select" data-n="${n}" onchange="cambiarPagoRent(this.dataset.n, this.value)">${pagoOptions}</select>
             </div>
           </td>
           <td style="padding: 0;">
             <div class="cell-select-wrapper ${obtenerClaseEstadoSelect(estadoActual)}">
-              <select class="estado-select" onchange="cambiarEstadoRent('${o.numero_orden}', this.value)">${selectOptions}</select>
+              <select class="estado-select" data-n="${n}" onchange="cambiarEstadoRent(this.dataset.n, this.value)">${selectOptions}</select>
             </div>
           </td>
           <td>${accesoInfo}</td>
           <td>
             <div class="row-actions-group">
-              <button type="button" class="btn-mini btn-deliver" onclick="openDeliverRentModal('${o.numero_orden}')">🔑 Entregar</button>
-              <button type="button" class="btn-mini btn-delete" onclick="eliminarRentOrden('${o.numero_orden}')">🗑️ Eliminar</button>
+              <button type="button" class="btn-mini btn-deliver" data-n="${n}" onclick="openDeliverRentModal(this.dataset.n)">🔑 Entregar</button>
+              <button type="button" class="btn-mini btn-delete" data-n="${n}" onclick="eliminarRentOrden(this.dataset.n)">🗑️ Eliminar</button>
             </div>
           </td>
         `;
@@ -1049,17 +1076,16 @@
       }
       lista.forEach(c => {
         const tr = document.createElement('tr');
-        const nombreEscapado = String(c.nombre || '').replace(/'/g, "\\'");
         const isVip = Number(c.is_vip) === 1;
         const vipBtnClass = isVip ? 'btn-mini btn-vip is-vip' : 'btn-mini btn-vip';
         const vipLabel = isVip ? '⭐ VIP' : '☆ Hacer VIP';
         tr.innerHTML = `
-          <td>${c.id}</td>
-          <td><strong>${c.nombre || 'Sin nombre'}</strong></td>
-          <td>${c.celular}</td>
-          <td style="font-family: monospace; font-size: 14px; font-weight: bold;">${c.pin}</td>
-          <td><button type="button" class="${vipBtnClass}" onclick="toggleVip('${c.id}', ${isVip ? 0 : 1})">${vipLabel}</button></td>
-          <td><button type="button" class="btn-mini btn-delete" onclick="eliminarCliente('${c.id}', '${nombreEscapado}')">🗑️ Eliminar</button></td>
+          <td>${esc(c.id)}</td>
+          <td><strong>${esc(c.nombre || 'Sin nombre')}</strong></td>
+          <td>${esc(c.celular)}</td>
+          <td style="font-family: monospace; font-size: 14px; font-weight: bold;">${esc(c.pin)}</td>
+          <td><button type="button" class="${vipBtnClass}" data-id="${esc(c.id)}" data-vip="${isVip ? 0 : 1}" onclick="toggleVip(this.dataset.id, Number(this.dataset.vip))">${vipLabel}</button></td>
+          <td><button type="button" class="btn-mini btn-delete" data-id="${esc(c.id)}" data-nombre="${esc(c.nombre || '')}" onclick="eliminarCliente(this.dataset.id, this.dataset.nombre)">🗑️ Eliminar</button></td>
         `;
         tbody.appendChild(tr);
       });
@@ -1091,7 +1117,7 @@
           renderClientes(clientesCache);
         } else throw new Error(data.error);
       } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: red; padding: 20px;">Error: ${err.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: red; padding: 20px;">Error: ${esc(err.message)}</td></tr>`;
       }
     }
 
@@ -1106,7 +1132,7 @@
         if (cambio) renderOrdenes(ordenesCache);
         evaluarNuevasEnCola(ordenesCache, 'orden');
       } catch (e) {
-        if (!silencioso) document.getElementById('tablaOrdenes').innerHTML = `<tr><td colspan="11" style="text-align:center;color:red;padding:20px;">Error: ${e.message}</td></tr>`;
+        if (!silencioso) document.getElementById('tablaOrdenes').innerHTML = `<tr><td colspan="11" style="text-align:center;color:red;padding:20px;">Error: ${esc(e.message)}</td></tr>`;
       }
     }
     async function cargarEsimOrdenes(silencioso) {
@@ -1119,7 +1145,7 @@
         if (cambio) renderEsimOrdenes(esimCache);
         evaluarNuevasEnCola(esimCache, 'esim');
       } catch (e) {
-        if (!silencioso) document.getElementById('tablaEsimOrdenes').innerHTML = `<tr><td colspan="12" style="text-align:center;color:red;padding:20px;">Error: ${e.message}</td></tr>`;
+        if (!silencioso) document.getElementById('tablaEsimOrdenes').innerHTML = `<tr><td colspan="12" style="text-align:center;color:red;padding:20px;">Error: ${esc(e.message)}</td></tr>`;
       }
     }
     async function cargarRentalOrdenes(silencioso) {
@@ -1132,7 +1158,7 @@
         if (cambio) renderRentalOrdenes(rentalsCache);
         evaluarNuevasEnCola(rentalsCache, 'rental');
       } catch (e) {
-        if (!silencioso) document.getElementById('tablaRentalOrdenes').innerHTML = `<tr><td colspan="12" style="text-align:center;color:red;padding:20px;">Error: ${e.message}</td></tr>`;
+        if (!silencioso) document.getElementById('tablaRentalOrdenes').innerHTML = `<tr><td colspan="12" style="text-align:center;color:red;padding:20px;">Error: ${esc(e.message)}</td></tr>`;
       }
     }
 

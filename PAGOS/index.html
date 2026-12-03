@@ -319,5 +319,93 @@
       else copyText(window.location.href, 'Enlace', document.querySelector('.socials button'));
     }
   </script>
+
+  <!-- ZG SESIÓN: barra con el usuario de la sesión compartida (cookie zg_cliente_v2 en .zonagsm.site, 5 h fijas) -->
+  <style>
+    .zg-session-bar { display: none; align-items: center; justify-content: center; gap: 7px; flex-wrap: wrap; margin: -8px auto 18px; padding: 6px 6px 6px 14px; width: fit-content; max-width: 100%; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 999px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06); font-size: 12.5px; color: #0f172a; }
+    .zg-session-bar.show { display: flex; }
+    .zg-session-user { font-weight: 800; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .zg-session-vip { background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 900; }
+    .zg-session-time { color: #64748b; font-size: 11px; font-weight: 600; }
+    .zg-session-exit { border: none; background: #f1f5f9; color: #334155; border-radius: 999px; padding: 5px 11px; font-size: 11px; font-weight: 800; cursor: pointer; }
+    .zg-session-exit:hover { background: #fee2e2; color: #b91c1c; }
+  </style>
+  <script>
+    (function () {
+      var COOKIE = "zg_cliente_v2";
+      var barra = null;
+      var habiaSesion = false;
+
+      function leerSesion() {
+        try {
+          var m = document.cookie.match(new RegExp("(?:^|; )" + COOKIE + "=([^;]*)"));
+          var s = m ? JSON.parse(decodeURIComponent(m[1])) : null;
+          if (!s || !s.expiresAt || Date.now() > Number(s.expiresAt)) return null;
+          var pin = String(s.pin || "").replace(/\D/g, "");
+          var cel = String(s.celular || "").replace(/\D/g, "");
+          if (pin.length !== 4 || cel.length !== 10) return null;
+          return s;
+        } catch (e) { return null; }
+      }
+
+      function borrarSesion() {
+        var h = location.hostname;
+        var dominio = (h === "zonagsm.site" || h.endsWith(".zonagsm.site")) ? "; Domain=.zonagsm.site" : "";
+        document.cookie = COOKIE + "=; Max-Age=0; Path=/" + dominio + (location.protocol === "https:" ? "; Secure" : "") + "; SameSite=Lax";
+      }
+
+      function tiempoRestante(ms) {
+        var min = Math.max(1, Math.ceil(ms / 60000));
+        var h = Math.floor(min / 60), m = min % 60;
+        if (!h) return m + " min";
+        return m ? (h + " h " + m + " min") : (h + " h");
+      }
+
+      function asegurarBarra() {
+        if (barra) return barra;
+        barra = document.createElement("div");
+        barra.className = "zg-session-bar";
+        barra.id = "zgSessionBar";
+        barra.innerHTML =
+          '<span aria-hidden="true">👤</span>' +
+          '<span class="zg-session-user"></span>' +
+          '<span class="zg-session-vip">👑 VIP</span>' +
+          '<span class="zg-session-time"></span>' +
+          '<button type="button" class="zg-session-exit">Salir</button>';
+        barra.querySelector(".zg-session-exit").addEventListener("click", function () {
+          borrarSesion();
+          refrescar();
+        });
+        var bio = document.querySelector(".content-box .bio") || document.querySelector(".bio");
+        if (bio && bio.parentNode) bio.parentNode.insertBefore(barra, bio.nextSibling);
+        else document.body.insertBefore(barra, document.body.firstChild);
+        return barra;
+      }
+
+      function refrescar() {
+        var s = leerSesion();
+        var b = asegurarBarra();
+        if (!s) {
+          b.classList.remove("show");
+          if (habiaSesion) {
+            habiaSesion = false;
+            if (typeof window.zgOnSesionCerrada === "function") window.zgOnSesionCerrada();
+          }
+          return;
+        }
+        habiaSesion = true;
+        b.querySelector(".zg-session-user").textContent = String(s.nombre || "").trim() || "Cliente";
+        b.querySelector(".zg-session-vip").style.display = Number(s.is_vip) === 1 ? "" : "none";
+        b.querySelector(".zg-session-time").textContent = "· quedan " + tiempoRestante(Number(s.expiresAt) - Date.now());
+        b.classList.add("show");
+      }
+
+      window.zgSesionRefresh = refrescar;
+      if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", refrescar);
+      else refrescar();
+      setInterval(refrescar, 30000);
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) refrescar(); });
+    })();
+  </script>
 </body>
 </html>

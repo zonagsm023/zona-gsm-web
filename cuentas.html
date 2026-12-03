@@ -1247,19 +1247,15 @@
     <form class="auth-card" onsubmit="handleLoginSubmit(event)">
       <div class="auth-header">
         <h2>Acceso • Zona GSM</h2>
-        <p>Ingresa usuario y contraseña para sincronizar en vivo con Cloudflare</p>
+        <p>Ingresa la clave de administrador para sincronizar en vivo con Cloudflare</p>
       </div>
-      <div class="auth-error" id="authError">Usuario o contraseña incorrectos.</div>
+      <div class="auth-error" id="authError">Clave incorrecta.</div>
       <div class="auth-field">
-        <label for="loginUser">Usuario</label>
-        <input type="text" id="loginUser" placeholder="Ej: admin" required autocomplete="username">
-      </div>
-      <div class="auth-field">
-        <label for="loginPass">Contraseña</label>
+        <label for="loginPass">Clave de administrador</label>
         <input type="password" id="loginPass" placeholder="••••••••" required autocomplete="current-password">
       </div>
-      <button type="submit" class="auth-submit">🔐 Ingresar al Sistema</button>
-      <div class="auth-hint">Credenciales iniciales: <strong>admin</strong> / <strong>zonagsm2026</strong></div>
+      <button type="submit" class="auth-submit" id="authSubmitBtn">🔐 Ingresar al Sistema</button>
+      <div class="auth-hint">Es la misma clave del panel admin (la valida el Worker).</div>
     </form>
   </div>
 
@@ -2078,17 +2074,7 @@
           </div>
           <div class="auth-field">
             <label>Token de Sincronización (clave de administrador)</label>
-            <input type="text" id="cfgSyncToken" placeholder="Pega aquí tu ADMIN_TOKEN">
-          </div>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-            <div class="auth-field">
-              <label>Usuario de Ingreso</label>
-              <input type="text" id="cfgAuthUser">
-            </div>
-            <div class="auth-field">
-              <label>Contraseña de Ingreso</label>
-              <input type="text" id="cfgAuthPass">
-            </div>
+            <input type="password" id="cfgSyncToken" placeholder="Pega aquí tu ADMIN_TOKEN" autocomplete="off">
           </div>
           <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:8px;">
             <button type="button" class="btn-action btn-secondary" onclick="closeCloudSyncModal()">Cancelar</button>
@@ -3574,10 +3560,70 @@
     let cloudPollTimer = null;
     let isPullingCloud = false;
 
+    // ---- Datos que llegan de la web (Worker o enlaces): limpiar antes de guardarlos o mostrarlos ----
+    function escHtml(v) {
+      return String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+    function limpiarTextoWeb(v) {
+      return String(v ?? '').replace(/[<>"'`]/g, '').trim();
+    }
+    function limpiarObjetoWeb(obj) {
+      const out = {};
+      Object.keys(obj || {}).forEach(k => {
+        out[k] = (typeof obj[k] === 'string') ? limpiarTextoWeb(obj[k]) : obj[k];
+      });
+      return out;
+    }
+    // Los precios de la web vienen en pesos con punto de miles ("$25.000", "$12.300 COP").
+    // parseNum los leía como 25 y 12,3; aquí se toman solo los dígitos.
+    function parsePrecioWeb(v) {
+      if (typeof v === 'number') return v;
+      const digitos = String(v ?? '').replace(/\D/g, '');
+      return digitos ? Number(digitos) : 0;
+    }
+
+    // Corrige una sola vez lo que ya se importó con el precio mal leído y limpia textos raros
+    function migrarDatosWebV2() {
+      ensureExtendedState();
+      if (appState.migracionWebV2) return;
+      const corregirVenta = (r) => {
+        const v = Number(r.venta);
+        if (v > 0 && v < 1000) r.venta = Math.round(v * 1000);
+      };
+      const limpiarFila = (r) => {
+        Object.keys(r).forEach(k => {
+          if (typeof r[k] === 'string' && /[<>"'`]/.test(r[k])) r[k] = limpiarTextoWeb(r[k]);
+        });
+      };
+      (appState.noRegistros || []).forEach(r => {
+        if (!r) return;
+        if (r.proveedor === 'Web Cloudflare') corregirVenta(r);
+        limpiarFila(r);
+      });
+      (appState.esim || []).forEach(r => {
+        if (!r) return;
+        if (r.esim === 'E-SIM WEB' || /Cant: \d+/.test(String(r.esim || ''))) corregirVenta(r);
+        limpiarFila(r);
+      });
+      (appState.solicitudesWeb || []).forEach(s => {
+        if (!s) return;
+        const v = parsePrecioWeb(s.venta);
+        if (v > 0 && v < 1000) s.venta = fmtCOP(v * 1000);
+        limpiarFila(s);
+      });
+      (appState.clientesFijos || []).forEach(c => c && limpiarFila(c));
+      appState.migracionWebV2 = true;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+    }
+
     function ensureExtendedState() {
-      if (!appState.auth) {
-        appState.auth = { user: 'admin', pass: 'zonagsm2026' };
-      }
+      // Antes había usuario/clave guardados aquí en texto plano. Ahora la clave la valida el Worker.
+      if (appState.auth) delete appState.auth;
       if (!appState.cloud) {
         appState.cloud = { workerUrl: DEFAULT_WORKER_URL, token: '', lastSync: '' };
       } else if (!appState.cloud.workerUrl) {
@@ -3604,20 +3650,36 @@
       }
     }
 
-    function handleLoginSubmit(e) {
+    // Login real: la clave de administrador se comprueba en el Worker (igual que admin.html)
+    async function handleLoginSubmit(e) {
       e.preventDefault();
       ensureExtendedState();
-      const u = (document.getElementById('loginUser').value || '').trim();
       const p = (document.getElementById('loginPass').value || '').trim();
       const errEl = document.getElementById('authError');
+      const btn = document.getElementById('authSubmitBtn');
+      if (!p) return;
 
-      if (u === appState.auth.user && p === appState.auth.pass) {
-        sessionStorage.setItem(AUTH_SESSION_KEY, 'true');
-        if (errEl) errEl.style.display = 'none';
-        document.getElementById('authOverlay').classList.add('unlocked');
-        pullFromCloudflare(true);
-      } else {
-        if (errEl) errEl.style.display = 'block';
+      const baseUrl = (appState.cloud.workerUrl || DEFAULT_WORKER_URL).replace(/\/+$/, '');
+      const textoBtn = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = 'Verificando...'; }
+      try {
+        const r = await fetch(baseUrl + '?action=admin_check', { headers: { 'Authorization': 'Bearer ' + p } });
+        const d = await r.json();
+        if (d && d.success) {
+          appState.cloud.token = p;   // la misma clave sirve para sincronizar
+          saveState();
+          sessionStorage.setItem(AUTH_SESSION_KEY, 'true');
+          if (errEl) errEl.style.display = 'none';
+          document.getElementById('loginPass').value = '';
+          document.getElementById('authOverlay').classList.add('unlocked');
+          pullFromCloudflare(true);
+        } else {
+          if (errEl) { errEl.textContent = 'Clave incorrecta.'; errEl.style.display = 'block'; }
+        }
+      } catch (err) {
+        if (errEl) { errEl.textContent = 'No se pudo conectar con el servidor.'; errEl.style.display = 'block'; }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = textoBtn; }
       }
     }
 
@@ -3625,8 +3687,6 @@
       ensureExtendedState();
       document.getElementById('cfgWorkerUrl').value = appState.cloud.workerUrl || DEFAULT_WORKER_URL;
       document.getElementById('cfgSyncToken').value = appState.cloud.token || '';
-      document.getElementById('cfgAuthUser').value = appState.auth.user || 'admin';
-      document.getElementById('cfgAuthPass').value = appState.auth.pass || 'zonagsm2026';
       document.getElementById('cloudSyncModal').style.display = 'flex';
     }
 
@@ -3639,10 +3699,6 @@
       const rawUrl = (document.getElementById('cfgWorkerUrl').value || '').trim().replace(/\/+$/, '');
       appState.cloud.workerUrl = rawUrl || DEFAULT_WORKER_URL;
       appState.cloud.token = (document.getElementById('cfgSyncToken').value || '').trim();
-      const newUser = (document.getElementById('cfgAuthUser').value || '').trim();
-      const newPass = (document.getElementById('cfgAuthPass').value || '').trim();
-      if (newUser) appState.auth.user = newUser;
-      if (newPass) appState.auth.pass = newPass;
       saveState();
       closeCloudSyncModal();
       startCloudPolling();
@@ -3712,7 +3768,8 @@
         if (resClients.ok) {
           const dataCli = await resClients.json();
           if (dataCli && dataCli.success && Array.isArray(dataCli.clientes)) {
-            for (const c of dataCli.clientes) {
+            for (const cRaw of dataCli.clientes) {
+              const c = limpiarObjetoWeb(cRaw);
               const nombre = String(c.nombre || '').trim();
               const cel = String(c.celular || '').trim();
               if (!nombre && !cel) continue;
@@ -3738,7 +3795,8 @@
         if (resOrders.ok) {
           const dataOrd = await resOrders.json();
           if (dataOrd && dataOrd.success && Array.isArray(dataOrd.ordenes)) {
-            for (const o of dataOrd.ordenes) {
+            for (const oRaw of dataOrd.ordenes) {
+              const o = limpiarObjetoWeb(oRaw);
               if (!o.numero_orden) continue;
               const extKey = 'ORD:' + o.numero_orden;
               if (importedSet.has(extKey)) continue;
@@ -3746,7 +3804,7 @@
               const matched = resolveFixedClient(o.nombre) || resolveFixedClient(o.celular);
               const clienteFinal = matched ? matched.nombre : (String(o.nombre || '').trim() || String(o.celular || 'Cliente Web'));
               const fechaStr = o.fecha ? String(o.fecha).slice(0, 10) : new Date().toISOString().slice(0, 10);
-              const ventaNum = parseNum(o.precio);
+              const ventaNum = parsePrecioWeb(o.precio);
 
               // Insertar en primera fila vacía o al inicio
               const newRow = {
@@ -3786,7 +3844,8 @@
         if (resEsim.ok) {
           const dataEsim = await resEsim.json();
           if (dataEsim && dataEsim.success && Array.isArray(dataEsim.ordenes)) {
-            for (const e of dataEsim.ordenes) {
+            for (const eRaw of dataEsim.ordenes) {
+              const e = limpiarObjetoWeb(eRaw);
               if (!e.numero_orden) continue;
               const extKey = 'ESIM:' + e.numero_orden;
               if (importedSet.has(extKey)) continue;
@@ -3794,7 +3853,7 @@
               const matched = resolveFixedClient(e.nombre) || resolveFixedClient(e.celular);
               const clienteFinal = matched ? matched.nombre : (String(e.nombre || '').trim() || String(e.celular || 'Cliente Web'));
               const fechaStr = e.fecha ? String(e.fecha).slice(0, 10) : new Date().toISOString().slice(0, 10);
-              const ventaNum = parseNum(e.precio);
+              const ventaNum = parsePrecioWeb(e.precio);
               const detalleEsim = [e.numero_esim, e.cantidad ? ('Cant: ' + e.cantidad) : ''].filter(Boolean).join(' · ') || 'E-SIM WEB';
 
               const newEsimRow = {
@@ -3904,10 +3963,10 @@
         const tr = document.createElement('tr');
         tr.style.height = '28px';
         tr.innerHTML = `
-          <td class="formula-cell text-left" style="font-weight:700;">${fc.nombre} <span class="fixed-client-badge">FIJO</span></td>
-          <td class="formula-cell text-left">${fc.alias || '-'}</td>
-          <td class="formula-cell text-center">${fc.operador || '-'}</td>
-          <td class="formula-cell text-left">${[fc.tarifa, fc.notas].filter(Boolean).join(' • ') || '-'}</td>
+          <td class="formula-cell text-left" style="font-weight:700;">${escHtml(fc.nombre)} <span class="fixed-client-badge">FIJO</span></td>
+          <td class="formula-cell text-left">${escHtml(fc.alias || '-')}</td>
+          <td class="formula-cell text-center">${escHtml(fc.operador || '-')}</td>
+          <td class="formula-cell text-left">${escHtml([fc.tarifa, fc.notas].filter(Boolean).join(' • ') || '-')}</td>
           <td class="formula-cell text-center">${fmtNum(countServ)}</td>
           <td class="formula-cell text-center"><button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:10px;" onclick="deleteFixedClient(${idx})">Eliminar</button></td>
         `;
@@ -3919,6 +3978,7 @@
 
     function ingestWebRequest(payload) {
       ensureExtendedState();
+      payload = limpiarObjetoWeb(payload);
       const tipo = (payload.tipo || 'NO_REGISTRO').toUpperCase();
       const fecha = payload.fecha || new Date().toISOString().slice(0, 10);
       const rawCliente = (payload.cliente || '').trim();
@@ -3980,13 +4040,13 @@
         const tr = document.createElement('tr');
         tr.style.height = '28px';
         tr.innerHTML = `
-          <td class="formula-cell text-center">${s.fechaHora}</td>
-          <td class="formula-cell text-center" style="font-weight:700;">${s.destino}</td>
-          <td class="formula-cell text-left">${s.cliente} ${s.isFixed ? '<span class="fixed-client-badge">FIJO</span>' : ''}</td>
-          <td class="formula-cell text-left">${s.detalle}</td>
-          <td class="formula-cell text-center">${s.operador || '-'}</td>
-          <td class="formula-cell text-right">${s.venta}</td>
-          <td class="formula-cell text-center status-pagado">${s.estado}</td>
+          <td class="formula-cell text-center">${escHtml(s.fechaHora)}</td>
+          <td class="formula-cell text-center" style="font-weight:700;">${escHtml(s.destino)}</td>
+          <td class="formula-cell text-left">${escHtml(s.cliente)} ${s.isFixed ? '<span class="fixed-client-badge">FIJO</span>' : ''}</td>
+          <td class="formula-cell text-left">${escHtml(s.detalle)}</td>
+          <td class="formula-cell text-center">${escHtml(s.operador || '-')}</td>
+          <td class="formula-cell text-right">${escHtml(s.venta)}</td>
+          <td class="formula-cell text-center status-pagado">${escHtml(s.estado)}</td>
         `;
         tbody.appendChild(tr);
       });
@@ -3996,6 +4056,11 @@
     function checkUrlAutoWebIntake() {
       const params = new URLSearchParams(window.location.search);
       const webTipo = params.get('web_tipo');
+      if (!webTipo) return;
+      // Quitar los datos de la URL para que recargar la página no los vuelva a añadir
+      try { history.replaceState(null, '', window.location.pathname + window.location.hash); } catch (e) {}
+      // Solo se aceptan si ya iniciaste sesión: un enlace de otra persona no puede meter datos en tus cuentas
+      if (sessionStorage.getItem(AUTH_SESSION_KEY) !== 'true') return;
       if (webTipo) {
         ingestWebRequest({
           tipo: webTipo,
@@ -4016,6 +4081,7 @@
       applyInvertPanelsState();
       applySavedSidebarState();
       applyWeeklyToggleState();
+      migrarDatosWebV2();
       renderAll();
       checkUrlAutoWebIntake();
       initColumnResizers();
