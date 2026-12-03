@@ -181,8 +181,8 @@
 
   <div id="loginBox" class="login-box">
     <h2 style="margin-top: 0; color: #0f172a;">Zona GSM Admin</h2>
-    <input type="text" id="userInput" placeholder="Usuario" value="admin">
-    <input type="password" id="passwordInput" placeholder="Contraseña" value="admin">
+    <input type="text" id="userInput" placeholder="Usuario" autocomplete="username">
+    <input type="password" id="passwordInput" placeholder="Clave de administrador" autocomplete="current-password">
     <button onclick="login()">Ingresar</button>
   </div>
 
@@ -595,26 +595,53 @@
       }, 8000);
     }
 
-    function login() {
-      desbloquearAudioYVoz();
-      const u = document.getElementById('userInput').value;
-      const p = document.getElementById('passwordInput').value;
-      if (u === 'admin' && p === 'admin') {
-        document.getElementById('loginBox').style.display = 'none';
-        document.getElementById('adminPanel').style.display = 'block';
-        localStorage.setItem('zg_admin_logged', 'true');
-        recargarTodo();
-        iniciarMonitoreoOrdenes();
-      } else {
-        alert("Usuario o contraseña incorrectos");
-      }
+    // ---- Autenticación real (la clave vive en el Worker: ADMIN_TOKEN) ----
+    function adminToken() { return localStorage.getItem('zg_admin_token') || ''; }
+    function adminHeaders(extra) { return Object.assign({ 'Authorization': 'Bearer ' + adminToken() }, extra || {}); }
+    function cerrarSesionAdmin() {
+      localStorage.removeItem('zg_admin_token');
+      localStorage.removeItem('zg_admin_logged');
+      location.reload();
     }
-
-    if (localStorage.getItem('zg_admin_logged') === 'true') {
+    async function adminGet(action) {
+      const r = await fetch(WORKER_URL + '?action=' + action, { headers: adminHeaders() });
+      if (r.status === 401) { cerrarSesionAdmin(); throw new Error('Sesión vencida'); }
+      return r.json();
+    }
+    async function adminPost(body) {
+      const r = await fetch(WORKER_URL, { method: 'POST', headers: adminHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
+      if (r.status === 401) { cerrarSesionAdmin(); throw new Error('Sesión vencida'); }
+      return r.json();
+    }
+    function abrirPanelAdmin() {
       document.getElementById('loginBox').style.display = 'none';
       document.getElementById('adminPanel').style.display = 'block';
       recargarTodo();
       iniciarMonitoreoOrdenes();
+    }
+    async function login() {
+      desbloquearAudioYVoz();
+      const p = document.getElementById('passwordInput').value.trim();
+      if (!p) { alert('Escribe la clave de administrador'); return; }
+      try {
+        const r = await fetch(WORKER_URL + '?action=admin_check', { headers: { 'Authorization': 'Bearer ' + p } });
+        const d = await r.json();
+        if (d.success) {
+          localStorage.setItem('zg_admin_token', p);
+          abrirPanelAdmin();
+        } else {
+          alert('Clave incorrecta');
+        }
+      } catch (e) {
+        alert('No se pudo conectar con el servidor');
+      }
+    }
+
+    if (adminToken()) {
+      fetch(WORKER_URL + '?action=admin_check', { headers: adminHeaders() })
+        .then(r => r.json())
+        .then(d => { if (d.success) abrirPanelAdmin(); else cerrarSesionAdmin(); })
+        .catch(() => {});
     }
 
     function showTab(tabName) {
@@ -1040,12 +1067,7 @@
 
     async function toggleVip(id, nuevoEstado) {
       try {
-        const res = await fetch(WORKER_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'toggle_vip', id: id, is_vip: nuevoEstado, admin_token: 'admin' })
-        });
-        const data = await res.json();
+        const data = await adminPost({ action: 'toggle_vip', id: id, is_vip: nuevoEstado });
         if (data.success) {
           clientesCache = clientesCache.map(c => String(c.id) === String(id) ? { ...c, is_vip: data.is_vip } : c);
           renderClientes(clientesCache);
@@ -1062,8 +1084,7 @@
       const tbody = document.getElementById('tablaClientes');
       tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 20px;">Cargando...</td></tr>';
       try {
-        const res = await fetch(WORKER_URL + "?action=get_clients");
-        const data = await res.json();
+        const data = await adminGet('get_clients');
         if (data.success) {
           clientesCache = data.clientes || [];
           poblarFiltroClientes();
@@ -1074,7 +1095,159 @@
       }
     }
 
-    // ... (cambiarEstado, cambiarEstadoEsim, cambiarEstadoRent iguales) ...
+    // ---- Carga de órdenes ----
+    async function cargarOrdenes(silencioso) {
+      try {
+        const d = await adminGet('get_orders');
+        if (!d.success) throw new Error(d.error);
+        const nuevo = d.ordenes || [];
+        const cambio = !silencioso || JSON.stringify(nuevo) !== JSON.stringify(ordenesCache);
+        ordenesCache = nuevo;
+        if (cambio) renderOrdenes(ordenesCache);
+        evaluarNuevasEnCola(ordenesCache, 'orden');
+      } catch (e) {
+        if (!silencioso) document.getElementById('tablaOrdenes').innerHTML = `<tr><td colspan="11" style="text-align:center;color:red;padding:20px;">Error: ${e.message}</td></tr>`;
+      }
+    }
+    async function cargarEsimOrdenes(silencioso) {
+      try {
+        const d = await adminGet('get_esim_orders');
+        if (!d.success) throw new Error(d.error);
+        const nuevo = d.ordenes || [];
+        const cambio = !silencioso || JSON.stringify(nuevo) !== JSON.stringify(esimCache);
+        esimCache = nuevo;
+        if (cambio) renderEsimOrdenes(esimCache);
+        evaluarNuevasEnCola(esimCache, 'esim');
+      } catch (e) {
+        if (!silencioso) document.getElementById('tablaEsimOrdenes').innerHTML = `<tr><td colspan="12" style="text-align:center;color:red;padding:20px;">Error: ${e.message}</td></tr>`;
+      }
+    }
+    async function cargarRentalOrdenes(silencioso) {
+      try {
+        const d = await adminGet('get_rental_orders');
+        if (!d.success) throw new Error(d.error);
+        const nuevo = d.ordenes || [];
+        const cambio = !silencioso || JSON.stringify(nuevo) !== JSON.stringify(rentalsCache);
+        rentalsCache = nuevo;
+        if (cambio) renderRentalOrdenes(rentalsCache);
+        evaluarNuevasEnCola(rentalsCache, 'rental');
+      } catch (e) {
+        if (!silencioso) document.getElementById('tablaRentalOrdenes').innerHTML = `<tr><td colspan="12" style="text-align:center;color:red;padding:20px;">Error: ${e.message}</td></tr>`;
+      }
+    }
+
+    // ---- Cambios de estado y pago ----
+    async function enviarAccion(body, recarga) {
+      try {
+        const d = await adminPost(body);
+        if (!d.success) alert('Error: ' + (d.error || 'No se pudo guardar'));
+      } catch (e) {
+        alert('Error de conexión: ' + e.message);
+      }
+      await recarga(true);
+    }
+    function cambiarEstado(n, estado) { return enviarAccion({ action: 'update_status', numero_orden: n, estado }, cargarOrdenes); }
+    function cambiarEstadoEsim(n, estado) { return enviarAccion({ action: 'update_esim_status', numero_orden: n, estado }, cargarEsimOrdenes); }
+    function cambiarEstadoRent(n, estado) { return enviarAccion({ action: 'update_rental_status', numero_orden: n, estado }, cargarRentalOrdenes); }
+    function cambiarPago(n, pago) { guardarEstadoPagoLocal(n, pago); return enviarAccion({ action: 'update_payment', numero_orden: n, pago }, cargarOrdenes); }
+    function cambiarPagoEsim(n, pago) { guardarEstadoPagoLocal(n, pago); return enviarAccion({ action: 'update_esim_payment', numero_orden: n, pago }, cargarEsimOrdenes); }
+    function cambiarPagoRent(n, pago) { guardarEstadoPagoLocal(n, pago); return enviarAccion({ action: 'update_rental_payment', numero_orden: n, pago }, cargarRentalOrdenes); }
+
+    // ---- Eliminar ----
+    function eliminarOrden(n) { if (confirm('¿Eliminar la orden ' + n + '?')) return enviarAccion({ action: 'delete_order', numero_orden: n }, cargarOrdenes); }
+    function eliminarEsimOrden(n) { if (confirm('¿Eliminar la orden ' + n + '?')) return enviarAccion({ action: 'delete_esim_order', numero_orden: n }, cargarEsimOrdenes); }
+    function eliminarRentOrden(n) { if (confirm('¿Eliminar la orden ' + n + '?')) return enviarAccion({ action: 'delete_rental_order', numero_orden: n }, cargarRentalOrdenes); }
+    async function eliminarCliente(id, nombre) {
+      if (!confirm('¿Eliminar al cliente ' + nombre + '?')) return;
+      try {
+        const d = await adminPost({ action: 'delete_client', id });
+        if (!d.success) alert('Error: ' + (d.error || 'No se pudo eliminar'));
+      } catch (e) { alert('Error de conexión: ' + e.message); }
+      cargarClientes();
+    }
+
+    // ---- Entrega de E-SIM ----
+    function openDeliverEsimModal(n) {
+      esimAEntregar = esimCache.find(o => o.numero_orden === n) || { numero_orden: n };
+      deliverQrBase64 = null;
+      document.getElementById('deliverEsimTitle').textContent = '📲 Entregar E-SIM ' + n;
+      document.getElementById('deliverEsimNumber').value = esimAEntregar.numero_esim || '';
+      document.getElementById('deliverEsimQrUrl').value = esimAEntregar.qr_url || '';
+      document.getElementById('deliverEsimQrFile').value = '';
+      document.getElementById('deliverQrPreview').style.display = 'none';
+      document.getElementById('deliverEsimStatus').value = 'Exitoso';
+      document.getElementById('deliverEsimOverlay').classList.add('open');
+    }
+    function closeDeliverEsimModal() {
+      document.getElementById('deliverEsimOverlay').classList.remove('open');
+      esimAEntregar = null; deliverQrBase64 = null;
+    }
+    function previewDeliverQr(input) {
+      const prev = document.getElementById('deliverQrPreview');
+      const file = input.files && input.files[0];
+      if (!file) { deliverQrBase64 = null; prev.style.display = 'none'; return; }
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const max = 1000, k = Math.min(1, max / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          deliverQrBase64 = c.toDataURL('image/jpeg', 0.88);
+          prev.src = deliverQrBase64; prev.style.display = 'block';
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+    async function guardarEntregaEsim() {
+      if (!esimAEntregar) return;
+      const btn = document.getElementById('btnSaveDeliverEsim');
+      btn.disabled = true;
+      try {
+        const d = await adminPost({
+          action: 'deliver_esim',
+          numero_orden: esimAEntregar.numero_orden,
+          numero_esim: document.getElementById('deliverEsimNumber').value.trim(),
+          qr_url: document.getElementById('deliverEsimQrUrl').value.trim(),
+          qrBase64: deliverQrBase64,
+          estado: document.getElementById('deliverEsimStatus').value
+        });
+        if (d.success) { closeDeliverEsimModal(); await cargarEsimOrdenes(false); }
+        else alert('Error: ' + (d.error || 'No se pudo guardar la entrega'));
+      } catch (e) { alert('Error de conexión: ' + e.message); }
+      finally { btn.disabled = false; }
+    }
+
+    // ---- Entrega de Renta ----
+    function openDeliverRentModal(n) {
+      rentAEntregar = rentalsCache.find(o => o.numero_orden === n) || { numero_orden: n };
+      document.getElementById('deliverRentTitle').textContent = '🔑 Entregar Renta ' + n;
+      document.getElementById('deliverRentCredentials').value = rentAEntregar.credenciales || '';
+      document.getElementById('deliverRentStatus').value = 'Exitoso';
+      document.getElementById('deliverRentOverlay').classList.add('open');
+    }
+    function closeDeliverRentModal() {
+      document.getElementById('deliverRentOverlay').classList.remove('open');
+      rentAEntregar = null;
+    }
+    async function guardarEntregaRent() {
+      if (!rentAEntregar) return;
+      const btn = document.getElementById('btnSaveDeliverRent');
+      btn.disabled = true;
+      try {
+        const d = await adminPost({
+          action: 'deliver_rental',
+          numero_orden: rentAEntregar.numero_orden,
+          credenciales: document.getElementById('deliverRentCredentials').value.trim(),
+          estado: document.getElementById('deliverRentStatus').value
+        });
+        if (d.success) { closeDeliverRentModal(); await cargarRentalOrdenes(false); }
+        else alert('Error: ' + (d.error || 'No se pudo guardar la entrega'));
+      } catch (e) { alert('Error de conexión: ' + e.message); }
+      finally { btn.disabled = false; }
+    }
   </script>
 </body>
 </html>

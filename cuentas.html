@@ -2077,8 +2077,8 @@
             <input type="text" id="cfgWorkerUrl" placeholder="https://telegram-zonagsm.zonagsm023.workers.dev">
           </div>
           <div class="auth-field">
-            <label>Token de Sincronización (Opcional)</label>
-            <input type="text" id="cfgSyncToken" placeholder="Opcional">
+            <label>Token de Sincronización (clave de administrador)</label>
+            <input type="text" id="cfgSyncToken" placeholder="Pega aquí tu ADMIN_TOKEN">
           </div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
             <div class="auth-field">
@@ -3695,11 +3695,15 @@
       isPullingCloud = true;
 
       try {
+        const authOpts = { headers: { 'Authorization': 'Bearer ' + (appState.cloud.token || '') } };
         const [resOrders, resEsim, resClients] = await Promise.all([
-          fetch(baseUrl + '?action=get_orders'),
-          fetch(baseUrl + '?action=get_esim_orders'),
-          fetch(baseUrl + '?action=get_clients')
+          fetch(baseUrl + '?action=get_orders', authOpts),
+          fetch(baseUrl + '?action=get_esim_orders', authOpts),
+          fetch(baseUrl + '?action=get_clients', authOpts)
         ]);
+        if (resOrders.status === 401 && typeof showToast === 'function') {
+          showToast('Sincronización: falta o es incorrecto el token (Configuración de nube)');
+        }
 
         let changed = false;
         const importedSet = new Set(appState.importedOrderKeys);
