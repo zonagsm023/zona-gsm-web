@@ -1231,19 +1231,37 @@
       if (!esimAEntregar) return;
       const btn = document.getElementById('btnSaveDeliverEsim');
       btn.disabled = true;
+      const textoOriginal = btn.textContent;
+      const datos = {
+        action: 'deliver_esim',
+        numero_orden: esimAEntregar.numero_orden,
+        numero_esim: document.getElementById('deliverEsimNumber').value.trim(),
+        qr_url: document.getElementById('deliverEsimQrUrl').value.trim(),
+        qrBase64: deliverQrBase64,
+        estado: document.getElementById('deliverEsimStatus').value
+      };
+      const esErrorImgbb = (d) => /imgbb|503|502|504/i.test(String(d && d.error || ''));
       try {
-        const d = await adminPost({
-          action: 'deliver_esim',
-          numero_orden: esimAEntregar.numero_orden,
-          numero_esim: document.getElementById('deliverEsimNumber').value.trim(),
-          qr_url: document.getElementById('deliverEsimQrUrl').value.trim(),
-          qrBase64: deliverQrBase64,
-          estado: document.getElementById('deliverEsimStatus').value
-        });
+        // imgbb a veces responde 503 por unos segundos: se reintenta solo
+        let d = null;
+        for (let intento = 1; intento <= 3; intento++) {
+          btn.textContent = intento === 1 ? 'Guardando...' : 'Reintentando (' + intento + '/3)...';
+          d = await adminPost(datos);
+          if (d.success || !datos.qrBase64 || !esErrorImgbb(d)) break;
+          await new Promise(r => setTimeout(r, 2500));
+        }
+        if (!d.success && datos.qrBase64 && esErrorImgbb(d)) {
+          const sinImagen = confirm('El servicio de imágenes (imgbb) no está respondiendo: ' + (d.error || '') +
+            '\n\n¿Guardar la entrega SIN la imagen del QR? El número de la eSIM y el enlace sí se guardan.');
+          if (sinImagen) {
+            btn.textContent = 'Guardando sin imagen...';
+            d = await adminPost(Object.assign({}, datos, { qrBase64: null }));
+          }
+        }
         if (d.success) { closeDeliverEsimModal(); await cargarEsimOrdenes(false); }
         else alert('Error: ' + (d.error || 'No se pudo guardar la entrega'));
       } catch (e) { alert('Error de conexión: ' + e.message); }
-      finally { btn.disabled = false; }
+      finally { btn.disabled = false; btn.textContent = textoOriginal; }
     }
 
     // ---- Entrega de Renta ----
