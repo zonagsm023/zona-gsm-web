@@ -721,26 +721,25 @@
       }, 1400);
     });
 
-    async function cargarClientesDesdeNube() {
-      try {
-        const res = await fetch(`${WORKER_URL}?action=get_clients`);
-        const data = await res.json();
-        if (data.success && Array.isArray(data.clientes)) {
-          dbClientesNube = data.clientes;
-        }
-      } catch (err) {
-        console.error("No se pudieron cargar los clientes desde la nube:", err);
-      }
-    }
+    async function cargarClientesDesdeNube() { /* ya no se descarga la lista de clientes */ }
 
     async function consultarClienteEnNube(pin, celular = null) {
-      await cargarClientesDesdeNube();
-      if (celular) {
-        return dbClientesNube.find(
-          c => String(c.pin) === String(pin) && String(c.celular) === String(celular)
-        ) || null;
+      try {
+        const body = celular
+          ? { action: 'login_client', pin: String(pin), celular: String(celular) }
+          : { action: 'pin_exists', pin: String(pin) };
+        const res = await fetch(WORKER_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (celular) return (data.success && data.cliente) ? data.cliente : null;
+        return (data.success && data.exists) ? { pin: String(pin) } : null;
+      } catch (err) {
+        console.error('No se pudo verificar el cliente:', err);
+        return null;
       }
-      return dbClientesNube.find(c => String(c.pin) === String(pin)) || null;
     }
 
     /* --- COPIAR CANALES DE PAGO, LLAVE Y QR --- */
@@ -1476,35 +1475,13 @@
       const ordersList = document.getElementById('clientOrdersList');
       const countBadge = document.getElementById('clientOrdersCount');
       try {
-        const res = await fetch(`${WORKER_URL}?action=get_client_orders&pin=${activeClientPin}&celular=${activeClientPhone}`);
+        const res = await fetch(`${WORKER_URL}?action=get_client_orders&pin=${encodeURIComponent(activeClientPin)}&celular=${encodeURIComponent(activeClientPhone)}`);
         const data = await res.json();
 
         let historial = [];
         if (data.success && Array.isArray(data.ordenes)) {
           historial = [...data.ordenes];
         }
-
-        try {
-          const resAll = await fetch(`${WORKER_URL}?action=get_orders`);
-          const dataAll = await resAll.json();
-          if (dataAll.success && Array.isArray(dataAll.ordenes)) {
-            const coinciden = dataAll.ordenes.filter(o =>
-              (activeClientPhone && String(o.celular || '') === String(activeClientPhone)) ||
-              (activeClientPin && String(o.pin || '') === String(activeClientPin))
-            );
-            if (coinciden.length > historial.length) {
-              historial = [...coinciden];
-            } else if (coinciden.length > 0) {
-              const mapaPorOrden = new Map();
-              historial.forEach(item => mapaPorOrden.set(item.numero_orden, item));
-              coinciden.forEach(item => {
-                const prev = mapaPorOrden.get(item.numero_orden) || {};
-                mapaPorOrden.set(item.numero_orden, { ...prev, ...item });
-              });
-              historial = Array.from(mapaPorOrden.values());
-            }
-          }
-        } catch (e) {}
 
         if (!data.success && historial.length === 0) {
           ordersList.innerHTML = `<p style="text-align:center; color:#dc2626; font-size:13px;">Error: ${data.error || 'No se pudo consultar el historial'}</p>`;
