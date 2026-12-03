@@ -220,7 +220,7 @@
     <div class="loader-circle-wrap">
       <div class="loader-ring-2"></div>
       <div class="loader-ring"></div>
-      <div class="avatar"><img src="logo.png" alt="Zona GSM" class="avatar-img" onerror="handleLogoError(this)" /></div>
+      <div class="avatar"><img src="logo_favicon.jpg?v=3" alt="Zona GSM" class="avatar-img" onerror="handleLogoError(this)" /></div>
     </div>
   </div>
 
@@ -238,7 +238,7 @@
     <div class="avatar-wrapper">
       <div class="pulse-ring ring-2"></div>
       <div class="pulse-ring ring-1"></div>
-      <div class="avatar"><img src="logo.png" alt="Zona GSM" class="avatar-img" onerror="handleLogoError(this)" /></div>
+      <div class="avatar"><img src="logo_favicon.jpg?v=3" alt="Zona GSM" class="avatar-img" onerror="handleLogoError(this)" /></div>
     </div>
 
     <div class="content-box">
@@ -464,7 +464,7 @@
   <script>
     const WORKER_URL = "https://telegram-zonagsm.zonagsm023.workers.dev";
     const PIN_SESSION_KEY = "zg_rent_pin_session_v1";
-    const SESSION_DURATION_MS = 60 * 60 * 1000;
+    const SESSION_DURATION_MS = 5 * 60 * 60 * 1000; // 5 horas (compartida)
     const NEQUI_NUMBER = "3226108075";
     const NEQUI_KEY = "@NEQUIVIC7388";
 
@@ -542,10 +542,6 @@
     }
 
     // === VIP: helpers ===
-    function esSesionVip() {
-      const s = obtenerSesionPinActiva();
-      return !!(s && s.is_vip === 1);
-    }
 
     function calcToolPriceCop(finalUsd) {
       const rawCop = finalUsd * currentUsdToCop;
@@ -555,44 +551,68 @@
     }
     // === FIN VIP helpers ===
 
-    function guardarSesionPin(pin, celular, nombre = "", isVip = 0) {
+    function guardarSesionPin(pin, celular, nombre, isVip) {
+      // Sesión compartida entre registros., esim. y rentas. (cookie en .zonagsm.site, 5 h)
       const cleanPin = String(pin || "").replace(/\D/g, "");
       const cleanPhone = String(celular || "").replace(/\D/g, "");
       if (cleanPin.length !== 4 || cleanPhone.length !== 10) return;
-      try {
-        localStorage.setItem(PIN_SESSION_KEY, JSON.stringify({
-          pin: cleanPin,
-          celular: cleanPhone,
-          nombre: String(nombre || "").trim(),
-          is_vip: Number(isVip) === 1 ? 1 : 0,
-          expiresAt: Date.now() + SESSION_DURATION_MS,
-        }));
-      } catch (e) {}
+      const previa = obtenerSesionPinActiva();
+      const mismo = !!(previa && previa.pin === cleanPin && previa.celular === cleanPhone);
+      const payload = {
+        pin: cleanPin,
+        celular: cleanPhone,
+        nombre: String(nombre || "").trim() || (mismo ? previa.nombre : ""),
+        is_vip: (isVip === undefined || isVip === null) ? (mismo ? previa.is_vip : 0) : (Number(isVip) === 1 ? 1 : 0),
+        expiresAt: Date.now() + SESSION_DURATION_MS
+      };
+      zgEscribirCookie(payload, SESSION_DURATION_MS / 1000);
     }
 
     function obtenerSesionPinActiva() {
-      try {
-        const raw = localStorage.getItem(PIN_SESSION_KEY);
-        if (!raw) return null;
-        const sesion = JSON.parse(raw);
-        if (!sesion || !sesion.expiresAt || Date.now() > Number(sesion.expiresAt)) {
-          localStorage.removeItem(PIN_SESSION_KEY);
-          return null;
-        }
-        const pin = String(sesion.pin || "").replace(/\D/g, "");
-        const celular = String(sesion.celular || "").replace(/\D/g, "");
-        if (pin.length !== 4 || celular.length !== 10) return null;
-        return {
-          pin,
-          celular,
-          nombre: String(sesion.nombre || "").trim(),
-          is_vip: Number(sesion.is_vip) === 1 ? 1 : 0,
-        };
-      } catch (e) { return null; }
+      const sesion = zgLeerCookie();
+      if (!sesion || !sesion.expiresAt || Date.now() > Number(sesion.expiresAt)) return null;
+      const pin = String(sesion.pin || "").replace(/\D/g, "");
+      const celular = String(sesion.celular || "").replace(/\D/g, "");
+      if (pin.length !== 4 || celular.length !== 10) return null;
+      return {
+        pin,
+        celular,
+        nombre: String(sesion.nombre || "").trim(),
+        is_vip: Number(sesion.is_vip) === 1 ? 1 : 0,
+        expiresAt: Number(sesion.expiresAt)
+      };
     }
 
     function limpiarSesionPin() {
+      zgEscribirCookie({}, 0);
       try { localStorage.removeItem(PIN_SESSION_KEY); } catch (e) {}
+    }
+
+    function esSesionVip() {
+      const s = obtenerSesionPinActiva();
+      return !!(s && s.is_vip === 1);
+    }
+
+    function zgCookieNombre() { return "zg_cliente_v2"; }
+    function zgCookieDomain() {
+      const h = location.hostname;
+      return (h === "zonagsm.site" || h.endsWith(".zonagsm.site")) ? "; Domain=.zonagsm.site" : "";
+    }
+    function zgLeerCookie() {
+      try {
+        const m = document.cookie.match(new RegExp("(?:^|; )" + zgCookieNombre() + "=([^;]*)"));
+        return m ? JSON.parse(decodeURIComponent(m[1])) : null;
+      } catch (e) { return null; }
+    }
+    function zgEscribirCookie(obj, segundos) {
+      try {
+        document.cookie = zgCookieNombre() + "=" + encodeURIComponent(JSON.stringify(obj)) +
+          "; Max-Age=" + Math.max(0, Math.floor(segundos)) + "; Path=/" + zgCookieDomain() +
+          (location.protocol === "https:" ? "; Secure" : "") + "; SameSite=Lax";
+      } catch (e) {}
+    }
+    function zgFormatoCop(n) {
+      return "$" + Math.round(Number(n) || 0).toLocaleString("es-CO");
     }
 
     function renderToolsCatalog() {
@@ -1088,7 +1108,11 @@
       }
       // Buscar cliente para guardar is_vip real
       const cliente = await consultarClienteEnNube(pin, phone);
-      guardarSesionPin(pin, phone, cliente ? cliente.nombre : "", cliente ? cliente.is_vip : 0);
+      if (!cliente) {
+        alert("PIN o número de WhatsApp incorrectos.");
+        return;
+      }
+      guardarSesionPin(pin, phone, cliente.nombre, cliente.is_vip);
       await iniciarVistaRentConSesion(pin, phone);
       renderToolsCatalog();
     }
@@ -1165,9 +1189,9 @@
       } catch (_) {}
 
       try {
-        const res = await fetch('https://open.er-api.com/v6/latest/USD', { cache: 'no-store' });
+        const res = await fetch(WORKER_URL + '?action=get_rate', { cache: 'no-store' });
         const data = await res.json();
-        const copRate = Number(data?.rates?.COP);
+        const copRate = Number(data?.rate);
         if (copRate > 1000) {
           currentUsdToCop = copRate;
           localStorage.setItem(RATE_CACHE_KEY, JSON.stringify({ date: todayKey, rate: copRate }));
