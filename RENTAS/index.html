@@ -135,6 +135,16 @@
     .rent-qty-input { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1.5px solid #cbd5e1; font-size: 15px; font-weight: 800; color: #0f172a; text-align: center; outline: none; }
     .rent-qty-input:focus { border-color: #c81d4e; }
 
+    /* === NUEVO: ESTILOS DE TARJETA VERIFICADA === */
+    .verified-card { background: #ecfdf5; border: 1.5px solid #10b981; border-radius: 12px; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; animation: popIn 0.3s ease-out; }
+    .verified-info { display: flex; flex-direction: column; gap: 2px; text-align: left; }
+    .verified-name { font-size: 14px; font-weight: 800; color: #065f46; }
+    .verified-sub { font-size: 11px; color: #059669; font-weight: 600; }
+    .verified-badge { background: #fef3c7; color: #92400e; font-size: 11px; font-weight: 900; padding: 4px 10px; border-radius: 999px; border: 1px solid #f59e0b; display: flex; align-items: center; gap: 4px; }
+    .btn-change-user { background: none; border: none; color: #64748b; font-size: 11px; text-decoration: underline; cursor: pointer; padding: 0; margin-top: 4px; align-self: flex-start; }
+    @keyframes popIn { 0% { opacity: 0; transform: scale(0.95); } 100% { opacity: 1; transform: scale(1); } }
+    /* ========================================= */
+
     .pay-box { background: #f8fafc; padding: 10px; border-radius: 12px; margin-bottom: 12px; border: 1px solid #e2e8f0; }
     .pay-box-title { font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 8px; }
     .pay-btns { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -290,6 +300,20 @@
       </div>
 
       <form onsubmit="sendRentOrder(event)">
+        
+        <!-- === NUEVO: TARJETA DE VERIFICACIÓN === -->
+        <div id="rentClientVerifiedCard" class="verified-card" style="display: none;">
+          <div class="verified-info">
+            <span id="rentVerifiedName" class="verified-name">Nombre Cliente</span>
+            <span id="rentVerifiedSub" class="verified-sub">✓ Identidad verificada</span>
+            <button type="button" class="btn-change-user" onclick="resetRentVerification()">Cambiar PIN/Número</button>
+          </div>
+          <div id="rentVerifiedBadge" class="verified-badge" style="display: none;">
+            👑 <strong>VIP</strong>
+          </div>
+        </div>
+        <!-- ==================================== -->
+
         <div class="input-group">
           <label>Tu PIN de 4 dígitos:</label>
           <input id="rentPinInput" class="pin-input" type="text" maxlength="4" inputmode="numeric" placeholder="••••" oninput="checkRentPin(this.value)">
@@ -421,9 +445,7 @@
       </div>
 
       <div id="rentClientOrdersView" style="display: none;">
-        <!-- === VIP: saludo === -->
         <div id="rentVipGreeting" style="display:none; margin-bottom:10px; padding:8px 12px; background:#fef3c7; border:1px solid #f59e0b; border-radius:10px; font-size:13px; color:#92400e;"></div>
-        <!-- === FIN VIP === -->
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; flex-wrap: wrap;">
           <div style="display:flex; align-items:center; gap:8px;">
             <span style="font-size: 12px; font-weight: 700; color: #10b981; animation: pulse 1.5s infinite;">● En vivo</span>
@@ -656,6 +678,9 @@
       document.getElementById("rentReceiptDropzone").classList.remove("has-file");
       document.getElementById("rentReceiptPreview").style.display = "none";
 
+      // Reiniciar tarjeta de verificación al abrir
+      resetRentVerification();
+
       updateRentTotalPill();
       document.getElementById("rentOverlay").classList.add("open");
       if (sesionActiva) checkRentPin(sesionActiva.pin);
@@ -675,6 +700,24 @@
       }
     }
     // === FIN VIP total pill ===
+
+    // === NUEVO: RESET VERIFICACIÓN ===
+    function resetRentVerification() {
+      document.getElementById("rentClientVerifiedCard").style.display = "none";
+      document.getElementById("rentPinInput").style.display = "block";
+      document.getElementById("rentPinMsg").style.display = "block";
+      document.getElementById("rentPhoneGroup").style.display = "none"; // Se oculta hasta que ponga el PIN
+      document.getElementById("rentPinInput").value = "";
+      document.getElementById("rentVerifyPhoneInput").value = "";
+      document.getElementById("rentPinMsg").textContent = "";
+      document.getElementById("rentPhoneMsg").textContent = "";
+      document.getElementById("rentPinInput").classList.remove("error", "success");
+      document.getElementById("rentVerifyPhoneInput").classList.remove("error", "success");
+      currentPin = "";
+      currentCelular = "";
+      updateRentTotalPill(); // Recalcular sin VIP
+    }
+    // =====================================
 
     function closeRentBox() { document.getElementById("rentOverlay").classList.remove("open"); }
     function closeRentOutside(e) { if (e.target.id === "rentOverlay") closeRentBox(); }
@@ -811,17 +854,36 @@
           if (cliente) {
             input.classList.add("success");
             input.classList.remove("error");
-            const vipTag = Number(cliente.is_vip) === 1 ? " ⭐ VIP" : "";
-            msg.textContent = "✓ Identidad verificada (" + cliente.nombre + vipTag + ")";
-            msg.className = "pin-msg success";
             currentCelular = num;
             guardarSesionPin(currentPin, num, cliente.nombre, cliente.is_vip);
+            
             // Recalcular precio si cambió el estado VIP al loguearse
             if (currentRentTool) {
               currentRentUnitCop = calcToolPriceCop(currentRentUnitUsd);
               updateRentTotalPill();
             }
             renderToolsCatalog();
+
+            // === NUEVO: TRANSICIÓN A TARJETA VERIFICADA ===
+            // Ocultar inputs
+            document.getElementById("rentPinInput").style.display = "none";
+            document.getElementById("rentPinMsg").style.display = "none";
+            document.getElementById("rentPhoneGroup").style.display = "none";
+            
+            // Llenar y mostrar tarjeta
+            document.getElementById("rentVerifiedName").textContent = cliente.nombre;
+            document.getElementById("rentVerifiedSub").textContent = "✓ Identidad verificada";
+            
+            const badge = document.getElementById("rentVerifiedBadge");
+            if (Number(cliente.is_vip) === 1) {
+              badge.style.display = "flex";
+            } else {
+              badge.style.display = "none";
+            }
+            
+            document.getElementById("rentClientVerifiedCard").style.display = "flex";
+            // =================================================
+
             input.blur();
           } else {
             input.classList.add("error");
@@ -920,8 +982,8 @@
         btn.textContent = "Enviando...";
 
         const res = await fetch(WORKER_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             action: "create_rental_order",
             nombre: cliente.nombre,
@@ -984,7 +1046,7 @@
       const saludoEl = document.getElementById("rentVipGreeting");
       if (saludoEl) {
         if (esVip) {
-          saludoEl.innerHTML = `Bienvenido, <strong>${escapeHtml(nombre)}</strong> ⭐ <span style="color:#b45309;font-weight:900;">VIP</span>`;
+          saludoEl.innerHTML = `Bienvenido, <strong>${escapeHtml(nombre)}</strong> 👑 <span style="color:#b45309;font-weight:900;">VIP</span>`;
           saludoEl.style.display = "block";
         } else {
           saludoEl.style.display = "none";
