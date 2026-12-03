@@ -681,6 +681,9 @@
       if (activeClientPin) logoutEsimClientPanel();
     };
 
+    // La cuenta cambió de nivel (VIP) mientras la página estaba abierta
+    window.zgOnVipCambio = function () { updateEsimTotalPill(); };
+
     function sesionCoincideConFormulario() {
       const s = obtenerSesionPinActiva();
       return !!(s && s.pin === currentPin && s.celular === currentCelular);
@@ -1228,8 +1231,10 @@
       const limpio = String(valor || "").trim();
       if (!limpio) return "";
       if (/^https?:\/\//i.test(limpio)) return limpio;
+      if (/^data:image\//i.test(limpio)) return limpio; // QR guardado en Zona GSM (ImgBB no respondió)
       return "";
     }
+    const esQrGuardado = (link) => /^data:image\//i.test(String(link || ""));
 
     function abrirQrAmpliadoDesdeOrden(numeroOrden) {
       const orden = esimHistorialCache.find(o => o.numero_orden === numeroOrden);
@@ -1249,7 +1254,7 @@
     function copiarLinkDesdeOrden(numeroOrden) {
       const orden = esimHistorialCache.find(o => o.numero_orden === numeroOrden);
       const linkManual = orden ? obtenerEnlaceManual(orden.qr_url) : "";
-      if (!linkManual) return;
+      if (!linkManual || esQrGuardado(linkManual)) return;
       copyText(linkManual, "Enlace E-SIM");
     }
 
@@ -1301,12 +1306,13 @@
             <div class="esim-number-row" style="flex-direction:column; align-items:stretch; gap:8px;">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                 <span style="font-size:10.5px; font-weight:800; color:#64748b; text-transform:uppercase;">Enlace proporcionado</span>
-                ${tieneQr ? `<button type="button" class="esim-copy-num-btn" data-ord="${escapeHtml(ordenSeleccionada.numero_orden)}" onclick="copiarLinkDesdeOrden(this.dataset.ord)">Copiar</button>` : ""}
+                ${tieneQr && !esQrGuardado(linkManual) ? `<button type="button" class="esim-copy-num-btn" data-ord="${escapeHtml(ordenSeleccionada.numero_orden)}" onclick="copiarLinkDesdeOrden(this.dataset.ord)">Copiar</button>` : ""}
               </div>
               <div style="font-family:monospace; font-size:12px; font-weight:700; color:#0f172a; word-break:break-all; background:#f8fafc; padding:8px; border-radius:8px; border:1px solid #e2e8f0;">
-                ${tieneQr ? escapeHtml(linkManual) : "Sin enlace asignado"}
+                ${tieneQr ? (esQrGuardado(linkManual) ? "QR guardado en Zona GSM" : escapeHtml(linkManual)) : "Sin enlace asignado"}
               </div>
-              ${tieneQr ? `<a href="${escapeHtml(linkManual)}" target="_blank" rel="noopener noreferrer" style="text-align:center; padding:7px 10px; border-radius:8px; background:#0f172a; color:#ffffff; font-size:12px; font-weight:800; text-decoration:none;">🔗 Abrir enlace aparte</a>` : ""}
+              ${tieneQr && esQrGuardado(linkManual) ? `<a href="${escapeHtml(linkManual)}" download="eSIM_${escapeHtml(ordenSeleccionada.numero_esim || ordenSeleccionada.numero_orden)}.jpg" style="text-align:center; padding:7px 10px; border-radius:8px; background:#0f172a; color:#ffffff; font-size:12px; font-weight:800; text-decoration:none;">⬇️ Descargar QR</a>` : ""}
+              ${tieneQr && !esQrGuardado(linkManual) ? `<a href="${escapeHtml(linkManual)}" target="_blank" rel="noopener noreferrer" style="text-align:center; padding:7px 10px; border-radius:8px; background:#0f172a; color:#ffffff; font-size:12px; font-weight:800; text-decoration:none;">🔗 Abrir enlace aparte</a>` : ""}
             </div>
 
             <div class="esim-qr-frame">
@@ -1349,7 +1355,7 @@
               <div><strong>Operador:</strong> ${escapeHtml(o.operador)} (${escapeHtml(o.cantidad || 1)} und)</div>
               <div><strong>Total:</strong> ${escapeHtml(o.precio)}</div>
               ${o.numero_esim ? `<div><strong>Número QR:</strong> <span style="font-family:monospace; font-weight:800; color:#065f46;">${escapeHtml(o.numero_esim)}</span></div>` : ""}
-              ${linkManual ? `<div><strong>Enlace:</strong> <span style="font-family:monospace; font-size:11.5px; color:#0f172a; word-break:break-all;">${escapeHtml(linkManual)}</span></div>` : ""}
+              ${linkManual && !esQrGuardado(linkManual) ? `<div><strong>Enlace:</strong> <span style="font-family:monospace; font-size:11.5px; color:#0f172a; word-break:break-all;">${escapeHtml(linkManual)}</span></div>` : ""}
               ${entregaLista ? `<div class="esim-ready-tag">📲 E-SIM lista — Toca para abrir QR, enlace y número</div>` : `<div style="font-size:11px; color:#64748b; margin-top:4px;">Toca para ver detalle de la orden</div>`}
               ${fecha ? `<div style="font-size:11px; color:#94a3b8; margin-top:4px;">Solicitado: ${escapeHtml(fecha)}</div>` : ""}
             </div>
@@ -1537,6 +1543,73 @@
       else refrescar();
       setInterval(refrescar, 30000);
       document.addEventListener("visibilitychange", function () { if (!document.hidden) refrescar(); });
+
+      // --- Sincronizar la cuenta en vivo (VIP, nombre o cuenta borrada) ---
+      // Pregunta al Worker como mucho cada 60 s (entre todas las pestañas) mientras la página está visible.
+      var WORKER_SYNC = "https://telegram-zonagsm.zonagsm023.workers.dev";
+      var CHK = "zg_sync_chk";
+      function dominioCookie() {
+        var h = location.hostname;
+        return (h === "zonagsm.site" || h.endsWith(".zonagsm.site")) ? "; Domain=.zonagsm.site" : "";
+      }
+      function cookieExtra() { return "; Path=/" + dominioCookie() + (location.protocol === "https:" ? "; Secure" : "") + "; SameSite=Lax"; }
+      function guardarCuenta(s) {
+        var seg = Math.floor((Number(s.expiresAt) - Date.now()) / 1000);
+        if (seg <= 0) return;
+        document.cookie = COOKIE + "=" + encodeURIComponent(JSON.stringify(s)) + "; Max-Age=" + seg + cookieExtra();
+      }
+      function avisoCuenta(texto) {
+        var t = document.createElement("div");
+        t.textContent = texto;
+        t.style.cssText = "position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:99999;background:#0f172a;color:#fff;" +
+          "padding:10px 16px;border-radius:12px;font:600 14px system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:90vw;text-align:center";
+        document.body.appendChild(t);
+        setTimeout(function () { t.remove(); }, 4500);
+      }
+      function sincronizarCuenta(forzar) {
+        var s = leerSesion();
+        if (!s || document.hidden) return;
+        if (!forzar && document.cookie.indexOf(CHK + "=") !== -1) return;
+        document.cookie = CHK + "=1; Max-Age=60" + cookieExtra();
+        fetch(WORKER_SYNC, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "login_client", pin: String(s.pin), celular: String(s.celular) })
+        }).then(function (r) {
+          return r.json().then(function (d) { return { status: r.status, d: d }; });
+        }).then(function (res) {
+          var actual = leerSesion();
+          if (!actual || actual.pin !== s.pin || actual.celular !== s.celular) return;
+          if (res.status === 401) {
+            borrarSesion();
+            refrescar();
+            avisoCuenta("Tu PIN o tu WhatsApp cambiaron. Vuelve a entrar.");
+            return;
+          }
+          if (!res.d || !res.d.success || !res.d.cliente) return;
+          var c = res.d.cliente;
+          var vip = Number(c.is_vip) === 1 ? 1 : 0;
+          var nombre = String(c.nombre || "").trim() || actual.nombre;
+          var cambioVip = vip !== (Number(actual.is_vip) === 1 ? 1 : 0);
+          if (!cambioVip && nombre === actual.nombre) return;
+          actual.is_vip = vip;
+          actual.nombre = nombre;
+          guardarCuenta(actual);
+          refrescar();
+          var nom = document.getElementById("zgVerifiedName");
+          if (nom) nom.textContent = nombre;
+          var badge = document.getElementById("zgVerifiedBadge");
+          if (badge) badge.style.display = vip ? "flex" : "none";
+          if (cambioVip) {
+            if (typeof window.zgOnVipCambio === "function") { try { window.zgOnVipCambio(vip); } catch (e) {} }
+            avisoCuenta(vip ? "👑 Ahora eres VIP: -5 % en todo." : "Tu cuenta ya no tiene precio VIP.");
+          }
+        }).catch(function () {});
+      }
+      window.zgSincronizarCuenta = sincronizarCuenta;
+      setTimeout(function () { sincronizarCuenta(false); }, 1500);
+      setInterval(function () { sincronizarCuenta(false); }, 60000);
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) sincronizarCuenta(false); });
     })();
   </script>
 </body>

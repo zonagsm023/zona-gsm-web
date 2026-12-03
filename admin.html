@@ -463,6 +463,10 @@
     }
     function linkFoto(u, texto, color) {
       const href = safeUrl(u);
+      // QR guardado dentro de la base (ImgBB no respondió): el navegador no abre data: en otra pestaña, se descarga
+      if (href && /^data:image\//i.test(String(u || '').trim())) {
+        return `<a href="${href}" download="qr.jpg" style="color: ${color}; font-weight: 700;">${texto} (descargar)</a>`;
+      }
       return href
         ? `<a href="${href}" target="_blank" rel="noopener noreferrer" style="color: ${color}; font-weight: 700;">${texto}</a>`
         : '';
@@ -1198,7 +1202,8 @@
       deliverQrBase64 = null;
       document.getElementById('deliverEsimTitle').textContent = '📲 Entregar E-SIM ' + n;
       document.getElementById('deliverEsimNumber').value = esimAEntregar.numero_esim || '';
-      document.getElementById('deliverEsimQrUrl').value = esimAEntregar.qr_url || '';
+      // Un QR guardado en la base (data:) no va en el campo de enlace; si no se sube otro, se conserva abajo
+      document.getElementById('deliverEsimQrUrl').value = /^data:/i.test(esimAEntregar.qr_url || '') ? '' : (esimAEntregar.qr_url || '');
       document.getElementById('deliverEsimQrFile').value = '';
       document.getElementById('deliverQrPreview').style.display = 'none';
       document.getElementById('deliverEsimStatus').value = 'Exitoso';
@@ -1236,7 +1241,8 @@
         action: 'deliver_esim',
         numero_orden: esimAEntregar.numero_orden,
         numero_esim: document.getElementById('deliverEsimNumber').value.trim(),
-        qr_url: document.getElementById('deliverEsimQrUrl').value.trim(),
+        qr_url: document.getElementById('deliverEsimQrUrl').value.trim() ||
+          (/^data:image\//i.test(esimAEntregar.qr_url || '') ? esimAEntregar.qr_url : ''),
         qrBase64: deliverQrBase64,
         estado: document.getElementById('deliverEsimStatus').value
       };

@@ -1,0 +1,594 @@
+// Zona GSM — Worker v2.1 (seguro)
+// Variables necesarias en Cloudflare (Settings > Variables and Secrets):
+//   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
+//   IMGBB_API_KEY (secreto)  GEMINI_API_KEY (secreto, opcional)
+//   ALLOWED_ORIGINS (opcional, separados por coma)  |  Binding D1: DB
+//
+// v2.1:
+//  - get_client_orders / get_client_esim_orders / get_client_rental_orders devuelven también
+//    "cliente" { nombre, is_vip } para que la app y la web se actualicen en vivo (VIP).
+//  - ImgBB: hasta 3 intentos si responde 5xx o algo que no es JSON.
+//  - Entregar eSIM: si ImgBB sigue fallando, la entrega se guarda igual con el QR dentro de la
+//    base de datos (data URL), en vez de dar error 503.
+
+const SERVICES = {
+  ORD:  { table: "ordenes",         origen: "NO REGISTRO", op: o => o.operador || "No Registro",
+          det: o => (o.numero_orden || "") + (o.imei ? " · IMEI: " + o.imei : "") },
+  ESIM: { table: "ordenes_esim",    origen: "E-SIM",       op: o => o.operador || "E-SIM",
+          det: o => [o.numero_orden, "Cant: " + (o.cantidad || 1)].concat(o.numero_esim ? ["N°: " + o.numero_esim] : []).join(" · ") },
+  RENT: { table: "ordenes_rentas",  origen: "RENTA",       op: o => o.tool || "Renta Tool",
+          det: o => [o.numero_orden].concat(o.duracion ? [o.duracion] : [], ["Cant: " + (o.cantidad || 1)]).join(" · ") },
+};
+
+const ADMIN_ACTIONS = {
+  update_status: ["ORD", "status"], update_esim_status: ["ESIM", "status"], update_rental_status: ["RENT", "status"],
+  update_payment: ["ORD", "payment"], update_esim_payment: ["ESIM", "payment"], update_rental_payment: ["RENT", "payment"],
+  delete_order: ["ORD", "delete"], delete_esim_order: ["ESIM", "delete"], delete_rental_order: ["RENT", "delete"],
+  deliver_esim: ["ESIM", "deliver"], deliver_rental: ["RENT", "deliver"],
+};
+
+const CREATE_ACTIONS = { create_order: "ORD", create_esim_order: "ESIM", create_rental_order: "RENT" };
+
+// ---------- LISTA DE PRECIOS (la única que cuenta; el navegador ya no decide el precio) ----------
+// Para cambiar un precio: edítalo aquí Y en la página correspondiente (solo para que se vea igual).
+const PRECIOS_REGISTRO = {          // COP por equipo. null = offline
+  "TIGO": 25000,
+  "CLARO": 15000,                    // IMEI + línea SIM
+  "CLARO_LINEA": 45000,              // CLARO con línea desactivada (sin línea SIM)
+  "VIRGIN": 30000,
+  "WOM": 45000,
+  "MOVISTAR": 15000,
+  "MOVIL EXITO": 35000,
+  "ETB": null,
+};
+const PRECIOS_ESIM = {              // COP por unidad. null = offline
+  "CLARO": 28000,
+  "TIGO": 30000,
+  "WOM": 35000,
+  "MOVISTAR": null,
+};
+const RENTA_MARGEN_USD = 2.50;
+const RENTA_TASA_RESPALDO = 3592.03;   // COP por USD si no se puede consultar la tasa del día
+const TOOLS_RENTA = {               // nombre: [USD base, duración]. USD base 0 = offline
+  "TSM TOOL": [0.40, "6 hrs"], "CHIMERA TOOL": [0, ""], "SIGMA PLUS": [2.10, "6 hrs"], "UNLOCKTOOL": [0.20, "6 hrs"],
+  "PANDORA": [0, ""], "INLOOK GUARD": [1.60, "6 hrs"], "NEUTRAL GSM": [1.00, "6 hrs"], "ANDROID MULTITOOL": [0.20, "2 hrs"],
+  "ANDROID WIN TOOL": [1.50, "24 hrs"], "DFT PRO": [1.20, "48 hrs"], "360 TOOL": [0.20, "6 hrs"], "ANONYSHU TOOL": [1.00, "10 hrs"],
+  "APIZU TOOL": [1.60, "4 hrs"], "ARAB FRP": [0.80, "3 hrs"], "CELLTOOL": [1.50, "10 hrs"], "CERBERUS TOOL PRO": [1.20, "6 hrs"],
+  "CF TOOLS": [0.30, "10 hrs"], "EFT PRO": [1.80, "5 hrs"], "EGSM TOOL": [4.80, "24 hrs"], "GALAXY MULTI TOOL": [0.20, "2 hrs"],
+  "GRIFFIN UNLOCKER": [1.00, "6 hrs"], "HS-PRO TOOL": [3.30, "6 hrs"], "HYDRA TOOL": [0.40, "12 hrs"], "INFINITY": [0, ""],
+  "KG KILLER": [0.25, "4 hrs"], "MDM FIX TOOL": [1.00, "1 hr"], "MOTO KING PRO": [4.00, "24 hrs"], "MRT KEY": [0.50, "24 hrs"],
+  "MST TOOL": [0.70, "6 hrs"], "NICE UNLOCKER PRO": [0, ""], "OCTOPLUS": [5.20, "24 hrs"], "PURE UNLOCKER": [0, ""],
+  "RTC TOOL": [1.20, "6 hrs"], "SMARTTOOL": [2.10, "10 hrs"], "TFM TOOL": [0.30, "5 hrs"], "TMT PRO TOOL": [0.30, "4 hrs"],
+  "TRTOOLS PRO": [2.20, "24 hrs"], "UAT PRO": [0.70, "2 hrs"],
+};
+const VIP_FACTOR = 0.95;
+const MAX_CANTIDAD = 50;
+let tasaMemoria = { rate: 0, t: 0 };
+
+// Tasa USD→COP del día (misma fuente que usaba la página), guardada 6 h.
+async function tasaUsdCop() {
+  if (tasaMemoria.rate > 1000 && Date.now() - tasaMemoria.t < 6 * 3600000) return tasaMemoria.rate;
+  try {
+    const r = await fetch("https://open.er-api.com/v6/latest/USD", { cf: { cacheTtl: 21600, cacheEverything: true } });
+    const d = await r.json();
+    const rate = Number(d && d.rates && d.rates.COP);
+    if (rate > 1000) { tasaMemoria = { rate, t: Date.now() }; return rate; }
+  } catch (_) {}
+  return tasaMemoria.rate > 1000 ? tasaMemoria.rate : RENTA_TASA_RESPALDO;
+}
+
+const sinTildes = (v) => String(v == null ? "" : v).normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim();
+const redondear100 = (n) => Math.round(n / 100) * 100;
+
+// Devuelve { precio, duracion? } calculado en el servidor, o { error }.
+async function calcularPrecio(pref, data, esVip, cantidad) {
+  if (pref === "ORD") {
+    let op = sinTildes(data.operador).replace(/^NO REGISTRO\s+/, "");
+    if (op === "EXITO") op = "MOVIL EXITO";
+    if (op === "CLARO" && !String(data.simLine || "").trim()) op = "CLARO_LINEA";
+    if (!(op in PRECIOS_REGISTRO)) return { error: "Servicio no reconocido." };
+    const base = PRECIOS_REGISTRO[op];
+    if (!base) return { error: "Este servicio está offline." };
+    return { precio: esVip ? Math.round(base * VIP_FACTOR) : base };
+  }
+  if (pref === "ESIM") {
+    const op = sinTildes(data.operador).replace(/^E-?SIM\s+/, "");
+    if (!(op in PRECIOS_ESIM)) return { error: "Operador no reconocido." };
+    const unit = PRECIOS_ESIM[op];
+    if (!unit) return { error: "Este operador está offline." };
+    const base = unit * cantidad;
+    return { precio: esVip ? Math.round(base * VIP_FACTOR) : base };
+  }
+  const nombre = sinTildes(data.tool);
+  const t = TOOLS_RENTA[nombre];
+  if (!t) return { error: "Herramienta no reconocida." };
+  if (!t[0]) return { error: "Esta herramienta está offline." };
+  const rate = await tasaUsdCop();
+  let unit = redondear100(Number((t[0] + RENTA_MARGEN_USD).toFixed(2)) * rate);
+  if (esVip) unit = redondear100(unit * VIP_FACTOR);
+  return { precio: unit * cantidad, duracion: t[1] };
+}
+const MAX_IMG_CHARS = 7_000_000;
+// QR de eSIM guardado directo en la base si ImgBB no responde (D1 admite filas de hasta ~2 MB).
+const MAX_QR_EN_DB = 1_500_000;
+const esperar = (ms) => new Promise(r => setTimeout(r, ms));
+const hits = new Map(); // límite de intentos (por instancia)
+
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get("Origin") || "";
+    const extra = String(env.ALLOWED_ORIGINS || "").split(",").map(s => s.trim()).filter(Boolean);
+    let okOrigin = extra.includes(origin);
+    try {
+      const h = new URL(origin).hostname;
+      if (h === "zonagsm.site" || h.endsWith(".zonagsm.site")) okOrigin = true;
+    } catch (_) {}
+    const cors = {
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      "Vary": "Origin",
+    };
+    if (okOrigin) cors["Access-Control-Allow-Origin"] = origin;
+
+    const json = (payload, status = 200) =>
+      new Response(JSON.stringify(payload), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+    if (request.method === "OPTIONS") return new Response(null, { headers: cors });
+
+    const url = new URL(request.url);
+    const ip = request.headers.get("CF-Connecting-IP") || "x";
+
+    // ---------- utilidades ----------
+    const num = (val) => {
+      if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+      let s = String(val || "").trim().replace(/[^0-9.,-]/g, "");
+      if (!s) return 0;
+      if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
+      else if (/^-?\d+\.\d{3}$/.test(s)) s = s.replace(/\./g, "");
+      else s = s.replace(/,/g, ".");
+      const n = parseFloat(s);
+      return Number.isFinite(n) ? n : 0;
+    };
+    const str = (v) => String(v == null ? "" : v).trim();
+    const limpio = (v) => str(v).replace(/[<>"`\\]/g, "").slice(0, 120);
+    const hoy = () => new Date().toISOString().slice(0, 10);
+    const rid = () => Math.random().toString(36).slice(2, 6).toUpperCase();
+
+    const mapEstado = (e) => {
+      const s = str(e).toUpperCase();
+      if (["EXITOSO", "COMPLETADO", "ENTREGADO"].includes(s)) return "EXITOSO";
+      if (["RECHAZADO", "CANCELADO"].includes(s)) return "RECHAZADO";
+      return "EN PROCESO";
+    };
+    const mapPago = (p, comp) => {
+      const s = str(p).toUpperCase();
+      if (s === "PAGADO") return "PAGADO";
+      if (s === "NO PAGADO") return "NO PAGADO";
+      return comp ? "PAGADO" : "NO PAGADO";
+    };
+
+    function limitado(clave, max = 15, ventanaMs = 600000) {
+      const now = Date.now();
+      const arr = (hits.get(clave) || []).filter(t => now - t < ventanaMs);
+      arr.push(now);
+      hits.set(clave, arr);
+      if (hits.size > 5000) hits.clear();
+      return arr.length > max;
+    }
+
+    function esAdmin(data) {
+      const real = str(env.ADMIN_TOKEN);
+      if (!real) return false;
+      const h = request.headers.get("Authorization") || "";
+      const dado = h.startsWith("Bearer ") ? h.slice(7).trim() : str(data && data.admin_token);
+      if (dado.length !== real.length) return false;
+      let diff = 0;
+      for (let i = 0; i < real.length; i++) diff |= real.charCodeAt(i) ^ dado.charCodeAt(i);
+      return diff === 0;
+    }
+    const noAuth = () => json({ success: false, error: "No autorizado" }, 401);
+
+    async function clienteValido(pin, celular) {
+      if (!str(pin) || !str(celular)) return null;
+      return await env.DB.prepare("SELECT * FROM clientes WHERE pin = ? AND celular = ?")
+        .bind(str(pin), str(celular)).first();
+    }
+
+    // Sube a ImgBB. Reintenta hasta 3 veces si ImgBB está caído (5xx, respuesta que no es JSON o error de red).
+    async function subirImagen(dataUrl) {
+      if (!dataUrl) return { url: null, error: "No se recibió imagen." };
+      if (String(dataUrl).length > MAX_IMG_CHARS) return { url: null, error: "Imagen demasiado grande." };
+      if (!env.IMGBB_API_KEY) return { url: null, error: "Falta IMGBB_API_KEY en el Worker." };
+      const b64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+      const body = new URLSearchParams();
+      body.append("image", b64);
+      const cuerpo = body.toString();
+      let ultimoError = "Error subiendo imagen.";
+      for (let intento = 1; intento <= 3; intento++) {
+        if (intento > 1) await esperar(1500 * (intento - 1));
+        try {
+          const r = await fetch("https://api.imgbb.com/1/upload?key=" + encodeURIComponent(str(env.IMGBB_API_KEY)), {
+            method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: cuerpo,
+          });
+          const raw = await r.text();
+          let d = null;
+          try { d = JSON.parse(raw); } catch (_) {
+            ultimoError = "Respuesta inválida de ImgBB (" + r.status + ")";
+            continue;
+          }
+          if (d && d.success && d.data && d.data.url) return { url: d.data.url, error: null };
+          ultimoError = "ImgBB rechazó la imagen (" + r.status + ")";
+          if (r.status < 500) break; // rechazo real (formato, tamaño, clave): no sirve reintentar
+        } catch (e) {
+          ultimoError = "Error subiendo imagen: " + e.message;
+        }
+      }
+      return { url: null, error: ultimoError };
+    }
+
+    async function avisoTelegram(mensaje, foto) {
+      if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) { console.error("Telegram sin configurar"); return; }
+      try {
+        const base = "https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN;
+        const payload = foto
+          ? { chat_id: env.TELEGRAM_CHAT_ID, photo: foto, caption: mensaje, parse_mode: "Markdown" }
+          : { chat_id: env.TELEGRAM_CHAT_ID, text: mensaje, parse_mode: "Markdown" };
+        const r = await fetch(base + (foto ? "/sendPhoto" : "/sendMessage"), {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+        });
+        if (!r.ok) console.error("Telegram:", r.status, await r.text());
+      } catch (e) { console.error("Telegram red:", e); }
+    }
+
+    // ---------- sincronizar órdenes -> cuentas (por lotes) ----------
+    async function sincronizarCuentas() {
+      const { results: el } = await env.DB.prepare("SELECT external_key FROM cuentas_eliminados").all();
+      const eliminados = new Set((el || []).map(x => x.external_key));
+      const stmts = [];
+      const sql = `INSERT OR IGNORE INTO cuentas_movimientos
+        (id, external_key, origen, fecha, cliente, telefono, operador, detalle, costo, venta, moneda, usdt, estado, pagado)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'COP', 0, ?, ?)`;
+      for (const [pref, sv] of Object.entries(SERVICES)) {
+        let rows = [];
+        try { rows = (await env.DB.prepare("SELECT * FROM " + sv.table).all()).results || []; } catch (_) { continue; }
+        for (const o of rows) {
+          if (!o.numero_orden) continue;
+          const key = pref + ":" + o.numero_orden;
+          if (eliminados.has(key)) continue;
+          stmts.push(env.DB.prepare(sql).bind(
+            "CTA-" + o.numero_orden, key, sv.origen, o.fecha ? String(o.fecha).slice(0, 10) : hoy(),
+            o.nombre || "Sin nombre", o.celular || "", sv.op(o), sv.det(o), num(o.precio),
+            mapEstado(o.estado), mapPago(o.pago, o.comprobante_url)));
+        }
+      }
+      for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+    }
+
+    // ---------- crear orden (pública, solo clientes verificados) ----------
+    async function crearOrden(pref, data) {
+      const sv = SERVICES[pref];
+      const cli = await clienteValido(data.pin, data.celular);
+      if (!cli) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
+      if (limitado("ord:" + ip, 30, 600000)) return json({ success: false, error: "Demasiadas solicitudes. Intenta en unos minutos." }, 429);
+
+      const esVip = Number(cli.is_vip) === 1;
+      const cantidad = parseInt(data.cantidad, 10) || 1;
+      if (cantidad < 1 || cantidad > MAX_CANTIDAD) return json({ success: false, error: "Cantidad inválida (1 a " + MAX_CANTIDAD + ")." }, 400);
+      const calc = await calcularPrecio(pref, data, esVip, cantidad);
+      if (calc.error) return json({ success: false, error: calc.error }, 400);
+      const precio = calc.precio;
+      if (calc.duracion) data.duracion = calc.duracion;
+      const numeroOrden = pref + "-" + rid();
+      const nombre = limpio(cli.nombre || data.nombre);
+
+      let comprobante = null;
+      if (data.comprobanteBase64) comprobante = (await subirImagen(data.comprobanteBase64)).url;
+      const pago = data.pago === "Pagado" || data.pago === "No Pagado" ? data.pago : (comprobante ? "Pagado" : "No Pagado");
+
+      let insert, extra;
+      if (pref === "ORD") {
+        insert = env.DB.prepare("INSERT INTO ordenes (numero_orden, nombre, celular, pin, operador, sim_line, imei, precio, comprobante_url, pago) VALUES (?,?,?,?,?,?,?,?,?,?)")
+          .bind(numeroOrden, nombre, cli.celular, cli.pin, limpio(data.operador), limpio(data.simLine), limpio(data.imei), precio, comprobante, pago);
+        extra = "*Servicio:* No Registro " + str(data.operador) + "\n" + (data.simLine ? "*Línea SIM:* " + str(data.simLine) + "\n" : "") + "*IMEI:* " + str(data.imei) + "\n";
+      } else if (pref === "ESIM") {
+        insert = env.DB.prepare("INSERT INTO ordenes_esim (numero_orden, nombre, celular, pin, operador, cantidad, precio, comprobante_url, pago) VALUES (?,?,?,?,?,?,?,?,?)")
+          .bind(numeroOrden, nombre, cli.celular, cli.pin, limpio(data.operador), cantidad, precio, comprobante, pago);
+        extra = "*Operador:* " + str(data.operador) + "\n*Cantidad:* " + cantidad + "\n";
+      } else {
+        insert = env.DB.prepare("INSERT INTO ordenes_rentas (numero_orden, nombre, celular, pin, tool, duracion, cantidad, precio, comprobante_url, pago) VALUES (?,?,?,?,?,?,?,?,?,?)")
+          .bind(numeroOrden, nombre, cli.celular, cli.pin, limpio(data.tool), limpio(data.duracion), cantidad, precio, comprobante, pago);
+        extra = "*Tool:* " + str(data.tool) + (data.duracion ? " (" + str(data.duracion) + ")" : "") + "\n*Cantidad:* " + cantidad + "\n";
+      }
+      await insert.run();
+
+      const fila = { numero_orden: numeroOrden, imei: str(data.imei), cantidad, duracion: str(data.duracion),
+                     operador: str(data.operador), tool: str(data.tool) };
+      await env.DB.prepare(`INSERT OR IGNORE INTO cuentas_movimientos
+        (id, external_key, origen, fecha, cliente, telefono, operador, detalle, costo, venta, moneda, usdt, estado, pagado)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'COP', 0, 'EN PROCESO', ?)`).bind(
+        "CTA-" + numeroOrden, pref + ":" + numeroOrden, sv.origen, hoy(), nombre, cli.celular,
+        sv.op(fila), sv.det(fila), precio, pago.toUpperCase()).run();
+
+      let m = "🚨 *NUEVA SOLICITUD (" + sv.origen + ")* 🚨\n\n*Orden N°:* " + numeroOrden +
+        "\n*Cliente:* " + nombre + (esVip ? " ⭐ VIP" : "") + "\n*Cel:* " + cli.celular + "\n" + extra +
+        "*Total:* " + precio + (esVip ? " (VIP -5%)" : "") + "\n*Pago:* " + pago + "\n";
+      if (comprobante) m += "*Comprobante:* [Ver Foto](" + comprobante + ")";
+      await avisoTelegram(m, comprobante);
+
+      return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip });
+    }
+
+    // ---------- acciones de admin sobre órdenes ----------
+    async function accionAdmin(action, data) {
+      const [pref, tipo] = ADMIN_ACTIONS[action];
+      const sv = SERVICES[pref];
+      const nro = str(data.numero_orden);
+      const key = pref + ":" + nro;
+      if (!nro) return json({ success: false, error: "numero_orden requerido" }, 400);
+
+      if (tipo === "status") {
+        await env.DB.prepare("UPDATE " + sv.table + " SET estado = ? WHERE numero_orden = ?").bind(str(data.estado), nro).run();
+        await env.DB.prepare("UPDATE cuentas_movimientos SET estado = ? WHERE external_key = ?").bind(mapEstado(data.estado), key).run();
+        return json({ success: true });
+      }
+      if (tipo === "payment") {
+        const p = data.pago === "Pagado" ? "Pagado" : "No Pagado";
+        await env.DB.prepare("UPDATE " + sv.table + " SET pago = ? WHERE numero_orden = ?").bind(p, nro).run();
+        await env.DB.prepare("UPDATE cuentas_movimientos SET pagado = ? WHERE external_key = ?").bind(p.toUpperCase(), key).run();
+        return json({ success: true, numero_orden: nro, pago: p });
+      }
+      if (tipo === "delete") {
+        await env.DB.prepare("INSERT OR IGNORE INTO cuentas_eliminados (external_key) VALUES (?)").bind(key).run();
+        await env.DB.prepare("DELETE FROM " + sv.table + " WHERE numero_orden = ?").bind(nro).run();
+        await env.DB.prepare("DELETE FROM cuentas_movimientos WHERE external_key = ?").bind(key).run();
+        return json({ success: true });
+      }
+      // deliver
+      const estado = str(data.estado) || "Exitoso";
+      if (pref === "ESIM") {
+        let qr = null;
+        let qrEnBase = false;
+        if (data.qrBase64) {
+          const s = await subirImagen(data.qrBase64);
+          if (s.url) qr = s.url;
+          else {
+            // ImgBB caído: guardar el QR dentro de la base para no perder la entrega
+            const dataUrl = String(data.qrBase64);
+            if (!dataUrl.startsWith("data:image/") || dataUrl.length > MAX_QR_EN_DB) return json({ success: false, error: s.error }, 500);
+            qr = dataUrl;
+            qrEnBase = true;
+          }
+        } else qr = str(data.qr_url) || null;
+        const numEsim = str(data.numero_esim) || null;
+        await env.DB.prepare("UPDATE ordenes_esim SET qr_url = ?, numero_esim = ?, estado = ? WHERE numero_orden = ?")
+          .bind(qr, numEsim, estado, nro).run();
+        await env.DB.prepare("UPDATE cuentas_movimientos SET estado = ? WHERE external_key = ?").bind(mapEstado(estado), key).run();
+        return json({ success: true, numero_orden: nro, qr_url: qr, numero_esim: numEsim, estado, qr_en_base: qrEnBase });
+      }
+      const cred = str(data.credenciales) || null;
+      await env.DB.prepare("UPDATE ordenes_rentas SET credenciales = ?, estado = ? WHERE numero_orden = ?").bind(cred, estado, nro).run();
+      await env.DB.prepare("UPDATE cuentas_movimientos SET estado = ? WHERE external_key = ?").bind(mapEstado(estado), key).run();
+      return json({ success: true, numero_orden: nro, credenciales: cred, estado });
+    }
+
+    // ---------- cuentas (admin) ----------
+    function camposMov(d) {
+      return {
+        origen: str(d.origen) || "SERVICIO", fecha: str(d.fecha) || hoy(), cliente: str(d.cliente), telefono: str(d.telefono),
+        operador: str(d.operador), detalle: str(d.detalle), costo: num(d.costo), venta: num(d.venta),
+        moneda: str(d.moneda).toUpperCase() === "USDT" ? "USDT" : "COP", usdt: num(d.usdt),
+        estado: mapEstado(d.estado), pagado: mapPago(d.pagado, null),
+      };
+    }
+    const SET_MOV = "origen=?, fecha=?, cliente=?, telefono=?, operador=?, detalle=?, costo=?, venta=?, moneda=?, usdt=?, estado=?, pagado=?";
+    const valsMov = (c) => [c.origen, c.fecha, c.cliente, c.telefono, c.operador, c.detalle, c.costo, c.venta, c.moneda, c.usdt, c.estado, c.pagado];
+
+    async function borrarMov(id) {
+      const row = await env.DB.prepare("SELECT external_key FROM cuentas_movimientos WHERE id = ?").bind(id).first();
+      if (row && row.external_key) await env.DB.prepare("INSERT OR IGNORE INTO cuentas_eliminados (external_key) VALUES (?)").bind(row.external_key).run();
+      await env.DB.prepare("DELETE FROM cuentas_movimientos WHERE id = ?").bind(id).run();
+    }
+
+    async function comandoIA(data) {
+      const prompt = str(data.prompt);
+      if (!prompt || !env.GEMINI_API_KEY) return json({ success: false, error: "Falta prompt o GEMINI_API_KEY en el Worker." }, 400);
+      const hist = Array.isArray(data.history) ? data.history.slice(-6) : [];
+      const ctx = Array.isArray(data.contextRecords) ? data.contextRecords.slice(0, 12).map(r => ({
+        id: r.id, origen: r.origen, fecha: r.fecha, cliente: r.cliente, operador: r.operador,
+        detalle: r.detalle, venta: r.venta, costo: r.costo, pagado: r.pagado, estado: r.estado })) : [];
+      const sys = `Eres el agente de cuentas y chat de Zona GSM. Trabajas con valores en COP y USDT.
+Responde SIEMPRE con un único objeto JSON válido, sin markdown ni texto adicional.
+Costos base si el usuario NO indica costo en E-SIM: Tigo 2.2 USDT, Claro 2.8 USDT, WOM 5.45 USDT.
+Reglas:
+1. Saludo o pregunta general: {"action_type":"chat","reply":"respuesta breve en español"}
+2. Eliminar: {"action_type":"delete","ids":["id1"],"reply":"confirmación"}
+3. Crear/editar movimientos: {"action_type":"upsert_many","records":[{"mode":"create"|"update","target":"movimiento","id":(si edita),"origen":"NO REGISTRO"|"E-SIM"|"SERVICIO","fecha":"YYYY-MM-DD","cliente":"","telefono":"","operador":"","canal":"EFECTIVO"|"NEQUI"|"BANCOLOMBIA"|"USDT_CRIPTO","detalle":"","costo":0,"venta":0,"moneda":"COP"|"USDT","usdt":0,"estado":"EN PROCESO"|"EXITOSO"|"RECHAZADO","pagado":"PAGADO"|"NO PAGADO"}],"reply":"resumen"}
+4. Ingreso/gasto de caja: {"action_type":"upsert_many","records":[{"mode":"create"|"update","target":"gasto","id":(opcional),"fecha":"YYYY-MM-DD","tipo":"ENTRADA"|"SALIDA","canal":"EFECTIVO"|"NEQUI"|"BANCOLOMBIA"|"USDT_CRIPTO","descripcion":"","monto":0}],"reply":"resumen"}
+"pendiente" = estado "EN PROCESO". Hoy es ${hoy()}. Movimientos actuales: ${JSON.stringify(ctx)}`;
+      const contents = hist.map(m => ({ role: m.role === "user" ? "user" : "model", parts: [{ text: str(m.text) }] }))
+        .concat([{ role: "user", parts: [{ text: "Mensaje del usuario: " + prompt }] }]);
+
+      let raw = "";
+      try {
+        const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY), {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents,
+            generationConfig: { temperature: 0.1, maxOutputTokens: 2500, responseMimeType: "application/json" } }),
+        });
+        if (r.status === 503) return json({ success: true, action_type: "chat", reply: "Gemini tiene alta demanda. Intenta de nuevo en unos segundos." });
+        if (!r.ok) throw new Error("Gemini API error (" + r.status + ")");
+        const j = await r.json();
+        raw = (((j.candidates || [])[0] || {}).content || {}).parts ? j.candidates[0].content.parts[0].text : "";
+      } catch (e) { return json({ success: false, error: e.message }, 500); }
+
+      let ai;
+      try {
+        const c = String(raw).replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/\s*```$/i, "").trim();
+        try { ai = JSON.parse(c); } catch (_) { ai = JSON.parse(c.match(/\{[\s\S]*\}/)[0]); }
+      } catch (_) { return json({ success: true, action_type: "chat", reply: str(raw) || "No pude interpretar el formato." }); }
+
+      if (ai.action_type === "chat") return json({ success: true, action_type: "chat", reply: ai.reply || "Listo." });
+      if (ai.action_type === "delete") {
+        const ids = Array.isArray(ai.ids) ? ai.ids.map(String) : [];
+        for (const id of ids) await borrarMov(id);
+        return json({ success: true, action_type: "delete", deletedCount: ids.length, reply: ai.reply || ("Eliminados " + ids.length + " registro(s).") });
+      }
+
+      const canales = ["EFECTIVO", "NEQUI", "BANCOLOMBIA", "USDT_CRIPTO"];
+      const lista = Array.isArray(ai.records) && ai.records.length ? ai.records : [ai];
+      let n = 0;
+      for (const c of lista) {
+        const upd = str(c.mode).toLowerCase() === "update" && c.id;
+        const canalRaw = str(c.canal).toUpperCase();
+        const canal = canales.includes(canalRaw) ? canalRaw : "EFECTIVO";
+        if (str(c.target).toLowerCase() === "gasto") {
+          const tipo = str(c.tipo).toUpperCase() === "ENTRADA" ? "ENTRADA" : "SALIDA";
+          const desc = "[" + tipo + "][" + canal + "] " + (str(c.descripcion || c.concepto) || "Movimiento");
+          const monto = Math.abs(num(c.monto));
+          const fecha = str(c.fecha) || hoy();
+          if (upd) await env.DB.prepare("UPDATE cuentas_gastos SET fecha=?, descripcion=?, monto=? WHERE id=?").bind(fecha, desc, monto, str(c.id)).run();
+          else await env.DB.prepare("INSERT OR IGNORE INTO cuentas_gastos (id, fecha, descripcion, monto) VALUES (?,?,?,?)")
+            .bind(c.id || ("EXP-" + Date.now() + "-" + rid()), fecha, desc, monto).run();
+          n++; continue;
+        }
+        const o = str(c.origen).toUpperCase();
+        const m = camposMov(c);
+        m.origen = o.includes("ESIM") || o.includes("E-SIM") ? "E-SIM" : (o.includes("NO REG") ? "NO REGISTRO" : "SERVICIO");
+        m.cliente = m.cliente || "Sin nombre"; m.operador = m.operador || "Servicio";
+        const limpio = m.detalle.replace(/\s*·?\s*\[?(EFECTIVO|NEQUI|BANCOLOMBIA|USDT_CRIPTO)\]?\s*/gi, "").trim();
+        m.detalle = limpio ? limpio + " · [" + canal + "]" : "[" + canal + "]";
+        if (canal === "USDT_CRIPTO") m.moneda = "USDT";
+        const id = c.id || ("ZG-" + Date.now() + "-" + rid());
+        if (upd) await env.DB.prepare("UPDATE cuentas_movimientos SET " + SET_MOV + " WHERE id = ?").bind(...valsMov(m), str(c.id)).run();
+        else await env.DB.prepare(`INSERT OR IGNORE INTO cuentas_movimientos
+          (id, external_key, origen, fecha, cliente, telefono, operador, detalle, costo, venta, moneda, usdt, estado, pagado)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, "AI:" + id, m.origen, m.fecha, m.cliente, m.telefono, m.operador, m.detalle,
+          m.costo, m.venta, m.moneda, m.usdt, m.estado, m.pagado).run();
+        n++;
+      }
+      return json({ success: true, action_type: "upsert", count: n, reply: ai.reply || ("Se guardaron " + n + " registro(s).") });
+    }
+
+    // =====================================================================
+    try {
+      // ---------------------------- GET ----------------------------
+      if (request.method === "GET") {
+        const action = url.searchParams.get("action") || "get_orders";
+        const pin = str(url.searchParams.get("pin"));
+        const celular = str(url.searchParams.get("celular"));
+
+        if (action === "get_rate") return json({ success: true, rate: await tasaUsdCop(), margen_usd: RENTA_MARGEN_USD });
+
+        const porCliente = { get_client_orders: "ordenes", get_client_esim_orders: "ordenes_esim", get_client_rental_orders: "ordenes_rentas" };
+        if (porCliente[action]) {
+          if (limitado("get:" + ip, 120, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429);
+          const cli = await clienteValido(pin, celular);
+          if (!cli) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
+          const { results } = await env.DB.prepare("SELECT * FROM " + porCliente[action] + " WHERE celular = ? ORDER BY id DESC").bind(cli.celular).all();
+          return json({ success: true, ordenes: results || [],
+                        cliente: { nombre: cli.nombre || "", is_vip: Number(cli.is_vip) === 1 ? 1 : 0 } });
+        }
+
+        if (!esAdmin(null)) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
+
+        if (action === "admin_check") return json({ success: true });
+        if (action === "get_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes ORDER BY id DESC").all()).results });
+        if (action === "get_clients") return json({ success: true, clientes: (await env.DB.prepare("SELECT * FROM clientes ORDER BY id DESC").all()).results });
+        if (action === "get_esim_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes_esim ORDER BY id DESC").all()).results });
+        if (action === "get_rental_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes_rentas ORDER BY id DESC").all()).results || [] });
+        if (action === "get_cuentas_data") {
+          await sincronizarCuentas();
+          const { results: movimientos } = await env.DB.prepare("SELECT * FROM cuentas_movimientos ORDER BY fecha DESC, creado_en DESC").all();
+          const { results: gastos } = await env.DB.prepare("SELECT * FROM cuentas_gastos ORDER BY fecha DESC, creado_en DESC").all();
+          return json({ success: true, movimientos: movimientos || [], gastos: gastos || [] });
+        }
+        return json({ success: false, error: "Acción no válida" }, 400);
+      }
+
+      // ---------------------------- POST ----------------------------
+      if (request.method === "POST") {
+        const data = await request.json();
+        const action = str(data.action) || "create_order";
+
+        // públicas
+        if (action === "register_client") {
+          if (limitado("reg:" + ip, 5, 3600000)) return json({ success: false, error: "Demasiados intentos." }, 429);
+          const pin = str(data.pin), cel = str(data.celular).replace(/\D/g, ""), nombre = limpio(data.nombre);
+          if (!/^\d{4}$/.test(pin) || cel.length < 7 || !nombre) return json({ success: false, error: "Datos inválidos." }, 400);
+          const existe = await env.DB.prepare("SELECT id FROM clientes WHERE pin = ? OR celular = ?").bind(pin, cel).first();
+          if (existe) return json({ success: false, error: "El PIN o el celular ya están registrados." }, 400);
+          await env.DB.prepare("INSERT INTO clientes (pin, celular, nombre) VALUES (?, ?, ?)").bind(pin, cel, nombre).run();
+          return json({ success: true });
+        }
+        if (action === "pin_exists") {
+          if (limitado("pin:" + ip, 30, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429);
+          const r = await env.DB.prepare("SELECT id FROM clientes WHERE pin = ?").bind(str(data.pin)).first();
+          return json({ success: true, exists: !!r });
+        }
+        if (action === "login_client") {
+          if (limitado("login:" + ip, 30, 600000)) return json({ success: false, error: "Demasiados intentos. Espera unos minutos." }, 429);
+          const c = await clienteValido(data.pin, data.celular);
+          if (!c) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
+          c.is_vip = Number(c.is_vip) === 1 ? 1 : 0;
+          return json({ success: true, cliente: c });
+        }
+        if (CREATE_ACTIONS[action]) return await crearOrden(CREATE_ACTIONS[action], data);
+
+        // a partir de aquí todo es admin
+        if (!esAdmin(data)) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
+
+        if (ADMIN_ACTIONS[action]) return await accionAdmin(action, data);
+
+        if (action === "toggle_vip") {
+          const id = str(data.id);
+          if (!id) return json({ success: false, error: "ID requerido" }, 400);
+          const v = data.is_vip ? 1 : 0;
+          await env.DB.prepare("UPDATE clientes SET is_vip = ? WHERE id = ?").bind(v, id).run();
+          return json({ success: true, id, is_vip: v });
+        }
+        if (action === "delete_client") {
+          await env.DB.prepare("DELETE FROM clientes WHERE id = ?").bind(str(data.id)).run();
+          return json({ success: true });
+        }
+        if (action === "create_cuenta_movimiento") {
+          const c = camposMov(data);
+          const key = "MAN:" + c.origen.toLowerCase() + "|" + c.fecha + "|" + c.operador.toLowerCase() + "|" + c.detalle.toLowerCase();
+          const ex = await env.DB.prepare(
+            "SELECT id, origen, fecha, cliente, operador, detalle, venta FROM cuentas_movimientos WHERE external_key = ? OR (LOWER(operador) = LOWER(?) AND LOWER(COALESCE(detalle,'')) = LOWER(?) AND fecha = ? AND LOWER(cliente) = LOWER(?))"
+          ).bind(key, c.operador, c.detalle, c.fecha, c.cliente).first();
+          if (ex) return json({ success: false, duplicate: true, existing: ex, error: "Este servicio ya fue añadido (" + ex.origen + " · " + ex.operador + " · Cliente: " + ex.cliente + " · Fecha: " + ex.fecha + ")." }, 409);
+          const id = str(data.id) || ("ZG-" + Date.now());
+          await env.DB.prepare(`INSERT INTO cuentas_movimientos
+            (id, external_key, origen, fecha, cliente, telefono, operador, detalle, costo, venta, moneda, usdt, estado, pagado)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, key, c.origen, c.fecha, c.cliente, c.telefono, c.operador, c.detalle,
+            c.costo, c.venta, c.moneda, c.usdt, c.estado, c.pagado).run();
+          return json({ success: true, movimiento: { id, external_key: key, ...c } });
+        }
+        if (action === "update_cuenta_movimiento") {
+          const id = str(data.id);
+          if (!id) return json({ success: false, error: "ID requerido" }, 400);
+          await env.DB.prepare("UPDATE cuentas_movimientos SET " + SET_MOV + " WHERE id = ?").bind(...valsMov(camposMov(data)), id).run();
+          return json({ success: true });
+        }
+        if (action === "delete_cuenta_movimiento") { await borrarMov(str(data.id)); return json({ success: true }); }
+        if (action === "create_cuenta_gasto") {
+          const g = { id: "EXP-" + Date.now(), fecha: str(data.fecha) || hoy(), descripcion: str(data.descripcion), monto: num(data.monto) };
+          await env.DB.prepare("INSERT INTO cuentas_gastos (id, fecha, descripcion, monto) VALUES (?,?,?,?)").bind(g.id, g.fecha, g.descripcion, g.monto).run();
+          return json({ success: true, gasto: g });
+        }
+        if (action === "delete_cuenta_gasto") {
+          await env.DB.prepare("DELETE FROM cuentas_gastos WHERE id = ?").bind(str(data.id)).run();
+          return json({ success: true });
+        }
+        if (action === "ai_cuenta_cmd") return await comandoIA(data);
+
+        return json({ success: false, error: "Acción no válida" }, 400);
+      }
+
+      return new Response("Método no permitido", { status: 405, headers: cors });
+    } catch (e) {
+      console.error(e);
+      return json({ success: false, error: "Error interno del servidor." }, 500);
+    }
+  },
+};

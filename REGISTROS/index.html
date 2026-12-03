@@ -775,6 +775,9 @@
       if (activeClientPin) logoutClientPanel();
     };
 
+    // La cuenta cambió de nivel (VIP) mientras la página estaba abierta
+    window.zgOnVipCambio = function () { actualizarPrecioRegistro(); };
+
     function sesionCoincideConFormulario() {
       const s = obtenerSesionPinActiva();
       return !!(s && s.pin === currentPin && s.celular === currentCelular);
@@ -1804,6 +1807,73 @@
       else refrescar();
       setInterval(refrescar, 30000);
       document.addEventListener("visibilitychange", function () { if (!document.hidden) refrescar(); });
+
+      // --- Sincronizar la cuenta en vivo (VIP, nombre o cuenta borrada) ---
+      // Pregunta al Worker como mucho cada 60 s (entre todas las pestañas) mientras la página está visible.
+      var WORKER_SYNC = "https://telegram-zonagsm.zonagsm023.workers.dev";
+      var CHK = "zg_sync_chk";
+      function dominioCookie() {
+        var h = location.hostname;
+        return (h === "zonagsm.site" || h.endsWith(".zonagsm.site")) ? "; Domain=.zonagsm.site" : "";
+      }
+      function cookieExtra() { return "; Path=/" + dominioCookie() + (location.protocol === "https:" ? "; Secure" : "") + "; SameSite=Lax"; }
+      function guardarCuenta(s) {
+        var seg = Math.floor((Number(s.expiresAt) - Date.now()) / 1000);
+        if (seg <= 0) return;
+        document.cookie = COOKIE + "=" + encodeURIComponent(JSON.stringify(s)) + "; Max-Age=" + seg + cookieExtra();
+      }
+      function avisoCuenta(texto) {
+        var t = document.createElement("div");
+        t.textContent = texto;
+        t.style.cssText = "position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:99999;background:#0f172a;color:#fff;" +
+          "padding:10px 16px;border-radius:12px;font:600 14px system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:90vw;text-align:center";
+        document.body.appendChild(t);
+        setTimeout(function () { t.remove(); }, 4500);
+      }
+      function sincronizarCuenta(forzar) {
+        var s = leerSesion();
+        if (!s || document.hidden) return;
+        if (!forzar && document.cookie.indexOf(CHK + "=") !== -1) return;
+        document.cookie = CHK + "=1; Max-Age=60" + cookieExtra();
+        fetch(WORKER_SYNC, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "login_client", pin: String(s.pin), celular: String(s.celular) })
+        }).then(function (r) {
+          return r.json().then(function (d) { return { status: r.status, d: d }; });
+        }).then(function (res) {
+          var actual = leerSesion();
+          if (!actual || actual.pin !== s.pin || actual.celular !== s.celular) return;
+          if (res.status === 401) {
+            borrarSesion();
+            refrescar();
+            avisoCuenta("Tu PIN o tu WhatsApp cambiaron. Vuelve a entrar.");
+            return;
+          }
+          if (!res.d || !res.d.success || !res.d.cliente) return;
+          var c = res.d.cliente;
+          var vip = Number(c.is_vip) === 1 ? 1 : 0;
+          var nombre = String(c.nombre || "").trim() || actual.nombre;
+          var cambioVip = vip !== (Number(actual.is_vip) === 1 ? 1 : 0);
+          if (!cambioVip && nombre === actual.nombre) return;
+          actual.is_vip = vip;
+          actual.nombre = nombre;
+          guardarCuenta(actual);
+          refrescar();
+          var nom = document.getElementById("zgVerifiedName");
+          if (nom) nom.textContent = nombre;
+          var badge = document.getElementById("zgVerifiedBadge");
+          if (badge) badge.style.display = vip ? "flex" : "none";
+          if (cambioVip) {
+            if (typeof window.zgOnVipCambio === "function") { try { window.zgOnVipCambio(vip); } catch (e) {} }
+            avisoCuenta(vip ? "👑 Ahora eres VIP: -5 % en todo." : "Tu cuenta ya no tiene precio VIP.");
+          }
+        }).catch(function () {});
+      }
+      window.zgSincronizarCuenta = sincronizarCuenta;
+      setTimeout(function () { sincronizarCuenta(false); }, 1500);
+      setInterval(function () { sincronizarCuenta(false); }, 60000);
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) sincronizarCuenta(false); });
     })();
   </script>
 </body>
