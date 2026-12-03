@@ -1089,7 +1089,7 @@
           <td>${esc(c.celular)}</td>
           <td style="font-family: monospace; font-size: 14px; font-weight: bold;">${esc(c.pin)}</td>
           <td><button type="button" class="${vipBtnClass}" data-id="${esc(c.id)}" data-vip="${isVip ? 0 : 1}" onclick="toggleVip(this.dataset.id, Number(this.dataset.vip))">${vipLabel}</button></td>
-          <td><button type="button" class="btn-mini btn-delete" data-id="${esc(c.id)}" data-nombre="${esc(c.nombre || '')}" onclick="eliminarCliente(this.dataset.id, this.dataset.nombre)">🗑️ Eliminar</button></td>
+          <td><button type="button" class="btn-mini" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;margin:0 6px 6px 0;" data-cel="${esc(c.celular)}" data-nombre="${esc(c.nombre || '')}" onclick="notificarSaldo(this)">🔔 Notificar saldo</button><button type="button" class="btn-mini btn-delete" data-id="${esc(c.id)}" data-nombre="${esc(c.nombre || '')}" onclick="eliminarCliente(this.dataset.id, this.dataset.nombre)">🗑️ Eliminar</button></td>
         `;
         tbody.appendChild(tr);
       });
@@ -1109,6 +1109,24 @@
       }
     }
     // === FIN VIP ===
+
+    // Avisa al cliente en su app cuánto debe (suma de pedidos no pagados, sin rechazados)
+    async function notificarSaldo(btn) {
+      const cel = btn.dataset.cel, nombre = btn.dataset.nombre || cel;
+      if (!confirm('¿Enviar a ' + nombre + ' el aviso de saldo pendiente?')) return;
+      const texto = btn.textContent;
+      btn.disabled = true; btn.textContent = 'Enviando...';
+      try {
+        const d = await adminPost({ action: 'notify_debt', celular: cel });
+        if (!d.success) alert('Error: ' + (d.error || 'No se pudo enviar'));
+        else if (!d.servicios) alert(nombre + ' no tiene saldo pendiente.');
+        else if (d.enviados > 0) alert('✅ Aviso enviado a ' + nombre + ': debe ' + d.total_texto + ' en ' + d.servicios + ' servicio(s).');
+        else if (!d.push_configurado) alert('Debe ' + d.total_texto + ', pero falta configurar FCM_SERVICE_ACCOUNT en el Worker para enviar avisos.');
+        else if (d.error_push) alert('Debe ' + d.total_texto + ', pero falló el envío: ' + d.error_push);
+        else alert(nombre + ' debe ' + d.total_texto + ', pero no tiene la app con notificaciones activas (no se envió).');
+      } catch (e) { alert('Error de conexión: ' + e.message); }
+      btn.disabled = false; btn.textContent = texto;
+    }
 
     async function cargarClientes() {
       const tbody = document.getElementById('tablaClientes');

@@ -1,8 +1,14 @@
-// Zona GSM — Worker v2.1 (seguro)
+// Zona GSM — Worker v2.2 (seguro)
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY (secreto, opcional)
+//   FCM_SERVICE_ACCOUNT (secreto, opcional: JSON de la cuenta de servicio de Firebase para avisos push)
 //   ALLOWED_ORIGINS (opcional, separados por coma)  |  Binding D1: DB
+//
+// v2.2:
+//  - Avisos push a la app (Firebase) cuando el admin cambia estado, pago o entrega un pedido:
+//    llegan aunque la app esté cerrada. Acciones nuevas: register_push / unregister_push (app)
+//    y notify_debt (admin: avisa al cliente su saldo pendiente).
 //
 // v2.1:
 //  - get_client_orders / get_client_esim_orders / get_client_rental_orders devuelven también
@@ -114,8 +120,79 @@ const MAX_QR_EN_DB = 1_500_000;
 const esperar = (ms) => new Promise(r => setTimeout(r, ms));
 const hits = new Map(); // límite de intentos (por instancia)
 
+// ---------- Notificaciones push (Firebase Cloud Messaging) ----------
+// Necesita el secreto FCM_SERVICE_ACCOUNT (el JSON de la cuenta de servicio de Firebase).
+// Sin él todo funciona igual, solo que no se mandan avisos push.
+let fcmAcceso = { token: "", exp: 0, proyecto: "" };
+let tablaPushLista = false;
+
+async function prepararTablaPush(env) {
+  if (tablaPushLista) return;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS push_tokens (token TEXT PRIMARY KEY, celular TEXT NOT NULL, actualizado TEXT)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_push_celular ON push_tokens (celular)").run();
+  tablaPushLista = true;
+}
+
+const b64url = (bytes) => {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+};
+
+// Pide a Google un permiso de acceso (dura 1 h) firmando un JWT con la llave de la cuenta de servicio.
+async function accesoFcm(env) {
+  if (fcmAcceso.token && Date.now() < fcmAcceso.exp - 120000) return fcmAcceso;
+  const sa = JSON.parse(env.FCM_SERVICE_ACCOUNT);
+  const ahora = Math.floor(Date.now() / 1000);
+  const enc = new TextEncoder();
+  const cabecera = b64url(enc.encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
+  const datos = b64url(enc.encode(JSON.stringify({
+    iss: sa.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging",
+    aud: "https://oauth2.googleapis.com/token", iat: ahora, exp: ahora + 3600,
+  })));
+  const pem = String(sa.private_key).replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  const der = Uint8Array.from(atob(pem), c => c.charCodeAt(0));
+  const llave = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const firma = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", llave, enc.encode(cabecera + "." + datos)));
+  const jwt = cabecera + "." + datos + "." + b64url(firma);
+  const r = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: "grant_type=" + encodeURIComponent("urn:ietf:params:oauth:grant-type:jwt-bearer") + "&assertion=" + jwt,
+  });
+  const d = await r.json();
+  if (!d.access_token) throw new Error("FCM OAuth " + r.status + ": " + JSON.stringify(d).slice(0, 200));
+  fcmAcceso = { token: d.access_token, exp: Date.now() + (Number(d.expires_in) || 3600) * 1000, proyecto: sa.project_id };
+  return fcmAcceso;
+}
+
+// Manda un aviso de datos a todos los teléfonos del cliente. La app arma el texto y lo muestra
+// (aunque esté cerrada). Devuelve cuántos teléfonos lo recibieron.
+async function enviarPush(env, celular, datos) {
+  if (!env.FCM_SERVICE_ACCOUNT || !celular) return 0;
+  await prepararTablaPush(env);
+  const { results } = await env.DB.prepare("SELECT token FROM push_tokens WHERE celular = ?").bind(String(celular)).all();
+  if (!results || !results.length) return 0;
+  const acceso = await accesoFcm(env);
+  const data = {};
+  for (const [k, v] of Object.entries(datos)) data[k] = String(v == null ? "" : v);
+  let enviados = 0;
+  for (const { token } of results) {
+    const r = await fetch("https://fcm.googleapis.com/v1/projects/" + acceso.proyecto + "/messages:send", {
+      method: "POST",
+      headers: { "Authorization": "Bearer " + acceso.token, "Content-Type": "application/json" },
+      body: JSON.stringify({ message: { token, data, android: { priority: "HIGH", ttl: "86400s" } } }),
+    });
+    if (r.ok) { enviados++; continue; }
+    const t = await r.text();
+    // El teléfono ya no existe (app desinstalada o sesión cerrada): se olvida
+    if (r.status === 404 || /UNREGISTERED/.test(t)) await env.DB.prepare("DELETE FROM push_tokens WHERE token = ?").bind(token).run();
+    else console.error("FCM", r.status, t.slice(0, 300));
+  }
+  return enviados;
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
     const extra = String(env.ALLOWED_ORIGINS || "").split(",").map(s => s.trim()).filter(Boolean);
     let okOrigin = extra.includes(origin);
@@ -318,8 +395,24 @@ export default {
       return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip });
     }
 
+    // Avisa al cliente (push) que su pedido cambió, sin hacer esperar al admin.
+    function avisarCambio(sv, nro) {
+      const tarea = (async () => {
+        const o = await env.DB.prepare("SELECT celular FROM " + sv.table + " WHERE numero_orden = ?").bind(nro).first();
+        if (o && o.celular) await enviarPush(env, o.celular, { tipo: "pedido", numero_orden: nro });
+      })().catch(e => console.error("Push:", e));
+      if (ctx && ctx.waitUntil) ctx.waitUntil(tarea);
+    }
+
     // ---------- acciones de admin sobre órdenes ----------
     async function accionAdmin(action, data) {
+      const r = await accionAdminSinAviso(action, data);
+      const [pref, tipo] = ADMIN_ACTIONS[action];
+      if (tipo !== "delete" && r.status === 200) avisarCambio(SERVICES[pref], str(data.numero_orden));
+      return r;
+    }
+
+    async function accionAdminSinAviso(action, data) {
       const [pref, tipo] = ADMIN_ACTIONS[action];
       const sv = SERVICES[pref];
       const nro = str(data.numero_orden);
@@ -534,6 +627,23 @@ Reglas:
         }
         if (CREATE_ACTIONS[action]) return await crearOrden(CREATE_ACTIONS[action], data);
 
+        // La app guarda aquí su "dirección" de notificaciones (token de Firebase)
+        if (action === "register_push" || action === "unregister_push") {
+          if (limitado("push:" + ip, 30, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429);
+          const c = await clienteValido(data.pin, data.celular);
+          if (!c) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
+          const token = str(data.token);
+          if (token.length < 20 || token.length > 4096) return json({ success: false, error: "Token inválido." }, 400);
+          await prepararTablaPush(env);
+          if (action === "unregister_push") {
+            await env.DB.prepare("DELETE FROM push_tokens WHERE token = ?").bind(token).run();
+          } else {
+            await env.DB.prepare("INSERT INTO push_tokens (token, celular, actualizado) VALUES (?, ?, ?) ON CONFLICT(token) DO UPDATE SET celular = excluded.celular, actualizado = excluded.actualizado")
+              .bind(token, str(c.celular), new Date().toISOString()).run();
+          }
+          return json({ success: true, push: !!env.FCM_SERVICE_ACCOUNT });
+        }
+
         // a partir de aquí todo es admin
         if (!esAdmin(data)) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
 
@@ -547,8 +657,34 @@ Reglas:
           return json({ success: true, id, is_vip: v });
         }
         if (action === "delete_client") {
+          const borrado = await env.DB.prepare("SELECT celular FROM clientes WHERE id = ?").bind(str(data.id)).first();
           await env.DB.prepare("DELETE FROM clientes WHERE id = ?").bind(str(data.id)).run();
+          if (borrado && borrado.celular) {
+            await prepararTablaPush(env);
+            await env.DB.prepare("DELETE FROM push_tokens WHERE celular = ?").bind(str(borrado.celular)).run();
+          }
           return json({ success: true });
+        }
+        // Aviso de saldo pendiente: suma lo que el cliente no ha pagado (sin rechazados) y le manda un push
+        if (action === "notify_debt") {
+          const cel = str(data.celular);
+          if (!cel) return json({ success: false, error: "celular requerido" }, 400);
+          let total = 0, servicios = 0;
+          for (const sv of Object.values(SERVICES)) {
+            const { results } = await env.DB.prepare("SELECT precio, pago, estado FROM " + sv.table + " WHERE celular = ?").bind(cel).all();
+            for (const o of results || []) {
+              if (str(o.pago).toLowerCase() === "pagado" || str(o.estado).toLowerCase() === "rechazado") continue;
+              total += num(o.precio);
+              servicios++;
+            }
+          }
+          const totalTexto = "$" + Math.round(total).toLocaleString("es-CO");
+          if (!servicios) return json({ success: true, total: 0, total_texto: totalTexto, servicios: 0, enviados: 0, push_configurado: !!env.FCM_SERVICE_ACCOUNT });
+          let enviados = 0, errorPush = null;
+          try { enviados = await enviarPush(env, cel, { tipo: "deuda", total: totalTexto, cantidad: servicios }); }
+          catch (e) { errorPush = e.message; console.error("Push deuda:", e); }
+          return json({ success: true, total, total_texto: totalTexto, servicios, enviados,
+                        push_configurado: !!env.FCM_SERVICE_ACCOUNT, error_push: errorPush });
         }
         if (action === "create_cuenta_movimiento") {
           const c = camposMov(data);
