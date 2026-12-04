@@ -1,9 +1,13 @@
-// Zona GSM — Worker v2.8 (seguro)
+// Zona GSM — Worker v2.9 (seguro)
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY / NVIDIA_API_KEY / GROQ_API_KEY (secretos, opcionales: IA de Cuentas)
 //   FCM_SERVICE_ACCOUNT (secreto, opcional: JSON de la cuenta de servicio de Firebase para avisos push)
 //   ALLOWED_ORIGINS (opcional, separados por coma)  |  Binding D1: DB
+//
+// v2.9:
+//  - IA de Cuentas: NVIDIA y Groq eligen modelos de la lista que tengan activa (ya no una lista fija);
+//    Gemini incluye los flash-lite. "Probar" prueba hasta 8 modelos por IA a la vez y deja de primero el mejor.
 //
 // v2.8:
 //  - IA de Cuentas: cada IA prueba varios modelos y recuerda en la base (tabla ia_estado) cuál respondió;
@@ -256,9 +260,12 @@ const esquemaJson = (s) => {
 // ia_estado) y los que fallaron pasan al final 6 horas. Así un modelo retirado o lento no deja el chat sin servir.
 const proveedoresIA = (env) => [
   { nombre: "Gemini", key: env.GEMINI_API_KEY, max: 400000 },
+  // familias de modelos buenos, en orden de preferencia; se toman de la lista que la IA tenga activa hoy
   { nombre: "NVIDIA", key: env.NVIDIA_API_KEY, url: "https://integrate.api.nvidia.com/v1", max: 150000, tokens: 6000,
-    preferidos: ["moonshotai/kimi-k2-instruct-0905", "qwen/qwen3-235b-a22b", "openai/gpt-oss-120b", "deepseek-ai/deepseek-v3.1-terminus", "meta/llama-3.3-70b-instruct", "deepseek-ai/deepseek-v3.1"] },
+    familias: [/kimi-k2/, /qwen3/, /deepseek-(v3|r1)/, /nemotron.*(ultra|super)/, /llama-4-maverick/, /llama-3\.3-70b|llama-3\.1-405b/, /mistral-(large|medium)/, /glm-4/, /gpt-oss-120b/],
+    preferidos: ["moonshotai/kimi-k2-instruct-0905", "qwen/qwen3-235b-a22b", "nvidia/llama-3.3-nemotron-super-49b-v1.5", "meta/llama-3.3-70b-instruct"] },
   { nombre: "Groq", key: env.GROQ_API_KEY, url: "https://api.groq.com/openai/v1", max: 10000, tokens: 3000,
+    familias: [/gpt-oss-120b/, /kimi-k2/, /qwen3/, /llama-4-maverick/, /llama-3\.3-70b/, /gpt-oss-20b/],
     preferidos: ["openai/gpt-oss-120b", "moonshotai/kimi-k2-instruct-0905", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"] },
 ];
 const GEMINI_RESPALDO = ["gemini-flash-latest", "gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash"];
@@ -277,12 +284,15 @@ async function leerEstadoIA(env) {
   e._t = Date.now(); estadoIA = e;
   return e;
 }
-async function anotarModelo(env, prov, modelo, ok) {
+async function anotarModelo(env, prov, modelo, ok, guardarYa = true) {
   const e = await leerEstadoIA(env);
   const s = e[prov] || (e[prov] = { bueno: "", malos: {} });
   if (ok && s.bueno === modelo && !s.malos[modelo]) return;
   if (ok) { s.bueno = modelo; delete s.malos[modelo]; }
   else { s.malos[modelo] = Date.now(); if (s.bueno === modelo) s.bueno = ""; }
+  if (guardarYa) await guardarEstadoIA(env, e);
+}
+async function guardarEstadoIA(env, e) {
   try {
     const { _t, ...guardar } = e;
     await env.DB.prepare("INSERT INTO ia_estado (clave, valor) VALUES ('modelos', ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor")
@@ -302,14 +312,15 @@ async function listarModelos(p) {
         lista = ((await r.json()).models || [])
           .filter(x => (x.supportedGenerationMethods || []).includes("generateContent"))
           .map(x => String(x.name || "").replace(/^models\//, ""))
-          .filter(n => /^gemini-\d/.test(n) && /flash/.test(n) && !/image|tts|audio|live|native|embedding|robotics|computer|thinking/.test(n))
+          .filter(n => (/^gemini-\d/.test(n) || /^gemini-flash(-lite)?-latest$/.test(n)) && /flash/.test(n) && !/image|tts|audio|live|native|embedding|robotics|computer|thinking/.test(n))
           .sort((a, b) => puntos(b) - puntos(a));
       }
     } else {
       const r = await fetch(p.url + "/models", { headers: { Authorization: "Bearer " + p.key }, signal: AbortSignal.timeout(15000) });
       if (r.ok) {
-        const ids = new Set(((await r.json()).data || []).map(x => String(x.id)));
-        lista = p.preferidos.filter(id => ids.has(id));
+        const ids = ((await r.json()).data || []).map(x => String(x.id))
+          .filter(id => !/embed|rerank|vision|-vl|guard|safety|reward|coder|parse|ocr|clip|retriev|whisper|tts|compound|nano|mini|[-_](0\.5|1|1\.5|2|3|4|7|8|9|12|14)b\b/i.test(id));
+        for (const f of p.familias) lista.push(...ids.filter(id => f.test(id) && !lista.includes(id)).sort().reverse());
       }
     }
   } catch (_) {}
@@ -320,7 +331,7 @@ async function ordenModelos(env, p) {
   const lista = await listarModelos(p);
   const s = (await leerEstadoIA(env))[p.nombre] || { bueno: "", malos: {} };
   const malo = (m) => s.malos && s.malos[m] && Date.now() - s.malos[m] < 21600000;
-  const orden = lista.filter(m => !malo(m)).concat(lista.filter(malo));
+  const orden = lista.filter(m => !malo(m)).concat(lista.filter(malo).slice(0, 1));   // de los que fallaron, solo 1 como último intento
   if (s.bueno && orden.includes(s.bueno) && !malo(s.bueno)) { orden.splice(orden.indexOf(s.bueno), 1); orden.unshift(s.bueno); }
   return orden;
 }
@@ -366,21 +377,32 @@ async function llamarIA(p, modelo, sys, turnos, espera) {
     return { ok: false, detalle: det.startsWith(String(r.status)) ? det : r.status + " " + det };
   }
 }
-// Botón "Probar" del chat de Cuentas: prueba las 3 IA a la vez; en cada una busca un modelo que responda y lo deja de primero.
+// Botón "Probar" del chat de Cuentas: prueba a la vez varios modelos de cada IA, anota cuánto tarda cada uno
+// y deja de primero el mejor que respondió (el chat lo usará desde ese momento).
 async function probarIAs(env) {
   const turnos = [{ user: true, texto: 'Responde solo con este JSON: {"respuesta":"ok","acciones":[]}' }];
-  return Promise.all(proveedoresIA(env).map(async (p) => {
+  const estado = await leerEstadoIA(env);
+  const pruebas = await Promise.all(proveedoresIA(env).map(async (p) => {
     if (!p.key) return { ia: p.nombre, ok: false, detalle: "Falta " + p.nombre.toUpperCase() + "_API_KEY en el Worker." };
     delete listasIA[p.nombre];
-    const fallas = [];
-    for (const modelo of (await ordenModelos(env, p)).slice(0, 4)) {
-      const r = await llamarIA(p, modelo, "Eres una prueba de conexión. Responde solo JSON.", turnos, 25000);
-      await anotarModelo(env, p.nombre, modelo, r.ok);
-      if (r.ok) return { ia: p.nombre, ok: true, modelo, detalle: fallas.length ? "Antes probé: " + fallas.join(" · ") : "" };
-      fallas.push(modelo + " → " + r.detalle);
-    }
-    return { ia: p.nombre, ok: false, detalle: fallas.join(" · ") || "No encontré modelos." };
+    const modelos = (await listarModelos(p)).slice(0, 8);
+    const res = await Promise.all(modelos.map(async (modelo) => {
+      const t0 = Date.now();
+      const r = await llamarIA(p, modelo, "Eres una prueba de conexión. Responde solo JSON.", turnos, 40000);
+      return { modelo, ok: r.ok, seg: ((Date.now() - t0) / 1000).toFixed(1), detalle: r.detalle };
+    }));
+    const s = estado[p.nombre] || (estado[p.nombre] = { bueno: "", malos: {} });
+    s.malos = s.malos || {};
+    for (const x of res) { if (x.ok) delete s.malos[x.modelo]; else s.malos[x.modelo] = Date.now(); }
+    const bueno = res.find(x => x.ok);   // el mejor de la lista (ya vienen en orden de calidad) que respondió
+    s.bueno = bueno ? bueno.modelo : "";
+    const corto = (m) => m.split("/").pop();
+    const resumen = res.filter(x => x !== bueno).map(x => corto(x.modelo) + (x.ok ? " ✓ " + x.seg + " s" : " ✗ " + x.detalle)).join(" · ");
+    return bueno ? { ia: p.nombre, ok: true, modelo: corto(bueno.modelo) + " (" + bueno.seg + " s)", detalle: resumen ? "Otros: " + resumen : "" }
+                 : { ia: p.nombre, ok: false, detalle: resumen || "No encontré modelos." };
   }));
+  await guardarEstadoIA(env, estado);
+  return pruebas;
 }
 // Explica en pocas palabras por qué una IA no respondió (sin datos privados)
 function motivoError(texto) {
@@ -807,10 +829,10 @@ export default {
       for (const p of proveedoresIA(env)) {
         if (!p.key) continue;
         const sys = sistema(p.max);
-        for (const modelo of (await ordenModelos(env, p)).slice(0, 3)) {
+        for (const modelo of (await ordenModelos(env, p)).slice(0, 2)) {
           const queda = 170000 - (Date.now() - inicio);
           if (queda < 12000) break;
-          const r = await llamarIA(p, modelo, sys, turnos, Math.min(50000, queda));
+          const r = await llamarIA(p, modelo, sys, turnos, Math.min(45000, queda));
           const res = r.ok ? leerRespuestaIA(r.texto) : null;
           if (res) {
             await anotarModelo(env, p.nombre, modelo, true);
