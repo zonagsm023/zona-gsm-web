@@ -129,6 +129,11 @@ body.con-chat{padding-right:390px}
 .msg-u{align-self:flex-end;background:#435e91;color:#fff;border-bottom-right-radius:3px}
 .msg-ia{align-self:flex-start;background:#fff;border:1px solid #d8e0ea;border-bottom-left-radius:3px}
 .msg-ia.err{border-color:#f5c2c2;color:#991b1b}
+.msg .aviso{display:block;margin-top:6px;font-size:11px;color:#92400e;background:#fffbeb;border-radius:5px;padding:4px 6px}
+.msg .prueba{display:block;margin-top:5px}
+.msg .prueba.si b{color:#15803d}
+.msg .prueba.no b{color:#b91c1c}
+.msg .prueba small{display:block;color:#64748b;font-size:11px}
 .plan{margin-top:8px;border-top:1px solid #e0e5ed;padding-top:7px;white-space:normal}
 .plan ol{margin:0;padding-left:18px}
 .plan li{margin:0 0 5px;font-size:12px}
@@ -181,7 +186,7 @@ body.con-chat{padding-right:390px}
 <div class="hojas" role="tablist" id="hojas"></div>
 
 <aside class="chat" id="chat" hidden aria-label="Asistente IA">
-  <div class="chat-cab"><b>Asistente IA</b><span class="mini" id="chatModelo">IA gratis</span><button id="chatLimpiar" title="Borrar la conversación">Limpiar</button><button id="chatCerrar" aria-label="Cerrar asistente">✕</button></div>
+  <div class="chat-cab"><b>Asistente IA</b><span class="mini" id="chatModelo">IA gratis</span><button id="chatProbar" title="Revisar qué IA responde y por qué falla alguna">Probar</button><button id="chatLimpiar" title="Borrar la conversación">Limpiar</button><button id="chatCerrar" aria-label="Cerrar asistente">✕</button></div>
   <div class="chat-msgs" id="chatMsgs" aria-live="polite"></div>
   <form class="chat-pie" id="chatForm">
     <textarea id="chatTxt" rows="2" placeholder="Ej: handerson frp xiaomi exitoso costo 5000 venta 25000 no ha pagado" aria-label="Orden para el asistente"></textarea>
@@ -1197,6 +1202,8 @@ function pintarChat() {
   chat.forEach((m, i) => {
     if (m.rol === 'usuario') { html += '<div class="msg msg-u">' + esc(m.texto) + '</div>'; return; }
     html += '<div class="msg msg-ia' + (m.error ? ' err' : '') + '">' + esc(m.texto);
+    if (m.pruebas) html += m.pruebas.map((p) => '<span class="prueba ' + (p.ok ? 'si' : 'no') + '"><b>' + (p.ok ? '✓ ' : '✗ ') + esc(p.ia) + '</b>' + (p.modelo ? ' · ' + esc(p.modelo) : '') + (p.detalle ? '<small>' + esc(p.detalle) + '</small>' : '') + '</span>').join('');
+    if (m.avisos && m.avisos.length) html += '<span class="aviso">Respondió ' + esc(m.modelo || 'el respaldo') + ' porque antes falló: ' + esc(m.avisos.join(' · ')) + '. Toca «Probar» arriba para revisar.</span>';
     if (m.plan && m.plan.items.length) {
       const p = m.plan, buenos = p.items.filter((x) => x.ok).length;
       html += '<div class="plan"><ol>' + p.items.map((x) => '<li class="' + (x.ok ? '' : 'no') + '">' + esc(x.texto) + (x.ok ? '' : '<small>No se hará: ' + esc(x.error) + '</small>') + '</li>').join('') + '</ol><div class="plan-btns">';
@@ -1238,7 +1245,7 @@ async function enviarIA(texto) {
   try {
     const d = await apiPost('asistente_cuentas', { mensaje: texto, historial, contexto: contextoIA(), hoy: HOY });
     const items = (d.acciones || []).map(revisarAccion);
-    chat.push({ rol: 'ia', texto: d.respuesta || (items.length ? 'Esto es lo que voy a hacer:' : 'Listo.'), plan: items.length ? { items, estado: 'pendiente' } : null });
+    chat.push({ rol: 'ia', texto: d.respuesta || (items.length ? 'Esto es lo que voy a hacer:' : 'Listo.'), plan: items.length ? { items, estado: 'pendiente' } : null, modelo: d.modelo, avisos: (d.avisos || []).slice(0, 4) });
     if (d.modelo) $('#chatModelo').textContent = d.modelo + ' · gratis';
   } catch (e) {
     if (e.auth) { pensando = false; return salir(); }
@@ -1256,6 +1263,18 @@ function abrirChat(abrir) {
 }
 $('#bAsistente').addEventListener('click', () => abrirChat($('#chat').hidden));
 $('#chatCerrar').addEventListener('click', () => abrirChat(false));
+$('#chatProbar').addEventListener('click', async () => {
+  if (pensando) return;
+  pensando = true; pintarChat();
+  try {
+    const d = await apiPost('probar_ia', {});
+    const p = d.pruebas || [];
+    chat.push({ rol: 'ia', texto: p.some((x) => x.ok) ? 'Prueba de las IA (uso la primera que funcione, en este orden):' : 'Ninguna IA respondió. Esto dice cada una:', pruebas: p });
+  } catch (e) {
+    if (e.auth) { pensando = false; return salir(); }
+    chat.push({ rol: 'ia', texto: e.message || 'No pude probar las IA.', error: true });
+  } finally { pensando = false; pintarChat(); guardarChat(); }
+});
 $('#chatLimpiar').addEventListener('click', () => { if (pensando) return; if (chat.length && !confirm('¿Borrar la conversación? Lo que ya se guardó en las hojas no se toca.')) return; chat = []; guardarChat(); pintarChat(); });
 $('#chatForm').addEventListener('submit', (e) => { e.preventDefault(); const t = $('#chatTxt'); const v = t.value; t.value = ''; enviarIA(v); });
 $('#chatTxt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#chatForm').requestSubmit(); } });

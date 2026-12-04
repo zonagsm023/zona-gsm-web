@@ -1,9 +1,13 @@
-// Zona GSM — Worker v2.6 (seguro)
+// Zona GSM — Worker v2.7 (seguro)
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY / NVIDIA_API_KEY / GROQ_API_KEY (secretos, opcionales: IA de Cuentas)
 //   FCM_SERVICE_ACCOUNT (secreto, opcional: JSON de la cuenta de servicio de Firebase para avisos push)
 //   ALLOWED_ORIGINS (opcional, separados por coma)  |  Binding D1: DB
+//
+// v2.7:
+//  - Asistente de Cuentas: dice por qué falló cada IA cuando responde un respaldo (avisos) y acción
+//    probar_ia (botón "Probar" del chat) que revisa Gemini, NVIDIA y Groq.
 //
 // v2.6:
 //  - Asistente de Cuentas: elige solo el modelo de Gemini que Google tenga activo (los 2.5 se retiraron)
@@ -264,6 +268,61 @@ async function modelosGemini(key) {
   } catch (e) { console.error("Gemini lista de modelos", e.message); }
   if (lista.length) { modelosIA.gemini = { t: Date.now(), lista }; return lista; }
   return ["gemini-flash-latest", "gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash"];
+}
+// IAs gratis con formato OpenAI, en orden de preferencia
+const proveedoresIA = (env) => [
+  { nombre: "NVIDIA", key: env.NVIDIA_API_KEY, url: "https://integrate.api.nvidia.com/v1", max: 150000, tokens: 6000,
+    preferidos: ["deepseek-ai/deepseek-v3.1", "moonshotai/kimi-k2-instruct-0905", "moonshotai/kimi-k2-instruct", "qwen/qwen3-235b-a22b", "meta/llama-3.3-70b-instruct"] },
+  { nombre: "Groq", key: env.GROQ_API_KEY, url: "https://api.groq.com/openai/v1", max: 10000, tokens: 3000,
+    preferidos: ["openai/gpt-oss-120b", "moonshotai/kimi-k2-instruct-0905", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"] },
+];
+// Botón "Probar IAs" de Cuentas: un mensaje mínimo a cada IA para ver cuál responde y por qué falla
+async function probarIAs(env) {
+  const pruebas = [];
+  const pedido = 'Responde solo con este JSON: {"ok":true}';
+  if (!env.GEMINI_API_KEY) pruebas.push({ ia: "Gemini", ok: false, detalle: "Falta GEMINI_API_KEY en el Worker." });
+  else {
+    delete modelosIA.gemini;
+    const lista = await modelosGemini(env.GEMINI_API_KEY);
+    const vio = !!modelosIA.gemini;
+    const modelo = lista[0];
+    try {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + modelo + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY), {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000),
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: pedido }] }], generationConfig: { responseMimeType: "application/json" } }),
+      });
+      pruebas.push(r.ok ? { ia: "Gemini", ok: true, modelo, detalle: vio ? "Modelos activos: " + lista.slice(0, 4).join(", ") : "" }
+        : { ia: "Gemini", ok: false, modelo, detalle: r.status + " " + motivoError(await r.text()) + (vio ? "" : " · Google no dejó ver la lista de modelos") });
+    } catch (e) { pruebas.push({ ia: "Gemini", ok: false, modelo, detalle: e.message }); }
+  }
+  for (const p of proveedoresIA(env)) {
+    if (!p.key) { pruebas.push({ ia: p.nombre, ok: false, detalle: "Falta " + p.nombre.toUpperCase() + "_API_KEY en el Worker." }); continue; }
+    delete modelosIA[p.nombre];
+    const modelo = (await modelosCompatibles(p))[0];
+    try {
+      const r = await fetch(p.url + "/chat/completions", {
+        method: "POST", signal: AbortSignal.timeout(30000),
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + p.key },
+        body: JSON.stringify({ model: modelo, messages: [{ role: "user", content: pedido }], max_tokens: 200, temperature: 0 }),
+      });
+      pruebas.push(r.ok ? { ia: p.nombre, ok: true, modelo, detalle: "" } : { ia: p.nombre, ok: false, modelo, detalle: r.status + " " + motivoError(await r.text()) });
+    } catch (e) { pruebas.push({ ia: p.nombre, ok: false, modelo, detalle: e.message }); }
+  }
+  return pruebas;
+}
+// Explica en pocas palabras por qué una IA no respondió (sin datos privados)
+function motivoError(texto) {
+  let m = String(texto || "");
+  try {
+    const j = JSON.parse(m);
+    const e = Array.isArray(j) ? j[0] && j[0].error : j.error;
+    m = (e && (e.message || e.status || e)) || j.detail || j.message || m;
+    if (typeof m !== "string") m = JSON.stringify(m);
+  } catch (_) {}
+  m = m.replace(/\s+/g, " ").trim();
+  if (/quota|rate.?limit|RESOURCE_EXHAUSTED|too many/i.test(m)) return "sin cupo gratis por ahora (" + m.slice(0, 110) + ")";
+  if (/api.?key|unauthori[sz]ed|invalid.*key|PERMISSION_DENIED|forbidden/i.test(m)) return "clave rechazada (" + m.slice(0, 110) + ")";
+  return m.slice(0, 160);
 }
 async function modelosCompatibles(p) {
   const m = modelosIA[p.nombre];
@@ -699,15 +758,15 @@ export default {
                 body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: cfg }),
               });
               if (!r.ok) {
-                const det = (await r.text()).slice(0, 300);
+                const det = motivoError(await r.text());
                 console.error("Gemini", modelo, r.status, det);
                 if (r.status === 400 && conEsquema) continue;   // reintenta sin esquema
-                errores.push("Gemini " + modelo + ": " + r.status); break;
+                errores.push("Gemini " + modelo + ": " + r.status + " " + det); break;
               }
               const j = await r.json();
               const partes = (((j.candidates || [])[0] || {}).content || {}).parts || [];
               const res = leerRespuestaIA(partes.filter(p => !p.thought).map(p => p.text || "").join(""));
-              if (res) return json({ success: true, modelo, ...res });
+              if (res) return json({ success: true, modelo, avisos: errores, ...res });
               errores.push("Gemini " + modelo + ": respuesta ilegible"); break;
             } catch (e) { errores.push("Gemini " + modelo + ": " + e.message); break; }
           }
@@ -715,12 +774,7 @@ export default {
       }
 
       // 2) NVIDIA y 3) Groq (gratis, mismo formato que OpenAI)
-      const compatibles = [
-        { nombre: "NVIDIA", key: env.NVIDIA_API_KEY, url: "https://integrate.api.nvidia.com/v1", max: 150000, tokens: 6000,
-          preferidos: ["deepseek-ai/deepseek-v3.1", "moonshotai/kimi-k2-instruct-0905", "moonshotai/kimi-k2-instruct", "qwen/qwen3-235b-a22b", "meta/llama-3.3-70b-instruct"] },
-        { nombre: "Groq", key: env.GROQ_API_KEY, url: "https://api.groq.com/openai/v1", max: 10000, tokens: 3000,
-          preferidos: ["openai/gpt-oss-120b", "moonshotai/kimi-k2-instruct-0905", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"] },
-      ];
+      const compatibles = proveedoresIA(env);
       for (const p of compatibles) {
         if (!p.key) continue;
         const messages = [{ role: "system", content: sistema(p.max) }]
@@ -736,14 +790,14 @@ export default {
                 body: JSON.stringify(cuerpo),
               });
               if (!r.ok) {
-                const det = (await r.text()).slice(0, 300);
+                const det = motivoError(await r.text());
                 console.error(p.nombre, modelo, r.status, det);
                 if (r.status === 400 && formatoJson) continue;  // reintenta sin modo JSON
-                errores.push(p.nombre + " " + modelo + ": " + r.status); break;
+                errores.push(p.nombre + " " + modelo + ": " + r.status + " " + det); break;
               }
               const j = await r.json();
               const res = leerRespuestaIA((((j.choices || [])[0] || {}).message || {}).content || "");
-              if (res) return json({ success: true, modelo: modelo.split("/").pop() + " (" + p.nombre + ")", ...res });
+              if (res) return json({ success: true, modelo: modelo.split("/").pop() + " (" + p.nombre + ")", avisos: errores, ...res });
               errores.push(p.nombre + " " + modelo + ": respuesta ilegible"); break;
             } catch (e) { errores.push(p.nombre + " " + modelo + ": " + e.message); break; }
           }
@@ -759,7 +813,7 @@ export default {
             max_tokens: 4000, temperature: 0,
           });
           const res = leerRespuestaIA(typeof out.response === "string" ? out.response : JSON.stringify(out.response || {}));
-          if (res) return json({ success: true, modelo: "llama-3.3-70b (Cloudflare)", ...res });
+          if (res) return json({ success: true, modelo: "llama-3.3-70b (Cloudflare)", avisos: errores, ...res });
         } catch (e) { errores.push("Cloudflare AI: " + e.message); }
       }
       if (!errores.length) errores.push("no hay ninguna clave de IA (GEMINI_API_KEY, NVIDIA_API_KEY o GROQ_API_KEY) en el Worker");
@@ -1049,6 +1103,10 @@ export default {
           await sincronizarCuentas();
           const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM cuentas_movimientos").first();
           return json({ success: true, pedidos: (n && n.n) || 0 });
+        }
+        if (action === "probar_ia") {
+          if (limitado("iatest:" + ip, 10, 600000)) return json({ success: false, error: "Espera un momento antes de probar otra vez." }, 429);
+          return json({ success: true, pruebas: await probarIAs(env) });
         }
         if (action === "asistente_cuentas") {
           if (limitado("ia:" + ip, 60, 600000)) return json({ success: false, error: "Muchos mensajes seguidos. Espera un momento." }, 429);
