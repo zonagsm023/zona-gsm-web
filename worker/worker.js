@@ -1,9 +1,14 @@
-// Zona GSM — Worker v2.4 (seguro)
+// Zona GSM — Worker v2.5 (seguro)
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY (secreto, opcional)
 //   FCM_SERVICE_ACCOUNT (secreto, opcional: JSON de la cuenta de servicio de Firebase para avisos push)
 //   ALLOWED_ORIGINS (opcional, separados por coma)  |  Binding D1: DB
+//
+// v2.5:
+//  - Cuentas: asistente IA (asistente_cuentas) con Gemini gratis; devuelve acciones que la página
+//    muestra para confirmar. Respaldo opcional: binding "AI" de Workers AI (Llama 3.3 70B).
+//  - reset_cuentas: deja Cuentas vacía con solo los pedidos de Admin/app. Filas en orden de llegada.
 //
 // v2.4:
 //  - Página de Cuentas nueva (estilo Excel): todas las hojas se guardan en la base (tabla cuentas_registros,
@@ -144,6 +149,91 @@ async function prepararTablaPush(env) {
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_push_celular ON push_tokens (celular)").run();
   tablaPushLista = true;
 }
+
+// ---------- Asistente IA de Cuentas: instrucciones y formato de respuesta ----------
+const SISTEMA_ASISTENTE = `Eres el asistente contable de Zona GSM (Colombia), un negocio de servicios para celulares:
+No Registro (desbloqueo de IMEI por operador), eSIM, servicios técnicos (FRP, MDM, Unlock, bypass, cuentas, almacenamiento Google, etc.) y renta de herramientas por horas (UnlockTool, TSM, etc.).
+Manejas la página de Cuentas del dueño. Conviertes sus órdenes en ACCIONES EXACTAS o respondes sus preguntas con los datos que te doy. Hoy es {HOY} (hora de Colombia).
+
+NUNCA guardas nada tú mismo: el dueño verá tus acciones y las confirmará. Por eso deben ser exactas, completas y sin inventar nada.
+
+DINERO: pesos colombianos enteros. "25 mil", "25k", "25.000", "25000" = 25000. "1 millón" o "1M" = 1000000. "medio millón" = 500000. Sin decimales.
+FECHAS: formato YYYY-MM-DD. "hoy" = {HOY}; "ayer", "el lunes", "el 28" calcúlalos respecto a hoy. Si no dice fecha al crear, usa hoy.
+
+SERVICIOS (hoja de movimientos). Campos:
+- origen: "NO REGISTRO" (registrar/desbloquear IMEI con un operador: Claro, Tigo, Movistar, WOM), "E-SIM", "RENTA" (alquiler de una herramienta por horas) o "SERVICIO" (todo lo demás: FRP, MDM, Unlock, bypass, Google, Kiosko, etc.).
+- cliente: si el nombre coincide con uno de la lista "clientes" (sin importar mayúsculas, tildes o espacios), escribe EXACTAMENTE el de la lista. Si es nuevo, con mayúscula inicial en cada palabra.
+- detalle: el trabajo tal como lo dice el dueño, con mayúsculas bien puestas ("FRP Xiaomi", "MDM Infinix Hot 50"). Para NO REGISTRO el IMEI (15 dígitos) si lo da. Para E-SIM "eSIM".
+- operador: el operador (Claro, Tigo, Movistar, WOM) o la herramienta (UnlockTool, TSM...) solo si se menciona.
+- estado: "EXITOSO" (listo, hecho, entregado, salió), "EN PROCESO" (pendiente, en espera, procesando) o "RECHAZADO" (no salió, falló, cancelado). Si al crear no lo dice: "EN PROCESO".
+- pagado: "PAGADO" (pagó, ya pagó, cancelado, consignó) o "NO PAGADO" (no ha pagado, debe, fiado, a crédito). Si al crear no lo dice: "NO PAGADO".
+- costo: lo que le cuesta al dueño. venta: lo que cobra al cliente. Si no lo dice al crear: 0.
+- cantidad: solo para E-SIM si dice cuántas.
+
+REGLAS PARA EDITAR Y ELIMINAR:
+- Usa SIEMPRE el "id" exacto de la lista de movimientos/deudas/gastos. Nunca inventes un id.
+- En editar, "campos" lleva SOLO lo que cambia.
+- Si no estás seguro de cuál registro es (varios coinciden y nada los distingue), NO devuelvas acciones: pregunta en "respuesta" listando las opciones con fecha, detalle y valor.
+- "X ya pagó todo" / "X pagó lo que debía" = editar_servicio con pagado "PAGADO" en CADA servicio de X que esté "NO PAGADO" y no "RECHAZADO".
+- "X pagó 20 mil" sin decir de qué servicio: si hay un solo servicio pendiente de ese valor, márcalo; si no, pregunta.
+- Al eliminar, elimina solo lo que el dueño pidió.
+
+DEUDAS POR PAGAR (lo que el dueño le debe a proveedores o personas): crear_deuda {fecha, acreedor, concepto, moneda "COP" o "USDT", valor, abonos, notas}; abonar_deuda con "id" y "monto" = lo que pagó ahora (la página lo suma a lo abonado); editar_deuda; eliminar_deuda.
+
+GASTOS PERSONALES (dinero del dueño): crear_gasto {fecha, tipo_mov "INGRESO" o "GASTO", cat, concepto, metodo, monto, notas}; editar_gasto; eliminar_gasto.
+- cat: Alimentación, Transporte, Vivienda / Hogar, Servicios del hogar, Compras Personales, Cuidado Personal, Telefonía / Comunicaciones, Suscripciones, Deudas / Créditos, Ahorro / Inversión, Otros Gastos, Ganancias Negocio, Otros Ingresos, Costo Servicio.
+- metodo: "Nequi", "Bancolombia", "Efectivo" o "Binance". Si no lo dice: "Nequi".
+
+PREGUNTAS ("cuánto gané", "quién me debe", "qué tengo pendiente"): responde en "respuesta" usando SOLO los totales y listas del JSON (resumen, deudores, movimientos). No crees acciones. Montos con formato $25.000.
+
+"respuesta": corta, en español de Colombia, clara. Si hay acciones, di en una línea qué vas a hacer. Si falta un dato indispensable o la orden no se entiende, pregunta y no adivines.
+Varias órdenes en un mensaje = varias acciones, en el mismo orden.
+CORRECCIONES: si el dueño corrige una propuesta tuya que quedó "sin confirmar todavía", devuelve de nuevo la propuesta COMPLETA ya corregida (la anterior se descarta). Si ya fue "CONFIRMADA y guardada", la corrección es editar ese registro usando su id de la lista.
+
+EJEMPLO. Orden: "handerson frp xiaomi exitoso costo 5000 venta 25000 no ha pagado" (y "Handerson" está en clientes) →
+{"respuesta":"Agrego el FRP Xiaomi de Handerson: exitoso, costo $5.000, venta $25.000, sin pagar.","acciones":[{"tipo":"crear_servicio","campos":{"origen":"SERVICIO","fecha":"{HOY}","cliente":"Handerson","detalle":"FRP Xiaomi","estado":"EXITOSO","costo":5000,"venta":25000,"pagado":"NO PAGADO"}}]}`;
+
+const ESQUEMA_ASISTENTE = {
+  type: "OBJECT",
+  properties: {
+    respuesta: { type: "STRING" },
+    acciones: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          tipo: { type: "STRING", enum: ["crear_servicio", "editar_servicio", "eliminar_servicio", "crear_deuda", "editar_deuda", "abonar_deuda", "eliminar_deuda", "crear_gasto", "editar_gasto", "eliminar_gasto"] },
+          id: { type: "STRING" },
+          monto: { type: "NUMBER" },
+          campos: {
+            type: "OBJECT",
+            properties: {
+              origen: { type: "STRING", enum: ["NO REGISTRO", "E-SIM", "RENTA", "SERVICIO"] },
+              fecha: { type: "STRING" }, cliente: { type: "STRING" }, detalle: { type: "STRING" }, operador: { type: "STRING" },
+              estado: { type: "STRING", enum: ["EXITOSO", "EN PROCESO", "RECHAZADO"] },
+              pagado: { type: "STRING", enum: ["PAGADO", "NO PAGADO"] },
+              costo: { type: "NUMBER" }, venta: { type: "NUMBER" }, cantidad: { type: "INTEGER" },
+              proveedor: { type: "STRING" }, metodo: { type: "STRING" },
+              acreedor: { type: "STRING" }, concepto: { type: "STRING" }, moneda: { type: "STRING", enum: ["COP", "USDT"] },
+              valor: { type: "NUMBER" }, abonos: { type: "NUMBER" }, notas: { type: "STRING" },
+              tipo_mov: { type: "STRING", enum: ["INGRESO", "GASTO"] }, cat: { type: "STRING" }, monto: { type: "NUMBER" },
+            },
+          },
+        },
+        required: ["tipo"],
+      },
+    },
+  },
+  required: ["respuesta", "acciones"],
+};
+// El mismo esquema en formato JSON Schema normal (para Workers AI)
+const esquemaJson = (s) => {
+  if (Array.isArray(s)) return s.map(esquemaJson);
+  if (!s || typeof s !== "object") return s;
+  const o = {};
+  for (const [k, v] of Object.entries(s)) o[k] = k === "type" ? String(v).toLowerCase() : esquemaJson(v);
+  return o;
+};
 
 // Página de Cuentas: hojas extra (deudas, gastos, cripto, incobrables, precios, config) y columnas nuevas.
 let cuentasListas = false;
@@ -615,6 +705,63 @@ Reglas:
       return json({ success: true, action_type: "upsert", count: n, reply: ai.reply || ("Se guardaron " + n + " registro(s).") });
     }
 
+    // ---------- Asistente IA de la página de Cuentas ----------
+    // La IA NO guarda nada: devuelve una lista de acciones exactas que la página muestra para confirmar.
+    async function asistenteCuentas(data) {
+      const mensaje = str(data.mensaje).slice(0, 3000);
+      if (!mensaje) return json({ success: false, error: "Escribe una orden." }, 400);
+      const contexto = str(data.contexto).slice(0, 400000);
+      const historial = Array.isArray(data.historial) ? data.historial.slice(-10) : [];
+      const sys = SISTEMA_ASISTENTE.split("{HOY}").join(/^\d{4}-\d{2}-\d{2}$/.test(str(data.hoy)) ? str(data.hoy) : hoy()) + "\n\nDATOS ACTUALES DE CUENTAS (JSON):\n" + contexto;
+      const contents = historial.map(h => ({ role: h.rol === "usuario" ? "user" : "model", parts: [{ text: str(h.texto).slice(0, 4000) }] }))
+        .concat([{ role: "user", parts: [{ text: mensaje }] }]);
+
+      const intentos = [];
+      if (env.GEMINI_API_KEY) intentos.push(["gemini-2.5-flash", 2048], ["gemini-2.5-flash-lite", 0]);
+      let ultimoError = env.GEMINI_API_KEY ? "" : "Falta GEMINI_API_KEY en el Worker.";
+      for (const [modelo, pensar] of intentos) {
+        try {
+          const cfg = { temperature: 0, responseMimeType: "application/json", responseSchema: ESQUEMA_ASISTENTE };
+          if (pensar) cfg.thinkingConfig = { thinkingBudget: pensar };
+          const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + modelo + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY), {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: cfg }),
+          });
+          if (!r.ok) { ultimoError = "Gemini " + modelo + " respondió " + r.status; console.error(ultimoError, (await r.text()).slice(0, 500)); continue; }
+          const j = await r.json();
+          const partes = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+          const texto = partes.filter(p => !p.thought).map(p => p.text || "").join("");
+          const res = leerRespuestaIA(texto);
+          if (res) return json({ success: true, modelo, ...res });
+          ultimoError = "Gemini devolvió una respuesta que no se pudo leer.";
+        } catch (e) { ultimoError = e.message; }
+      }
+      // Respaldo gratis de Cloudflare (solo si el Worker tiene el binding "AI" de Workers AI)
+      if (env.AI) {
+        try {
+          const out = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+            messages: [{ role: "system", content: sys }].concat(contents.map(c => ({ role: c.role === "user" ? "user" : "assistant", content: c.parts[0].text }))),
+            response_format: { type: "json_schema", json_schema: esquemaJson(ESQUEMA_ASISTENTE) },
+            max_tokens: 4000, temperature: 0,
+          });
+          const texto = typeof out.response === "string" ? out.response : JSON.stringify(out.response || {});
+          const res = leerRespuestaIA(texto);
+          if (res) return json({ success: true, modelo: "llama-3.3-70b (Cloudflare)", ...res });
+        } catch (e) { ultimoError = e.message; }
+      }
+      return json({ success: false, error: "La IA no respondió (" + ultimoError + "). Intenta de nuevo en un momento." }, 503);
+    }
+
+    function leerRespuestaIA(texto) {
+      let o;
+      try {
+        const c = String(texto || "").replace(/^```(json)?\s*/i, "").replace(/\s*```$/, "").trim();
+        try { o = JSON.parse(c); } catch (_) { o = JSON.parse(c.match(/\{[\s\S]*\}/)[0]); }
+      } catch (_) { return null; }
+      if (!o || typeof o !== "object") return null;
+      return { respuesta: str(o.respuesta), acciones: Array.isArray(o.acciones) ? o.acciones.slice(0, 200) : [] };
+    }
+
     // =====================================================================
     try {
       // ---------------------------- GET ----------------------------
@@ -645,9 +792,9 @@ Reglas:
         if (action === "get_cuentas_data") {
           await prepararCuentas(env);
           await sincronizarCuentas();
-          const { results: movimientos } = await env.DB.prepare("SELECT * FROM cuentas_movimientos ORDER BY fecha DESC, creado_en DESC").all();
+          const { results: movimientos } = await env.DB.prepare("SELECT * FROM cuentas_movimientos ORDER BY fecha ASC, creado_en ASC, rowid ASC").all();
           const { results: gastos } = await env.DB.prepare("SELECT * FROM cuentas_gastos ORDER BY fecha DESC, creado_en DESC").all();
-          const { results: registros } = await env.DB.prepare("SELECT id, hoja, fecha, datos, lote FROM cuentas_registros ORDER BY fecha DESC, creado_en DESC").all();
+          const { results: registros } = await env.DB.prepare("SELECT id, hoja, fecha, datos, lote FROM cuentas_registros ORDER BY fecha ASC, creado_en ASC, rowid ASC").all();
           return json({ success: true, movimientos: movimientos || [], gastos: gastos || [], registros: registros || [] });
         }
         return json({ success: false, error: "Acción no válida" }, 400);
@@ -875,6 +1022,24 @@ Reglas:
           const a = await env.DB.prepare("DELETE FROM cuentas_movimientos WHERE lote = ?").bind(lote).run();
           const b = await env.DB.prepare("DELETE FROM cuentas_registros WHERE lote = ?").bind(lote).run();
           return json({ success: true, borrados: ((a.meta && a.meta.changes) || 0) + ((b.meta && b.meta.changes) || 0) });
+        }
+        // Reiniciar: borra todo lo de Cuentas y deja solo los pedidos que hay en Admin (web y app), recién copiados.
+        if (action === "reset_cuentas") {
+          if (str(data.confirmar) !== "REINICIAR") return json({ success: false, error: "Falta confirmar con la palabra REINICIAR." }, 400);
+          await prepararCuentas(env);
+          await env.DB.batch([
+            env.DB.prepare("DELETE FROM cuentas_movimientos"),
+            env.DB.prepare("DELETE FROM cuentas_eliminados"),
+            env.DB.prepare("DELETE FROM cuentas_registros WHERE hoja <> 'config'"),
+            env.DB.prepare("DELETE FROM cuentas_gastos"),
+          ]);
+          await sincronizarCuentas();
+          const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM cuentas_movimientos").first();
+          return json({ success: true, pedidos: (n && n.n) || 0 });
+        }
+        if (action === "asistente_cuentas") {
+          if (limitado("ia:" + ip, 60, 600000)) return json({ success: false, error: "Muchos mensajes seguidos. Espera un momento." }, 429);
+          return await asistenteCuentas(data);
         }
 
         return json({ success: false, error: "Acción no válida" }, 400);

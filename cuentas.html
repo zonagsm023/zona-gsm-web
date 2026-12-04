@@ -116,6 +116,37 @@ select.cel{cursor:pointer;min-width:110px}
 .res table{font-size:12px}
 .res td{height:23px}
 .toast{position:fixed;left:50%;bottom:44px;transform:translateX(-50%);background:#1e293a;color:#fff;font-size:12.5px;font-weight:600;padding:9px 14px;border-radius:8px;z-index:60;box-shadow:0 6px 20px rgba(0,0,0,.2);max-width:90vw}
+.tbtn-ia{background:#c81d4e;color:#fff}
+.tbtn-ia:hover{background:#a8173f}
+body.con-chat{padding-right:390px}
+.chat{position:fixed;top:0;right:0;bottom:0;width:390px;background:#f6f8fb;border-left:1px solid #cbd5e1;display:flex;flex-direction:column;z-index:30;box-shadow:-6px 0 20px rgba(15,23,42,.08)}
+.chat-cab{height:44px;background:#1e293a;color:#fff;display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;flex-shrink:0}
+.chat-cab b{font-size:13.5px}
+.chat-cab .mini{color:#94a3b8;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-cab button{border:0;background:#2b3a52;color:#e2e8f0;height:28px;border-radius:6px;font-size:11.5px;font-weight:700;padding:0 9px}
+.chat-msgs{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.msg{max-width:92%;font-size:12.5px;line-height:1.45;padding:8px 11px;border-radius:10px;white-space:pre-wrap;word-wrap:break-word}
+.msg-u{align-self:flex-end;background:#435e91;color:#fff;border-bottom-right-radius:3px}
+.msg-ia{align-self:flex-start;background:#fff;border:1px solid #d8e0ea;border-bottom-left-radius:3px}
+.msg-ia.err{border-color:#f5c2c2;color:#991b1b}
+.plan{margin-top:8px;border-top:1px solid #e0e5ed;padding-top:7px;white-space:normal}
+.plan ol{margin:0;padding-left:18px}
+.plan li{margin:0 0 5px;font-size:12px}
+.plan li.no{color:#b91c1c}
+.plan li small{display:block;color:#b91c1c;font-weight:600}
+.plan-btns{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center}
+.plan-btns .btn{height:28px;font-size:11.5px}
+.plan-est{font-size:11.5px;font-weight:700}
+.chat-ayuda{font-size:11.5px;color:#64748b;line-height:1.5;background:#fff;border:1px dashed #ccd3e0;border-radius:8px;padding:9px 11px}
+.chat-ayuda b{color:#334155}
+.chat-pie{border-top:1px solid #cbd5e1;background:#fff;padding:8px;display:flex;gap:6px;align-items:flex-end;flex-shrink:0}
+.chat-pie textarea{flex:1;resize:none;border:1px solid #ccd3e0;border-radius:8px;padding:7px 9px;font:inherit;font-size:12.5px;min-height:40px;max-height:140px}
+.chat-pie textarea:focus{outline:2px solid #435e91;outline-offset:0}
+.chat-pie .col{display:flex;flex-direction:column;gap:4px}
+.mic{height:30px;border:1px solid #ccd3e0;border-radius:6px;background:#fff;font-size:11px;font-weight:700;color:#334155}
+.mic.on{background:#fdecec;border-color:#f5c2c2;color:#b91c1c}
+.reinicio{margin-top:18px;border-top:1px solid #f5c2c2;padding-top:12px}
+@media (max-width:900px){body.con-chat{padding-right:0}.chat{width:100%}}
 </style>
 </head>
 <body>
@@ -137,10 +168,10 @@ select.cel{cursor:pointer;min-width:110px}
   <div class="per" role="group" aria-label="Periodo" id="per"></div>
   <div style="flex:1"></div>
   <span class="estado-sync" id="sync"></span>
-  <label class="dol" title="Vacío = dólar del día automático">DÓLAR <input id="dolar" aria-label="Dólar en pesos"></label>
   <input class="buscar" id="buscar" type="search" placeholder="Buscar cliente, IMEI, detalle..." aria-label="Buscar">
   <button class="tbtn" id="bCsv" title="Descargar esta hoja para Excel">Descargar</button>
-  <button class="tbtn" id="bImportar">Importar</button>
+  <button class="tbtn tbtn-ia" id="bAsistente">Asistente IA</button>
+  <button class="tbtn" id="bImportar">Datos</button>
   <button class="tbtn" id="bSalir" title="Cerrar sesión">Salir</button>
 </div>
 
@@ -148,6 +179,15 @@ select.cel{cursor:pointer;min-width:110px}
 <div class="bar"><span id="chips" style="display:contents"></span><span id="extra" style="display:contents"></span><div style="flex:1"></div><span class="mini" id="barTxt"></span></div>
 <div class="wrap" id="wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
 <div class="hojas" role="tablist" id="hojas"></div>
+
+<aside class="chat" id="chat" hidden aria-label="Asistente IA">
+  <div class="chat-cab"><b>Asistente IA</b><span class="mini" id="chatModelo">Gemini · gratis</span><button id="chatLimpiar" title="Borrar la conversación">Limpiar</button><button id="chatCerrar" aria-label="Cerrar asistente">✕</button></div>
+  <div class="chat-msgs" id="chatMsgs" aria-live="polite"></div>
+  <form class="chat-pie" id="chatForm">
+    <textarea id="chatTxt" rows="2" placeholder="Ej: handerson frp xiaomi exitoso costo 5000 venta 25000 no ha pagado" aria-label="Orden para el asistente"></textarea>
+    <div class="col"><button type="button" class="mic" id="chatMic" title="Dictar con la voz">Voz</button><button type="submit" class="btn btn-p" id="chatEnviar">Enviar</button></div>
+  </form>
+</aside>
 
 <div class="modal" id="modal" hidden>
   <div class="caja">
@@ -160,6 +200,11 @@ select.cel{cursor:pointer;min-width:110px}
     <div class="res" id="impRes"></div>
     <h4>Importaciones hechas</h4>
     <div class="res" id="lotes"></div>
+    <div class="reinicio">
+      <h4 style="margin-top:0;color:#b91c1c">Reiniciar cuentas</h4>
+      <p>Borra todo lo de Cuentas (servicios, deudas y gastos escritos a mano o importados) y deja solo los pedidos que están en Admin y en la app, como recién llegados. Antes se descarga una copia de respaldo a tu PC.</p>
+      <button class="btn btn-r" id="bReiniciar">Reiniciar cuentas</button>
+    </div>
     <div style="text-align:right;margin-top:14px"><button class="btn" id="bCerrar">Cerrar</button></div>
   </div>
 </div>
@@ -170,9 +215,8 @@ const WORKER = 'https://telegram-zonagsm.zonagsm023.workers.dev';
 const TK = 'zg_cuentas_token';
 const VIEJO = 'control_zona_gsm_clean_v1';
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-const ORDEN = ['NO REGISTROS', 'E-SIM', 'SERVICIOS', 'EN PROCESO', 'CONSOLIDADO', 'CLIENTES', 'DEUDAS POR PAGAR', 'GASTOS PERSONALES', 'CRIPTOMONEDAS', 'RESUMEN SEMANAL', 'INCOBRABLES', 'PRECIOS USD'];
+const ORDEN = ['NO REGISTROS', 'E-SIM', 'SERVICIOS', 'EN PROCESO', 'CONSOLIDADO', 'CLIENTES', 'DEUDAS POR PAGAR', 'GASTOS PERSONALES', 'RESUMEN SEMANAL'];
 const METODOS = ['Nequi', 'Bancolombia', 'Efectivo', 'Binance'];
-const TIPOS_CRIPTO = ['COMPRA', 'VENTA', 'DEPOSITO', 'INGRESO', 'PRESTAMO', 'PAGO PRÉSTAMO', 'GANANCIA REALIZADA', 'LIBERACIÓN GARANTÍA', 'AJUSTE / CONCILIACIÓN'];
 const $ = (s) => document.querySelector(s);
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
 const HOY = hoy();
@@ -181,16 +225,15 @@ let token = localStorage.getItem(TK) || '';
 const S = {
   hoja: localStorage.getItem('zg_cuentas_hoja') || 'CONSOLIDADO', q: '', per: 'todo', mes: HOY.slice(0, 7),
   fo: 'Todo', fp: 'Todo', fc: 'Todos', fg: 'Todo',
-  mov: [], reg: { deuda: [], gasto: [], cripto: [], incobrable: [], precio: [] },
-  cfg: null, tasa: 0, solMercado: 0, cargado: false
+  mov: [], reg: { deuda: [], gasto: [] },
+  cfg: null, cargado: false
 };
 if (!ORDEN.includes(S.hoja)) S.hoja = 'CONSOLIDADO';
-const defCfg = () => ({ dolar: 0, efectivo0: 0, nequi0: 0, banco0: 0, ahorro: 0, sol: 0, autoDesde: HOY });
+const defCfg = () => ({ efectivo0: 0, nequi0: 0, banco0: 0, ahorro: 0, autoDesde: HOY });
 
 // ---------------- utilidades ----------------
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => (n < 0 ? '-$' : '$') + String(Math.abs(Math.round(n || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-const usd = (n) => 'US$' + (Math.round((n || 0) * 100) / 100).toFixed(2);
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0) + '%';
 const num = (v) => { const s = String(v == null ? '' : v).replace(/[^\d-]/g, ''); return parseInt(s, 10) || 0; };
 const dec = (v) => {
@@ -199,6 +242,8 @@ const dec = (v) => {
   else s = s.replace(',', '.');
   const n = parseFloat(s); return Number.isFinite(n) ? n : 0;
 };
+// Como en Excel: lo más viejo arriba y lo nuevo de último (sort estable: mismo día = orden de llegada)
+const porFecha = (a, b) => (a.fecha || '').localeCompare(b.fecha || '');
 const sum = (l, f) => l.reduce((a, x) => a + (f(x) || 0), 0);
 const ddmm = (f) => (f && f.length >= 10 ? f.slice(8, 10) + '/' + f.slice(5, 7) : '');
 const sinT = (v) => String(v == null ? '' : v).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
@@ -212,7 +257,6 @@ function isoSem(f) {
 const SEM_HOY = isoSem(HOY);
 const enPer = (f) => S.per === 'todo' || (S.per === 'sem' ? isoSem(f).k === SEM_HOY.k : String(f || '').slice(0, 7) === S.mes);
 const busca = (o) => { const q = S.q.trim().toLowerCase(); return !q || Object.values(o).some((v) => String(v == null ? '' : v).toLowerCase().includes(q)); };
-const dolar = () => (S.cfg && S.cfg.dolar) || S.tasa || 3500;
 
 let toastT = 0;
 function toast(t) {
@@ -264,7 +308,7 @@ async function cargar(silencioso) {
   try {
     const d = await apiGet('get_cuentas_data');
     S.mov = (d.movimientos || []).map(normMov);
-    S.reg = { deuda: [], gasto: [], cripto: [], incobrable: [], precio: [] };
+    S.reg = { deuda: [], gasto: [] };
     let cfg = null;
     for (const r of d.registros || []) {
       let datos = {}; try { datos = JSON.parse(r.datos) || {}; } catch (_) {}
@@ -274,6 +318,7 @@ async function cargar(silencioso) {
     const nuevaCfg = !cfg;
     S.cfg = Object.assign(defCfg(), cfg || {});
     if (nuevaCfg) guardarCfg();
+    if (!S.cargado) S.bajar = true;
     S.cargado = true;
     ultimaCarga = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
     pintarSync(); render();
@@ -284,10 +329,6 @@ async function cargar(silencioso) {
     if (!silencioso) toast('No se pudieron cargar las cuentas: ' + e.message);
     return false;
   }
-}
-async function cargarTasa() {
-  try { const r = await fetch(WORKER + '?action=get_rate'); const d = await r.json(); if (d.rate) { S.tasa = Math.round(d.rate); render(); } } catch (_) {}
-  try { const r = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=SOLUSDT'); const d = await r.json(); if (d.price) { S.solMercado = Number(d.price); render(); } } catch (_) {}
 }
 function guardarCfg() { return guardar(apiPost('save_cuenta_registro', { id: 'config', hoja: 'config', fecha: HOY, datos: S.cfg })); }
 
@@ -320,11 +361,10 @@ async function accion(act, k) {
   if (act === 'pago' && m) return patchMov(id, { pagado: m.pagado === 'PAGADO' ? 'NO PAGADO' : 'PAGADO' });
   if (act === 'pprov' && m) return patchMov(id, { pagado_prov: m.pagado_prov === 'PAGADO' ? 'NO PAGADO' : 'PAGADO' });
   if (act === 'metodo' && m) return patchMov(id, { metodo: siguiente(METODOS, m.metodo || 'Nequi') });
-  if (r && ['gtipo', 'gmet', 'moneda', 'iest'].includes(act)) {
+  if (r && ['gtipo', 'gmet', 'moneda'].includes(act)) {
     if (act === 'gtipo') r.tipo = r.tipo === 'INGRESO' ? 'GASTO' : 'INGRESO';
     if (act === 'gmet') r.metodo = siguiente(METODOS, r.metodo || 'Nequi');
     if (act === 'moneda') r.moneda = r.moneda === 'USDT' ? 'COP' : 'USDT';
-    if (act === 'iest') r.estado = r.estado === 'VETADO' ? 'RECUPERADO' : 'VETADO';
     render(); return guardarReg(r);
   }
   if (act === 'avisar') {
@@ -360,24 +400,21 @@ async function agregar() {
     const mov = { origen, fecha: HOY, cliente: '', detalle: '', operador: '', estado: 'EN PROCESO', costo: 0, venta: 0, pagado: 'NO PAGADO', cantidad: 1 };
     const d = await guardar(apiPost('add_cuenta_movimiento', { mov }));
     if (!d) return;
-    S.mov.unshift(normMov(d.movimiento));
+    S.mov.push(normMov(d.movimiento)); S.bajar = true;
     S.q = ''; $('#buscar').value = ''; S.fp = 'Todo'; if (!enPer(HOY)) S.per = 'todo';
     enfocarTras = { k: 'm:' + d.movimiento.id, f: 'cliente' };
     return render();
   }
-  const hoja = { 'DEUDAS POR PAGAR': 'deuda', 'GASTOS PERSONALES': 'gasto', CRIPTOMONEDAS: 'cripto', INCOBRABLES: 'incobrable', 'PRECIOS USD': 'precio' }[h];
+  const hoja = { 'DEUDAS POR PAGAR': 'deuda', 'GASTOS PERSONALES': 'gasto' }[h];
   if (!hoja) return;
   const base = {
     deuda: { acreedor: '', concepto: '', moneda: 'COP', valor: 0, abonos: 0, notas: '' },
     gasto: { tipo: S.fg === 'INGRESO' ? 'INGRESO' : 'GASTO', cat: '', concepto: '', metodo: 'Nequi', monto: 0, notas: '' },
-    cripto: { activo: 'Tether', sim: 'USDT', tipo: 'DEPOSITO', cant: 0, precio: 1, inv: 0, com: 0, bil: 'BINANCE', notas: '' },
-    incobrable: { cliente: '', servicio: '', perdida: 0, costo: 0, motivo: 'Incobrable', estado: 'VETADO', obs: '' },
-    precio: { cat: '', modelo: '', usd: 0, obs: '' }
   }[hoja];
   const r = Object.assign({ id: hoja.slice(0, 3).toUpperCase() + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), hoja, fecha: HOY, _lote: '' }, base);
-  S.reg[hoja].unshift(r);
+  S.reg[hoja].push(r); S.bajar = true;
   S.q = ''; $('#buscar').value = ''; if (!enPer(HOY)) S.per = 'todo';
-  enfocarTras = { k: 'r:' + r.id, f: { deuda: 'acreedor', gasto: 'concepto', cripto: 'cant', incobrable: 'cliente', precio: 'modelo' }[hoja] };
+  enfocarTras = { k: 'r:' + r.id, f: { deuda: 'acreedor', gasto: 'concepto' }[hoja] };
   render(); guardarReg(r);
 }
 
@@ -468,7 +505,7 @@ function hojaGastos() {
   const delPer = todas.filter((g) => enPer(g.fecha));
   const gastosPer = delPer.filter((g) => g.tipo === 'GASTO');
   const cat = (re) => sum(gastosPer.filter((g) => re.test(sinT(g.cat))), (g) => g.monto);
-  const lista = delPer.filter((g) => busca(g) && (S.fg === 'Todo' || g.tipo === S.fg)).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+  const lista = delPer.filter((g) => busca(g) && (S.fg === 'Todo' || g.tipo === S.fg)).sort(porFecha);
   const ing = sum(lista.filter((g) => g.tipo === 'INGRESO'), (g) => g.monto), gas = sum(lista.filter((g) => g.tipo === 'GASTO'), (g) => g.monto);
   const deudas = sum(S.reg.deuda, (d) => Math.max(0, (d.valor || 0) - (d.abonos || 0)));
   return {
@@ -491,36 +528,9 @@ function hojaGastos() {
   };
 }
 
-function hojaCripto() {
-  const l = S.reg.cripto;
-  const tot = (c) => (c.tipo === 'VENTA' ? (c.inv || 0) - (c.com || 0) : (c.inv || 0) + (c.com || 0));
-  const sT = (tipos, sim) => sum(l.filter((c) => tipos.includes(c.tipo) && (!sim || c.sim === sim)), tot);
-  const capital = sT(['DEPOSITO', 'INGRESO']);
-  const deuda = sT(['PRESTAMO']) - sT(['PAGO PRÉSTAMO']) + sT(['AJUSTE / CONCILIACIÓN']);
-  const usdt = sT(['DEPOSITO', 'INGRESO', 'PRESTAMO'], 'USDT') + sT(['VENTA']) - sT(['COMPRA']);
-  const sol = sum(l.filter((c) => c.sim === 'SOL' && c.tipo === 'COMPRA'), (c) => c.cant) - sum(l.filter((c) => c.sim === 'SOL' && c.tipo === 'VENTA'), (c) => c.cant);
-  const precioSol = S.cfg.sol || S.solMercado || 0;
-  const patrimonio = sol * precioSol + usdt - deuda;
-  const lista = l.filter(busca).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
-  return {
-    titulo: 'Criptomonedas', sub: 'Binance · USDT · SOL',
-    kpis: [K('Capital aportado', usd(capital)), K('Deuda pendiente', usd(deuda), deuda > 0 ? 'nar' : ''), K('USDT disponible', usd(usdt), 'az'), K('SOL total', (Math.round(sol * 1e6) / 1e6).toString()),
-      K('Valor SOL', usd(sol * precioSol)), K('Ganancia realizada', usd(sT(['GANANCIA REALIZADA'])), 'ok'), K('Patrimonio neto', usd(patrimonio)), K('Resultado neto', usd(patrimonio - capital), patrimonio - capital < 0 ? 'mal' : 'ok')],
-    extra: '<label class="cfg" title="Vacío = precio de Binance automático">Precio SOL<input data-cfg="sol" data-kind="dec" value="' + (S.cfg.sol ? S.cfg.sol : '') + '" placeholder="' + (S.solMercado ? S.solMercado.toFixed(2) : 'auto') + '"></label>',
-    cols: [{ t: 'FECHA' }, { t: 'ACTIVO' }, { t: 'SÍMBOLO' }, { t: 'TIPO' }, { t: 'CANTIDAD', n: 1 }, { t: 'PRECIO USD', n: 1 }, { t: 'INVERSIÓN USD', n: 1 }, { t: 'COMISIÓN', n: 1 }, { t: 'TOTAL USD', n: 1 }, { t: 'BILLETERA' }, { t: 'NOTAS' }],
-    rows: lista.map((c) => {
-      const k = 'r:' + c.id;
-      return { k, cls: '', cells: [IN(k, 'fecha', c.fecha, 'date'), IN(k, 'activo', c.activo, 'text'), IN(k, 'sim', c.sim, 'text', 'cel-s'), SEL(k, 'tipo', c.tipo, TIPOS_CRIPTO),
-        IN(k, 'cant', c.cant || '', 'dec'), IN(k, 'precio', c.precio || '', 'dec'), IN(k, 'inv', c.inv || '', 'dec'), IN(k, 'com', c.com || '', 'dec'), T(usd(tot(c)), 'n b'), IN(k, 'bil', c.bil, 'text', 'cel-s'), IN(k, 'notas', c.notas, 'text')] };
-    }),
-    addTxt: '+ Agregar operación',
-    barTxt: 'Precio SOL: ' + (precioSol ? usd(precioSol) : 'sin dato') + (S.cfg.sol ? ' (manual)' : ' (Binance)')
-  };
-}
-
 function construir() {
   const h = S.hoja;
-  const movPer = S.mov.filter((x) => enPer(x.fecha) && busca(x));
+  const movPer = S.mov.filter((x) => enPer(x.fecha) && busca(x)).sort(porFecha);
   const de = (...o) => movPer.filter((x) => o.includes(x.origen));
   if (h === 'NO REGISTROS') {
     const l = de('NO REGISTRO');
@@ -530,7 +540,7 @@ function construir() {
   if (h === 'E-SIM') return hojaMov('E-SIM', 'Claro · Tigo · WOM', ['fecha', 'cliente', 'oper', 'cant', 'estado', 'costo', 'venta', 'gan', 'pago'], de('E-SIM'));
   if (h === 'SERVICIOS') return hojaMov('Servicios', 'FRP · MDM · Unlock · Rentas', ['semana', 'fecha', 'cliente', 'proceso', 'tool', 'estado', 'costo', 'venta', 'gan', 'pago'], de('SERVICIO', 'RENTA'));
   if (h === 'EN PROCESO') {
-    const x = hojaMov('En Proceso', 'Lo que falta entregar', ['origen', 'fecha', 'cliente', 'detalle', 'op', 'estado', 'costo', 'venta', 'gan', 'pago'], S.mov.filter((m) => m.estado === 'EN PROCESO' && busca(m)), null, false);
+    const x = hojaMov('En Proceso', 'Lo que falta entregar', ['origen', 'fecha', 'cliente', 'detalle', 'op', 'estado', 'costo', 'venta', 'gan', 'pago'], S.mov.filter((m) => m.estado === 'EN PROCESO' && busca(m)).sort(porFecha), null, false);
     const r = resumen(S.mov.filter((m) => m.estado === 'EN PROCESO'));
     x.kpis = [K('En proceso', r.n, r.n ? 'nar' : ''), K('Costo total', fmt(r.costo)), K('Ventas total', fmt(r.venta)), K('Ganancia total', fmt(r.gan), 'ok'), K('Por cobrar', fmt(r.cobrar), 'mal'), K('Total cobrado', fmt(r.cobrado), 'ok')];
     x.barTxt = 'Todos los pedidos sin terminar, de cualquier fecha';
@@ -575,7 +585,7 @@ function construir() {
     const est = (d) => ((d.valor || 0) - (d.abonos || 0) <= 0 ? 'PAGADO' : d.abonos > 0 ? 'PARCIAL' : 'PENDIENTE');
     const todas = S.reg.deuda;
     const act = todas.filter((d) => est(d) !== 'PAGADO');
-    const l = todas.filter(busca).sort((a, b) => (est(a) === 'PAGADO') - (est(b) === 'PAGADO') || (b.fecha || '').localeCompare(a.fecha || ''));
+    const l = todas.filter(busca).sort(porFecha);
     const saldo = (d) => Math.max(0, (d.valor || 0) - (d.abonos || 0));
     return {
       titulo: 'Deudas por pagar', sub: 'Lo que yo debo',
@@ -592,11 +602,10 @@ function construir() {
     };
   }
   if (h === 'GASTOS PERSONALES') return hojaGastos();
-  if (h === 'CRIPTOMONEDAS') return hojaCripto();
   if (h === 'RESUMEN SEMANAL') {
     const por = {};
     S.mov.forEach((x) => { const s = isoSem(x.fecha); if (s.k) (por[s.k] = por[s.k] || { s, l: [] }).l.push(x); });
-    const sem = Object.values(por).sort((a, b) => b.s.k - a.s.k);
+    const sem = Object.values(por).sort((a, b) => a.s.k - b.s.k);
     const rt = resumen(S.mov);
     const rango = (s) => {
       const ene4 = new Date(Date.UTC(s.y, 0, 4)); const lun = new Date(ene4); lun.setUTCDate(ene4.getUTCDate() - ((ene4.getUTCDay() + 6) % 7) + (s.w - 1) * 7);
@@ -617,38 +626,6 @@ function construir() {
       barTxt: 'Se calcula solo, semana por semana (lunes a domingo)'
     };
   }
-  if (h === 'INCOBRABLES') {
-    const todos = S.reg.incobrable;
-    const l = todos.filter(busca).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
-    return {
-      titulo: 'Incobrables', sub: 'Pérdidas que asumí',
-      kpis: [K('Casos', todos.length), K('Valor perdido', fmt(sum(todos, (x) => x.perdida)), 'mal'), K('Costo asumido', fmt(sum(todos, (x) => x.costo)), 'nar'), K('Vetados', todos.filter((x) => x.estado === 'VETADO').length, 'mal')],
-      cols: [{ t: 'FECHA' }, { t: 'CLIENTE' }, { t: 'SERVICIO / DETALLE' }, { t: 'VALOR PÉRDIDA', n: 1 }, { t: 'COSTO ASUMIDO', n: 1 }, { t: 'MOTIVO' }, { t: 'ESTADO' }, { t: 'OBSERVACIONES' }],
-      rows: l.map((x) => {
-        const k = 'r:' + x.id;
-        return { k, cls: '', cells: [IN(k, 'fecha', x.fecha, 'date'), IN(k, 'cliente', x.cliente, 'text', 'cel-c', 'Cliente'), IN(k, 'servicio', x.servicio, 'text'), IN(k, 'perdida', fmt(x.perdida), 'num'), IN(k, 'costo', fmt(x.costo), 'num'),
-          IN(k, 'motivo', x.motivo, 'text'), TAG(x.estado || 'VETADO', x.estado === 'VETADO' ? 't-mal' : 't-ok', 'iest', k), IN(k, 'obs', x.obs, 'text')] };
-      }),
-      tot: [T('TOTAL · ' + l.length), T(''), T(''), T(fmt(sum(l, (x) => x.perdida)), 'n mal'), T(fmt(sum(l, (x) => x.costo)), 'n'), T(''), T(''), T('')],
-      addTxt: '+ Agregar incobrable',
-      barTxt: 'Para sacar a alguien de «por cobrar», borra o cambia su fila en el movimiento'
-    };
-  }
-  // PRECIOS USD
-  const todos = S.reg.precio;
-  const vals = todos.map((p) => p.usd || 0).filter((v) => v > 0);
-  const l = todos.filter(busca).sort((a, b) => String(a.cat).localeCompare(String(b.cat)) || String(a.modelo).localeCompare(String(b.modelo)));
-  return {
-    titulo: 'Precios Motorola', sub: 'En dólares, con ganancia',
-    kpis: [K('Servicios', todos.length), K('Precio mínimo', usd(vals.length ? Math.min(...vals) : 0)), K('Precio promedio', usd(vals.length ? sum(vals, (v) => v) / vals.length : 0)), K('Precio máximo', usd(vals.length ? Math.max(...vals) : 0)), K('Dólar hoy', fmt(dolar()), 'az')],
-    cols: [{ t: 'CATEGORÍA' }, { t: 'SERVICIO / MODELO' }, { t: 'PRECIO USD', n: 1 }, { t: 'EN PESOS', n: 1 }, { t: 'OBSERVACIONES' }],
-    rows: l.map((p) => {
-      const k = 'r:' + p.id;
-      return { k, cls: '', cells: [IN(k, 'cat', p.cat, 'text', '', 'Categoría'), IN(k, 'modelo', p.modelo, 'text', 'cel-c', 'Modelo'), IN(k, 'usd', p.usd || '', 'dec'), T(fmt(Math.round(((p.usd || 0) * dolar()) / 100) * 100), 'n ok'), IN(k, 'obs', p.obs, 'text')] };
-    }),
-    addTxt: '+ Agregar precio',
-    barTxt: 'Cambia el dólar arriba y los pesos se recalculan'
-  };
 }
 
 // ---------------- pintar ----------------
@@ -664,7 +641,6 @@ function render() {
   $('#per').innerHTML = '<button class="' + (S.per === 'sem' ? 'on' : '') + '" data-per="sem">Semana ' + SEM_HOY.w + '</button>' +
     '<button class="fl" data-mes="-1" aria-label="Mes anterior">‹</button><button class="' + (S.per === 'mes' ? 'on' : '') + '" data-per="mes">' + esc(mesTxt) + '</button><button class="fl" data-mes="1" aria-label="Mes siguiente">›</button>' +
     '<button class="' + (S.per === 'todo' ? 'on' : '') + '" data-per="todo">Todo</button>';
-  const di = $('#dolar'); if (document.activeElement !== di) { di.value = S.cfg.dolar ? fmt(S.cfg.dolar) : ''; di.placeholder = S.tasa ? fmt(S.tasa) : 'auto'; }
 
   $('#ptit').innerHTML = '<b>' + esc(h.titulo) + '</b><span>' + esc(h.sub) + '</span>';
   $('#kpis').innerHTML = h.kpis.map((k) => '<div class="kpi' + (k.g ? ' kpi-g' : '') + '"><div class="kl" title="' + esc(k.l) + '">' + esc(k.l) + '</div><div class="kv' + (k.c ? ' kv-' + k.c : '') + '" title="' + esc(k.v) + '">' + esc(k.v) + '</div></div>').join('');
@@ -674,13 +650,14 @@ function render() {
 
   $('#thead').innerHTML = '<tr><th class="rn"></th>' + h.cols.map((c) => '<th' + (c.n ? ' class="n"' : '') + '>' + esc(c.t) + '</th>').join('') + '</tr>';
   let html = '';
-  if (h.addTxt) html += '<tr class="add" data-act="add"><td class="rn">+</td><td colspan="' + h.cols.length + '">' + esc(h.addTxt) + '</td></tr>';
   h.rows.forEach((r, i) => {
     html += '<tr' + (r.cls ? ' class="' + r.cls + '"' : '') + '><td class="rn">' + (i + 1) + (r.k ? '<button class="del" data-act="del" data-k="' + esc(r.k) + '" title="Borrar fila" aria-label="Borrar fila">×</button>' : '') + '</td>' + r.cells.map(celdaHtml).join('') + '</tr>';
   });
   if (!h.rows.length) html += '<tr class="vacio"><td colspan="' + (h.cols.length + 1) + '">' + (S.q ? 'Nada coincide con «' + esc(S.q) + '»' : S.per !== 'todo' ? 'Nada en este periodo · prueba «Todo»' : 'Aún no hay filas') + '</td></tr>';
+  if (h.addTxt) html += '<tr class="add" data-act="add"><td class="rn">+</td><td colspan="' + h.cols.length + '">' + esc(h.addTxt) + '</td></tr>';
   if (h.tot) html += '<tr class="tot"><td class="rn"></td>' + h.tot.map(celdaHtml).join('') + '</tr>';
   $('#tbody').innerHTML = html;
+  if (S.bajar) { S.bajar = false; const w = $('#wrap'); w.scrollTop = w.scrollHeight; }
 
   const nEn = S.mov.filter((x) => x.estado === 'EN PROCESO').length;
   $('#hojas').innerHTML = ORDEN.map((k) => '<button class="hoja' + (S.hoja === k ? ' hoja-on' : '') + '" role="tab" aria-selected="' + (S.hoja === k) + '" data-hoja="' + esc(k) + '">' + esc(k === 'EN PROCESO' && nEn ? k + ' · ' + nEn : k) + '</button>').join('');
@@ -696,12 +673,12 @@ document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-act],[data-chip],[data-hoja],[data-per],[data-mes]');
   if (!t) return;
   if (t.dataset.act) return accion(t.dataset.act, t.dataset.k || '');
-  if (t.dataset.chip) { S[t.dataset.chip] = t.dataset.val; return render(); }
-  if (t.dataset.hoja) { S.hoja = t.dataset.hoja; localStorage.setItem('zg_cuentas_hoja', S.hoja); $('#wrap').scrollTop = 0; return render(); }
-  if (t.dataset.per) { S.per = t.dataset.per; return render(); }
+  if (t.dataset.chip) { S[t.dataset.chip] = t.dataset.val; S.bajar = true; return render(); }
+  if (t.dataset.hoja) { S.hoja = t.dataset.hoja; localStorage.setItem('zg_cuentas_hoja', S.hoja); S.bajar = true; return render(); }
+  if (t.dataset.per) { S.per = t.dataset.per; S.bajar = true; return render(); }
   if (t.dataset.mes) {
     const [y, m] = S.mes.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + Number(t.dataset.mes), 1));
-    S.mes = d.toISOString().slice(0, 7); S.per = 'mes'; return render();
+    S.mes = d.toISOString().slice(0, 7); S.per = 'mes'; S.bajar = true; return render();
   }
 });
 document.addEventListener('change', (e) => {
@@ -728,7 +705,6 @@ document.addEventListener('focusout', (e) => {
 });
 let qT = 0;
 $('#buscar').addEventListener('input', (e) => { clearTimeout(qT); qT = setTimeout(() => { S.q = e.target.value; render(); }, 150); });
-$('#dolar').addEventListener('change', (e) => { S.cfg.dolar = num(e.target.value); e.target.blur(); render(); guardarCfg(); });
 $('#bSalir').addEventListener('click', () => { if (confirm('¿Cerrar sesión en este navegador?')) salir(); });
 $('#bCsv').addEventListener('click', descargarCsv);
 
@@ -900,19 +876,6 @@ function desdeExcel(hojas) {
     const met = METODOS.find((m) => sinT(m) === sinT(c.E)) || txt(c.E) || 'Nequi';
     regs.push({ id: idFila('GA', [r, c.A, tipo, c.D, c.F]), hoja: 'gasto', fecha: aIso(c.A) || HOY, datos: { tipo, cat: txt(c.C), concepto: txt(c.D), metodo: met, monto: nImp(c.F), notas: txt(c.H) } });
   });
-  de('CRIPTOMONEDAS', 7).forEach(({ r, c }) => {
-    const tipo = txt(c.D).toUpperCase(); if (!tipo || !aIso(c.A)) return;
-    regs.push({ id: idFila('CR', [r, c.A, tipo, c.E, c.G]), hoja: 'cripto', fecha: aIso(c.A), datos: { activo: txt(c.B), sim: txt(c.C).toUpperCase(), tipo, cant: nImp(c.E), precio: nImp(c.F), inv: nImp(c.G), com: nImp(c.H), bil: txt(c.J), notas: txt(c.K) } });
-  });
-  de('INCOBRABLES', 2).forEach(({ r, c }) => {
-    if (!txt(c.B)) return;
-    regs.push({ id: idFila('IN', [r, c.A, c.B, c.C]), hoja: 'incobrable', fecha: aIso(c.A) || HOY, datos: { cliente: txt(c.B), servicio: txt(c.C), perdida: nImp(c.D), costo: nImp(c.E), motivo: txt(c.F), estado: sinT(c.G) || 'VETADO', obs: txt(c.H) } });
-  });
-  const precios = Object.keys(hojas).find((k) => k.startsWith('PRECIOS'));
-  if (precios) de(precios, 6).forEach(({ r, c }) => {
-    if (!txt(c.B) || !nImp(c.C)) return;
-    regs.push({ id: idFila('PR', [r, c.A, c.B]), hoja: 'precio', fecha: HOY, datos: { cat: txt(c.A), modelo: txt(c.B), usd: nImp(c.C), obs: txt(c.D) } });
-  });
   return { movs, regs };
 }
 
@@ -952,7 +915,7 @@ function mostrarResumenImport(datos, tipo) {
   const c = (pred) => datos.movs.filter(pred).length;
   const r = (h) => datos.regs.filter((x) => x.hoja === h).length;
   const filas = [['No Registros', c((m) => m.origen === 'NO REGISTRO')], ['E-SIM', c((m) => m.origen === 'E-SIM')], ['Servicios y rentas', c((m) => m.origen === 'SERVICIO' || m.origen === 'RENTA')],
-    ['Deudas por pagar', r('deuda')], ['Gastos personales', r('gasto')], ['Criptomonedas', r('cripto')], ['Incobrables', r('incobrable')], ['Precios USD', r('precio')]].filter((f) => f[1]);
+    ['Deudas por pagar', r('deuda')], ['Gastos personales', r('gasto')]].filter((f) => f[1]);
   const total = datos.movs.length + datos.regs.length;
   $('#impRes').innerHTML = total
     ? '<table>' + filas.map((f) => '<tr><td>' + f[0] + '</td><td class="n b">' + f[1] + '</td></tr>').join('') + '</table>' +
@@ -989,11 +952,342 @@ $('#fXlsx').addEventListener('change', async (e) => {
 });
 $('#bViejo').addEventListener('click', () => mostrarResumenImport(desdePaginaVieja(), 'WEB'));
 
+// ---------------- reiniciar cuentas ----------------
+function descargarRespaldo() {
+  const datos = { fecha: new Date().toISOString(), movimientos: S.mov, registros: S.reg, config: S.cfg };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(datos, null, 1)], { type: 'application/json' }));
+  a.download = 'Respaldo Cuentas Zona GSM - ' + HOY + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+$('#bReiniciar').addEventListener('click', async () => {
+  const manuales = S.mov.filter((m) => !m.web).length, otros = S.reg.deuda.length + S.reg.gasto.length;
+  const t = prompt('REINICIAR CUENTAS\n\nSe borran ' + manuales + ' servicios escritos a mano o importados y ' + otros + ' filas de deudas y gastos. Quedan solo los pedidos de Admin y la app.\nAntes se descarga una copia de respaldo.\n\nEscribe REINICIAR para confirmar:');
+  if (t == null) return;
+  if (t.trim().toUpperCase() !== 'REINICIAR') { toast('No se reinició: no escribiste REINICIAR.'); return; }
+  descargarRespaldo();
+  const d = await guardar(apiPost('reset_cuentas', { confirmar: 'REINICIAR' }));
+  if (!d) return;
+  cerrarModal(); S.bajar = true; await cargar(true);
+  toast('Cuentas reiniciadas: ' + (d.pedidos === 1 ? 'quedó 1 pedido' : 'quedaron ' + d.pedidos + ' pedidos') + ' de Admin y la app. El respaldo quedó en tus descargas.');
+});
+
+// ---------------- asistente IA ----------------
+const CHAT_K = 'zg_cuentas_chat';
+let chat = [];
+try { chat = JSON.parse(localStorage.getItem(CHAT_K)) || []; } catch (_) { chat = []; }
+let pensando = false;
+const guardarChat = () => { try { localStorage.setItem(CHAT_K, JSON.stringify(chat.slice(-40))); } catch (_) {} };
+const hojaDe = (origen) => (origen === 'NO REGISTRO' ? 'NO REGISTROS' : origen === 'E-SIM' ? 'E-SIM' : 'SERVICIOS');
+const CAMPOS_SERV = ['fecha', 'origen', 'cliente', 'detalle', 'operador', 'estado', 'costo', 'venta', 'pagado', 'cantidad', 'proveedor', 'metodo'];
+const CAMPOS_WEB = ['costo', 'venta', 'pagado', 'proveedor', 'metodo'];
+const CAMPOS_DEUDA = ['fecha', 'acreedor', 'concepto', 'moneda', 'valor', 'abonos', 'notas'];
+const CAMPOS_GASTO = ['fecha', 'tipo', 'cat', 'concepto', 'metodo', 'monto', 'notas'];
+const DINERO = ['costo', 'venta', 'valor', 'abonos', 'monto'];
+const nombreCampo = { fecha: 'fecha', origen: 'hoja', cliente: 'cliente', detalle: 'detalle', operador: 'operador', estado: 'estado', costo: 'costo', venta: 'venta', pagado: 'pago', cantidad: 'cantidad', proveedor: 'proveedor', metodo: 'método', acreedor: 'acreedor', concepto: 'concepto', moneda: 'moneda', valor: 'valor', abonos: 'abonos', notas: 'notas', tipo: 'tipo', cat: 'categoría', monto: 'monto' };
+const verValor = (k, v) => (DINERO.includes(k) ? fmt(v) : k === 'fecha' ? ddmm(v) : String(v == null || v === '' ? '—' : v));
+const descServ = (m) => (m.cliente || 'Sin nombre') + ' · ' + (m.origen === 'NO REGISTRO' ? 'No Registro ' + (m.operador || '') : m.origen === 'E-SIM' ? 'eSIM ' + (m.operador || '') : m.detalle || m.operador) + ' (' + ddmm(m.fecha) + ', ' + fmt(m.venta) + ')';
+
+function contextoIA() {
+  const movs = S.mov.slice().sort(porFecha);
+  const lista = movs.length > 600 ? movs.filter((m, i) => i >= movs.length - 450 || (vale(m) && m.pagado !== 'PAGADO') || m.estado === 'EN PROCESO') : movs;
+  const res = (l) => { const r = resumen(l); return { servicios: r.n, en_proceso: r.pend, costo: r.costo, ventas: r.venta, ganancia: r.gan, cobrado: r.cobrado, por_cobrar: r.cobrar }; };
+  const deud = {};
+  S.mov.filter((m) => vale(m) && m.pagado !== 'PAGADO' && m.venta > 0).forEach((m) => { const k = m.cliente || 'Sin nombre'; const d = deud[k] || (deud[k] = { cliente: k, debe: 0, servicios: 0 }); d.debe += m.venta; d.servicios++; });
+  const gastos = S.reg.gasto.slice().sort(porFecha);
+  const gMes = gastos.filter((g) => g.tipo === 'GASTO' && String(g.fecha).slice(0, 7) === HOY.slice(0, 7));
+  return JSON.stringify({
+    hoy: HOY, semana_actual: 'Semana ' + SEM_HOY.w,
+    clientes: [...new Set(S.mov.map((m) => m.cliente).filter(Boolean))],
+    resumen: { hoy: res(S.mov.filter((m) => m.fecha === HOY)), semana_actual: res(S.mov.filter((m) => isoSem(m.fecha).k === SEM_HOY.k)), mes_actual: res(S.mov.filter((m) => String(m.fecha).slice(0, 7) === HOY.slice(0, 7))), todo: res(S.mov) },
+    deudores: Object.values(deud).sort((a, b) => b.debe - a.debe),
+    movimientos_columnas: ['id', 'fecha', 'origen', 'cliente', 'detalle', 'operador', 'estado', 'costo', 'venta', 'pagado', 'pedido_web'],
+    movimientos: lista.map((m) => [String(m.id), m.fecha, m.origen, m.cliente, m.detalle, m.operador, m.estado, m.costo, m.venta, m.pagado, m.web ? 1 : 0]),
+    deudas: S.reg.deuda.map((d) => ({ id: d.id, fecha: d.fecha, acreedor: d.acreedor, concepto: d.concepto, moneda: d.moneda || 'COP', valor: d.valor || 0, abonos: d.abonos || 0, saldo: Math.max(0, (d.valor || 0) - (d.abonos || 0)) })),
+    gastos_del_mes_total: sum(gMes, (g) => g.monto),
+    gastos_recientes: gastos.slice(-60).map((g) => ({ id: g.id, fecha: g.fecha, tipo_mov: g.tipo, cat: g.cat, concepto: g.concepto, metodo: g.metodo, monto: g.monto || 0 }))
+  });
+}
+
+// Revisa cada acción de la IA contra los datos reales antes de mostrarla. Lo dudoso queda marcado y no se ejecuta.
+function revisarAccion(a) {
+  const t = String(a && a.tipo || '');
+  const c = Object.assign({}, a && a.campos || {});
+  const it = { tipo: t, id: String(a && a.id || ''), campos: {}, monto: 0, ok: true, error: '', texto: '' };
+  const mal = (e, txt) => Object.assign(it, { ok: false, error: e, texto: txt || it.texto || t });
+  for (const k of DINERO) if (k in c) c[k] = Math.round(Math.abs(Number(String(c[k]).replace(/[^\d.-]/g, '')) || 0));
+  if ('cantidad' in c) c.cantidad = Math.max(1, Math.round(Number(c.cantidad) || 1));
+  if ('fecha' in c && !/^\d{4}-\d{2}-\d{2}$/.test(String(c.fecha))) delete c.fecha;
+  if ('tipo_mov' in c) { c.tipo = c.tipo_mov; delete c.tipo_mov; }
+  for (const k of Object.keys(c)) if (typeof c[k] === 'string') c[k] = c[k].trim();
+  if (c.cliente) { const ex = S.mov.find((m) => sinT(m.cliente) === sinT(c.cliente)); if (ex) c.cliente = ex.cliente; }
+  if (c.acreedor) { const ex = S.reg.deuda.find((d) => sinT(d.acreedor) === sinT(c.acreedor)); if (ex) c.acreedor = ex.acreedor; }
+  if (c.metodo) c.metodo = METODOS.find((m) => sinT(m) === sinT(c.metodo)) || c.metodo;
+  const solo = (lista) => { const o = {}; for (const k of lista) if (k in c && c[k] !== undefined && c[k] !== null) o[k] = c[k]; return o; };
+
+  if (t === 'crear_servicio') {
+    const o = Object.assign({ fecha: HOY, origen: 'SERVICIO', estado: 'EN PROCESO', pagado: 'NO PAGADO', costo: 0, venta: 0, cantidad: 1, detalle: '', operador: '' }, solo(CAMPOS_SERV));
+    if (!['NO REGISTRO', 'E-SIM', 'RENTA', 'SERVICIO'].includes(o.origen)) o.origen = 'SERVICIO';
+    if (!['EXITOSO', 'EN PROCESO', 'RECHAZADO'].includes(o.estado)) o.estado = 'EN PROCESO';
+    if (!['PAGADO', 'NO PAGADO'].includes(o.pagado)) o.pagado = 'NO PAGADO';
+    if (o.origen === 'E-SIM' && !o.detalle) o.detalle = 'eSIM';
+    it.campos = o;
+    it.texto = '➕ Nuevo en ' + hojaDe(o.origen) + ': ' + ddmm(o.fecha) + ' · ' + (o.cliente || '¿cliente?') + ' · ' + [o.detalle, o.operador].filter(Boolean).join(' · ') + ' · ' + o.estado + ' · costo ' + fmt(o.costo) + ' · venta ' + fmt(o.venta) + ' · ' + o.pagado;
+    if (!o.cliente) return mal('Falta el nombre del cliente.');
+    if (!o.detalle && !o.operador) return mal('Falta qué servicio es.');
+    return it;
+  }
+  if (t === 'editar_servicio' || t === 'eliminar_servicio') {
+    const m = movPorId(it.id);
+    if (!m) return mal('No encontré ese servicio en la hoja.', (t === 'editar_servicio' ? '✏️ Editar' : '🗑 Eliminar') + ' un servicio');
+    if (t === 'eliminar_servicio') { it.texto = '🗑 Eliminar ' + descServ(m) + (m.web ? ' · pedido de la web: sale de Cuentas, sigue en Admin' : ''); return it; }
+    const o = solo(CAMPOS_SERV), avisos = [];
+    if (m.web) for (const k of Object.keys(o)) if (!CAMPOS_WEB.includes(k)) { delete o[k]; avisos.push(nombreCampo[k]); }
+    if ('estado' in o && !['EXITOSO', 'EN PROCESO', 'RECHAZADO'].includes(o.estado)) delete o.estado;
+    if ('pagado' in o && !['PAGADO', 'NO PAGADO'].includes(o.pagado)) delete o.pagado;
+    for (const k of Object.keys(o)) if (String(o[k]) === String(m[k] == null ? '' : m[k])) delete o[k];
+    it.campos = o;
+    const cambios = Object.keys(o).map((k) => nombreCampo[k] + ' ' + verValor(k, m[k]) + ' → ' + verValor(k, o[k]));
+    it.texto = '✏️ ' + descServ(m) + ': ' + (cambios.join(' · ') || 'sin cambios');
+    if (!cambios.length) return mal(avisos.length ? 'Es un pedido de la web: ' + avisos.join(', ') + ' se cambia en Admin.' : 'Ya está así, no hay nada que cambiar.');
+    if (avisos.length) it.texto += ' (' + avisos.join(', ') + ' se cambia en Admin)';
+    return it;
+  }
+  if (t === 'crear_deuda') {
+    const o = Object.assign({ fecha: HOY, acreedor: '', concepto: '', moneda: 'COP', valor: 0, abonos: 0, notas: '' }, solo(CAMPOS_DEUDA));
+    if (o.moneda !== 'USDT') o.moneda = 'COP';
+    it.campos = o;
+    it.texto = '➕ Nueva deuda: ' + ddmm(o.fecha) + ' · ' + (o.acreedor || '¿a quién?') + ' · ' + (o.concepto || '') + ' · valor ' + fmt(o.valor) + (o.abonos ? ' · abonado ' + fmt(o.abonos) : '');
+    if (!o.acreedor) return mal('Falta a quién le debes.');
+    if (!o.valor) return mal('Falta el valor de la deuda.');
+    return it;
+  }
+  if (['editar_deuda', 'abonar_deuda', 'eliminar_deuda'].includes(t)) {
+    const d = S.reg.deuda.find((x) => x.id === it.id);
+    if (!d) return mal('No encontré esa deuda.', '✏️ Deuda');
+    const desc = d.acreedor + ' · ' + (d.concepto || '') + ' (saldo ' + fmt(Math.max(0, (d.valor || 0) - (d.abonos || 0))) + ')';
+    if (t === 'eliminar_deuda') { it.texto = '🗑 Eliminar deuda ' + desc; return it; }
+    if (t === 'abonar_deuda') {
+      it.monto = Math.round(Math.abs(Number(a.monto) || Number(c.monto) || 0));
+      it.texto = '💵 Abono de ' + fmt(it.monto) + ' a ' + desc + ' → abonado ' + fmt((d.abonos || 0) + it.monto);
+      if (!it.monto) return mal('Falta cuánto abonaste.');
+      return it;
+    }
+    const o = solo(CAMPOS_DEUDA);
+    for (const k of Object.keys(o)) if (String(o[k]) === String(d[k] == null ? '' : d[k])) delete o[k];
+    it.campos = o;
+    const cambios = Object.keys(o).map((k) => nombreCampo[k] + ' ' + verValor(k, d[k]) + ' → ' + verValor(k, o[k]));
+    it.texto = '✏️ Deuda ' + desc + ': ' + (cambios.join(' · ') || 'sin cambios');
+    if (!cambios.length) return mal('Ya está así, no hay nada que cambiar.');
+    return it;
+  }
+  if (t === 'crear_gasto') {
+    const o = Object.assign({ fecha: HOY, tipo: 'GASTO', cat: '', concepto: '', metodo: 'Nequi', monto: 0, notas: '' }, solo(CAMPOS_GASTO));
+    if (o.tipo !== 'INGRESO') o.tipo = 'GASTO';
+    it.campos = o;
+    it.texto = '➕ ' + (o.tipo === 'INGRESO' ? 'Ingreso' : 'Gasto') + ' personal: ' + ddmm(o.fecha) + ' · ' + [o.cat, o.concepto].filter(Boolean).join(' · ') + ' · ' + o.metodo + ' · ' + fmt(o.monto);
+    if (!o.monto) return mal('Falta el monto.');
+    if (!o.concepto && !o.cat) return mal('Falta en qué fue.');
+    return it;
+  }
+  if (t === 'editar_gasto' || t === 'eliminar_gasto') {
+    const g = S.reg.gasto.find((x) => x.id === it.id);
+    if (!g) return mal('No encontré ese gasto (los cobros automáticos se cambian en el servicio).', '✏️ Gasto');
+    const desc = (g.concepto || g.cat || '') + ' (' + ddmm(g.fecha) + ', ' + fmt(g.monto) + ')';
+    if (t === 'eliminar_gasto') { it.texto = '🗑 Eliminar ' + (g.tipo === 'INGRESO' ? 'ingreso ' : 'gasto ') + desc; return it; }
+    const o = solo(CAMPOS_GASTO);
+    if ('tipo' in o && o.tipo !== 'INGRESO') o.tipo = 'GASTO';
+    for (const k of Object.keys(o)) if (String(o[k]) === String(g[k] == null ? '' : g[k])) delete o[k];
+    it.campos = o;
+    const cambios = Object.keys(o).map((k) => nombreCampo[k] + ' ' + verValor(k, g[k]) + ' → ' + verValor(k, o[k]));
+    it.texto = '✏️ ' + desc + ': ' + (cambios.join(' · ') || 'sin cambios');
+    if (!cambios.length) return mal('Ya está así, no hay nada que cambiar.');
+    return it;
+  }
+  return mal('Acción desconocida.', t || 'Acción');
+}
+
+async function ejecutarPlan(msg) {
+  const items = msg.plan.items.filter((x) => x.ok);
+  msg.plan.estado = 'trabajando'; pintarChat();
+  const deshacer = [];
+  let hechos = 0;
+  pendientes++; pintarSync();
+  try {
+    for (const p of items) {
+      if (p.tipo === 'crear_servicio') {
+        const d = await apiPost('add_cuenta_movimiento', { mov: p.campos });
+        S.mov.push(normMov(d.movimiento)); deshacer.push({ t: 'borrar_mov', id: d.movimiento.id });
+      } else if (p.tipo === 'editar_servicio') {
+        const m = movPorId(p.id); const antes = {}; for (const k in p.campos) antes[k] = m[k];
+        await apiPost('patch_cuenta_movimiento', { id: m.id, campos: p.campos });
+        Object.assign(m, p.campos); deshacer.push({ t: 'patch_mov', id: m.id, campos: antes });
+      } else if (p.tipo === 'eliminar_servicio') {
+        const m = movPorId(p.id);
+        await apiPost('delete_cuenta_movimiento', { id: m.id });
+        S.mov = S.mov.filter((x) => x !== m); deshacer.push({ t: 'volver_mov', mov: m });
+      } else if (p.tipo === 'crear_deuda' || p.tipo === 'crear_gasto') {
+        const hoja = p.tipo === 'crear_deuda' ? 'deuda' : 'gasto';
+        const r = Object.assign({ id: hoja.slice(0, 3).toUpperCase() + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), hoja, _lote: '' }, p.campos);
+        await apiPost('save_cuenta_registro', datosReg(r));
+        S.reg[hoja].push(r); deshacer.push({ t: 'borrar_reg', r });
+      } else if (['editar_deuda', 'abonar_deuda', 'editar_gasto'].includes(p.tipo)) {
+        const hoja = p.tipo === 'editar_gasto' ? 'gasto' : 'deuda';
+        const r = S.reg[hoja].find((x) => x.id === p.id); const antes = Object.assign({}, r);
+        const nuevo = Object.assign({}, r, p.tipo === 'abonar_deuda' ? { abonos: (r.abonos || 0) + p.monto } : p.campos);
+        await apiPost('save_cuenta_registro', datosReg(nuevo));
+        Object.assign(r, nuevo); deshacer.push({ t: 'volver_reg', r: antes });
+      } else if (p.tipo === 'eliminar_deuda' || p.tipo === 'eliminar_gasto') {
+        const hoja = p.tipo === 'eliminar_deuda' ? 'deuda' : 'gasto';
+        const r = S.reg[hoja].find((x) => x.id === p.id);
+        await apiPost('delete_cuenta_registro', { id: r.id });
+        S.reg[hoja] = S.reg[hoja].filter((x) => x !== r); deshacer.push({ t: 'volver_reg', r: Object.assign({}, r), nuevo: true });
+      }
+      hechos++;
+    }
+    msg.plan.estado = 'hecho';
+  } catch (e) {
+    if (e.auth) return salir();
+    msg.plan.estado = 'error';
+    msg.plan.error = 'Se hicieron ' + hechos + ' de ' + items.length + '. Falló: ' + e.message;
+  } finally {
+    pendientes--; pintarSync();
+    msg.plan.deshacer = deshacer;
+    S.bajar = true; render(); pintarChat(); guardarChat();
+  }
+}
+function datosReg(r) {
+  const datos = {}; for (const k in r) if (!['id', 'hoja', 'fecha', '_lote'].includes(k)) datos[k] = r[k];
+  return { id: r.id, hoja: r.hoja, fecha: r.fecha || HOY, datos };
+}
+async function deshacerPlan(msg) {
+  const pasos = (msg.plan.deshacer || []).slice().reverse();
+  msg.plan.estado = 'trabajando'; pintarChat();
+  pendientes++; pintarSync();
+  try {
+    for (const d of pasos) {
+      if (d.t === 'borrar_mov') { await apiPost('delete_cuenta_movimiento', { id: d.id }); S.mov = S.mov.filter((x) => String(x.id) !== String(d.id)); }
+      if (d.t === 'patch_mov') { await apiPost('patch_cuenta_movimiento', { id: d.id, campos: d.campos }); const m = movPorId(String(d.id)); if (m) Object.assign(m, d.campos); }
+      if (d.t === 'volver_mov') { const c = {}; for (const k of CAMPOS_SERV.concat(['telefono', 'pagado_prov'])) c[k] = d.mov[k]; const r = await apiPost('add_cuenta_movimiento', { mov: c }); S.mov.push(normMov(r.movimiento)); }
+      if (d.t === 'borrar_reg') { await apiPost('delete_cuenta_registro', { id: d.r.id }); S.reg[d.r.hoja] = S.reg[d.r.hoja].filter((x) => x.id !== d.r.id); }
+      if (d.t === 'volver_reg') {
+        await apiPost('save_cuenta_registro', datosReg(d.r));
+        const l = S.reg[d.r.hoja]; const i = l.findIndex((x) => x.id === d.r.id);
+        if (i >= 0) l[i] = d.r; else l.push(d.r);
+      }
+    }
+    msg.plan.estado = 'deshecho';
+  } catch (e) {
+    msg.plan.estado = 'error'; msg.plan.error = 'No se pudo deshacer todo: ' + e.message;
+  } finally {
+    pendientes--; pintarSync(); msg.plan.deshacer = [];
+    render(); pintarChat(); guardarChat();
+    cargar(true);
+  }
+}
+
+function pintarChat() {
+  const box = $('#chatMsgs');
+  let html = '';
+  if (!chat.length) {
+    html = '<div class="chat-ayuda"><b>Dime qué hacer, como se lo dirías a una persona.</b> Antes de guardar te muestro exactamente qué voy a cambiar y tú confirmas.<br><br>' +
+      '• handerson frp xiaomi exitoso costo 5000 venta 25000 no ha pagado<br>• handerson ya pagó todo<br>• cámbiale la venta a 30 mil al FRP de ayer de Mario<br>• borra el último servicio de Laura<br>• le aboné 50 mil a Tumaco<br>• gasté 20 mil en gasolina en efectivo<br>• ¿cuánto gané esta semana? · ¿quién me debe?</div>';
+  }
+  const ultimoHecho = chat.map((m, i) => (m.plan && m.plan.estado === 'hecho' && (m.plan.deshacer || []).length ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+  chat.forEach((m, i) => {
+    if (m.rol === 'usuario') { html += '<div class="msg msg-u">' + esc(m.texto) + '</div>'; return; }
+    html += '<div class="msg msg-ia' + (m.error ? ' err' : '') + '">' + esc(m.texto);
+    if (m.plan && m.plan.items.length) {
+      const p = m.plan, buenos = p.items.filter((x) => x.ok).length;
+      html += '<div class="plan"><ol>' + p.items.map((x) => '<li class="' + (x.ok ? '' : 'no') + '">' + esc(x.texto) + (x.ok ? '' : '<small>No se hará: ' + esc(x.error) + '</small>') + '</li>').join('') + '</ol><div class="plan-btns">';
+      if (p.estado === 'pendiente') html += buenos ? '<button class="btn btn-p" data-plan="si" data-i="' + i + '">Confirmar' + (buenos > 1 ? ' (' + buenos + ')' : '') + '</button><button class="btn" data-plan="no" data-i="' + i + '">Cancelar</button>' : '<span class="plan-est mal">Nada que hacer: corrige la orden.</span>';
+      if (p.estado === 'trabajando') html += '<span class="plan-est">Guardando…</span>';
+      if (p.estado === 'hecho') html += '<span class="plan-est ok">✓ Hecho</span>' + (i === ultimoHecho ? '<button class="btn" data-plan="deshacer" data-i="' + i + '">Deshacer</button>' : '');
+      if (p.estado === 'cancelado') html += '<span class="plan-est mu">Cancelado</span>';
+      if (p.estado === 'reemplazado') html += '<span class="plan-est mu">Reemplazado por la propuesta nueva</span>';
+      if (p.estado === 'deshecho') html += '<span class="plan-est mu">Deshecho</span>';
+      if (p.estado === 'error') html += '<span class="plan-est mal">' + esc(p.error || 'Error') + '</span>';
+      html += '</div></div>';
+    }
+    html += '</div>';
+  });
+  if (pensando) html += '<div class="msg msg-ia mu">Pensando…</div>';
+  box.innerHTML = html;
+  box.scrollTop = box.scrollHeight;
+}
+
+function historialIA() {
+  return chat.slice(-10).map((m) => {
+    if (m.rol === 'usuario') return { rol: 'usuario', texto: m.texto };
+    let t = m.texto || '';
+    if (m.plan && m.plan.items.length) {
+      const est = { pendiente: 'sin confirmar todavía', hecho: 'CONFIRMADAS y guardadas', cancelado: 'CANCELADAS por el dueño', reemplazado: 'reemplazadas', deshecho: 'deshechas', error: 'con error', trabajando: 'guardándose' }[m.plan.estado] || '';
+      t += '\n[Propuse: ' + m.plan.items.map((x) => x.texto).join(' | ') + ' — ' + est + ']';
+    }
+    return { rol: 'ia', texto: t };
+  });
+}
+
+async function enviarIA(texto) {
+  texto = String(texto || '').trim();
+  if (!texto || pensando) return;
+  const historial = historialIA();
+  chat.forEach((m) => { if (m.plan && m.plan.estado === 'pendiente') m.plan.estado = 'reemplazado'; });
+  chat.push({ rol: 'usuario', texto });
+  pensando = true; pintarChat(); guardarChat();
+  try {
+    const d = await apiPost('asistente_cuentas', { mensaje: texto, historial, contexto: contextoIA(), hoy: HOY });
+    const items = (d.acciones || []).map(revisarAccion);
+    chat.push({ rol: 'ia', texto: d.respuesta || (items.length ? 'Esto es lo que voy a hacer:' : 'Listo.'), plan: items.length ? { items, estado: 'pendiente' } : null });
+    if (d.modelo) $('#chatModelo').textContent = d.modelo + ' · gratis';
+  } catch (e) {
+    if (e.auth) { pensando = false; return salir(); }
+    chat.push({ rol: 'ia', texto: e.message || 'No pude responder.', error: true });
+  } finally {
+    pensando = false; pintarChat(); guardarChat();
+  }
+}
+
+function abrirChat(abrir) {
+  $('#chat').hidden = !abrir;
+  document.body.classList.toggle('con-chat', abrir);
+  localStorage.setItem('zg_cuentas_chat_abierto', abrir ? '1' : '');
+  if (abrir) { pintarChat(); setTimeout(() => $('#chatTxt').focus(), 50); }
+}
+$('#bAsistente').addEventListener('click', () => abrirChat($('#chat').hidden));
+$('#chatCerrar').addEventListener('click', () => abrirChat(false));
+$('#chatLimpiar').addEventListener('click', () => { if (pensando) return; if (chat.length && !confirm('¿Borrar la conversación? Lo que ya se guardó en las hojas no se toca.')) return; chat = []; guardarChat(); pintarChat(); });
+$('#chatForm').addEventListener('submit', (e) => { e.preventDefault(); const t = $('#chatTxt'); const v = t.value; t.value = ''; enviarIA(v); });
+$('#chatTxt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#chatForm').requestSubmit(); } });
+$('#chatMsgs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-plan]'); if (!b) return;
+  const msg = chat[Number(b.dataset.i)]; if (!msg || !msg.plan) return;
+  if (b.dataset.plan === 'si' && msg.plan.estado === 'pendiente') ejecutarPlan(msg);
+  if (b.dataset.plan === 'no' && msg.plan.estado === 'pendiente') { msg.plan.estado = 'cancelado'; pintarChat(); guardarChat(); }
+  if (b.dataset.plan === 'deshacer' && msg.plan.estado === 'hecho' && confirm('¿Deshacer lo que hizo el asistente en este paso?')) deshacerPlan(msg);
+});
+// Dictar con la voz (gratis, lo hace el navegador)
+(function () {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const b = $('#chatMic');
+  if (!SR) { b.hidden = true; return; }
+  let rec = null;
+  b.addEventListener('click', () => {
+    if (rec) { rec.stop(); return; }
+    rec = new SR(); rec.lang = 'es-CO'; rec.interimResults = false; rec.continuous = false;
+    const base = $('#chatTxt').value;
+    rec.onresult = (e) => { const t = Array.from(e.results).map((r) => r[0].transcript).join(' '); $('#chatTxt').value = (base ? base + ' ' : '') + t; };
+    rec.onend = () => { rec = null; b.classList.remove('on'); b.textContent = 'Voz'; $('#chatTxt').focus(); };
+    rec.onerror = () => toast('No pude usar el micrófono. Revisa el permiso del navegador.');
+    b.classList.add('on'); b.textContent = 'Parar'; rec.start();
+  });
+})();
+
 // ---------------- inicio ----------------
 (async function iniciar() {
-  cargarTasa();
   if (!token) { salir(); return; }
   const ok = await cargar();
+  if (ok && localStorage.getItem('zg_cuentas_chat_abierto')) abrirChat(true);
   if (!ok && !token) return;
   setInterval(() => {
     if (document.hidden || pendientes || !token || !$('#modal').hidden) return;
