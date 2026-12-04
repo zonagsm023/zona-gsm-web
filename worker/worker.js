@@ -1,9 +1,13 @@
-// Zona GSM — Worker v2.7 (seguro)
+// Zona GSM — Worker v2.8 (seguro)
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY / NVIDIA_API_KEY / GROQ_API_KEY (secretos, opcionales: IA de Cuentas)
 //   FCM_SERVICE_ACCOUNT (secreto, opcional: JSON de la cuenta de servicio de Firebase para avisos push)
 //   ALLOWED_ORIGINS (opcional, separados por coma)  |  Binding D1: DB
+//
+// v2.8:
+//  - IA de Cuentas: cada IA prueba varios modelos y recuerda en la base (tabla ia_estado) cuál respondió;
+//    Gemini piensa poco para responder rápido; NVIDIA usa Kimi K2 / Qwen3 / gpt-oss. "Probar" revisa las 3 a la vez.
 //
 // v2.7:
 //  - Asistente de Cuentas: dice por qué falló cada IA cuando responde un respaldo (avisos) y acción
@@ -247,68 +251,136 @@ const esquemaJson = (s) => {
   return o;
 };
 
-// Modelos de IA disponibles hoy (se consultan a cada proveedor y se recuerdan 6 horas),
-// así un modelo retirado no deja el asistente sin funcionar.
-const modelosIA = {};
-async function modelosGemini(key) {
-  const m = modelosIA.gemini;
-  if (m && Date.now() - m.t < 21600000) return m.lista;
-  let lista = [];
-  try {
-    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=" + encodeURIComponent(key), { signal: AbortSignal.timeout(15000) });
-    if (r.ok) {
-      const ver = (n) => parseFloat((n.match(/^gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
-      const puntos = (n) => ver(n) * 100 - (/lite/.test(n) ? 30 : 0) - (/preview|exp/.test(n) ? 5 : 0) - (/-\d{3}$|-\d{2}-\d{4}$|-\d{2}-\d{2}$/.test(n) ? 1 : 0);
-      lista = ((await r.json()).models || [])
-        .filter(x => (x.supportedGenerationMethods || []).includes("generateContent"))
-        .map(x => String(x.name || "").replace(/^models\//, ""))
-        .filter(n => /^gemini-\d/.test(n) && /flash/.test(n) && !/image|tts|audio|live|native|embedding|robotics|computer|thinking/.test(n))
-        .sort((a, b) => puntos(b) - puntos(a));
-    } else console.error("Gemini lista de modelos", r.status, (await r.text()).slice(0, 200));
-  } catch (e) { console.error("Gemini lista de modelos", e.message); }
-  if (lista.length) { modelosIA.gemini = { t: Date.now(), lista }; return lista; }
-  return ["gemini-flash-latest", "gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash"];
-}
-// IAs gratis con formato OpenAI, en orden de preferencia
+// ---------- IAs gratis del asistente de Cuentas ----------
+// Cada IA tiene varios modelos: se usa primero el que respondió la última vez (guardado en la base, tabla
+// ia_estado) y los que fallaron pasan al final 6 horas. Así un modelo retirado o lento no deja el chat sin servir.
 const proveedoresIA = (env) => [
+  { nombre: "Gemini", key: env.GEMINI_API_KEY, max: 400000 },
   { nombre: "NVIDIA", key: env.NVIDIA_API_KEY, url: "https://integrate.api.nvidia.com/v1", max: 150000, tokens: 6000,
-    preferidos: ["deepseek-ai/deepseek-v3.1", "moonshotai/kimi-k2-instruct-0905", "moonshotai/kimi-k2-instruct", "qwen/qwen3-235b-a22b", "meta/llama-3.3-70b-instruct"] },
+    preferidos: ["moonshotai/kimi-k2-instruct-0905", "qwen/qwen3-235b-a22b", "openai/gpt-oss-120b", "deepseek-ai/deepseek-v3.1-terminus", "meta/llama-3.3-70b-instruct", "deepseek-ai/deepseek-v3.1"] },
   { nombre: "Groq", key: env.GROQ_API_KEY, url: "https://api.groq.com/openai/v1", max: 10000, tokens: 3000,
     preferidos: ["openai/gpt-oss-120b", "moonshotai/kimi-k2-instruct-0905", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"] },
 ];
-// Botón "Probar IAs" de Cuentas: un mensaje mínimo a cada IA para ver cuál responde y por qué falla
+const GEMINI_RESPALDO = ["gemini-flash-latest", "gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash"];
+const listasIA = {};   // modelos que ofrece cada IA (memoria, 6 horas)
+let estadoIA = null;   // { Gemini: { bueno: "modelo", malos: { modelo: hora } }, ... }
+const versionGemini = (n) => parseFloat((String(n).match(/^gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+
+async function leerEstadoIA(env) {
+  if (estadoIA && Date.now() - estadoIA._t < 300000) return estadoIA;
+  let e = {};
+  try {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS ia_estado (clave TEXT PRIMARY KEY, valor TEXT)").run();
+    const row = await env.DB.prepare("SELECT valor FROM ia_estado WHERE clave = 'modelos'").first();
+    if (row) e = JSON.parse(row.valor) || {};
+  } catch (_) {}
+  e._t = Date.now(); estadoIA = e;
+  return e;
+}
+async function anotarModelo(env, prov, modelo, ok) {
+  const e = await leerEstadoIA(env);
+  const s = e[prov] || (e[prov] = { bueno: "", malos: {} });
+  if (ok && s.bueno === modelo && !s.malos[modelo]) return;
+  if (ok) { s.bueno = modelo; delete s.malos[modelo]; }
+  else { s.malos[modelo] = Date.now(); if (s.bueno === modelo) s.bueno = ""; }
+  try {
+    const { _t, ...guardar } = e;
+    await env.DB.prepare("INSERT INTO ia_estado (clave, valor) VALUES ('modelos', ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor")
+      .bind(JSON.stringify(guardar)).run();
+  } catch (_) {}
+}
+async function listarModelos(p) {
+  const m = listasIA[p.nombre];
+  if (m && Date.now() - m.t < 21600000) return m.lista;
+  let lista = [];
+  try {
+    if (p.nombre === "Gemini") {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=" + encodeURIComponent(p.key), { signal: AbortSignal.timeout(15000) });
+      if (r.ok) {
+        // primero los estables (sin preview), luego la versión más nueva, flash antes que flash-lite
+        const puntos = (n) => (/preview|exp/.test(n) ? 0 : 1000) + versionGemini(n) * 100 - (/lite/.test(n) ? 30 : 0) - (/-\d{3}$|-\d{2}-\d{2,4}$/.test(n) ? 1 : 0);
+        lista = ((await r.json()).models || [])
+          .filter(x => (x.supportedGenerationMethods || []).includes("generateContent"))
+          .map(x => String(x.name || "").replace(/^models\//, ""))
+          .filter(n => /^gemini-\d/.test(n) && /flash/.test(n) && !/image|tts|audio|live|native|embedding|robotics|computer|thinking/.test(n))
+          .sort((a, b) => puntos(b) - puntos(a));
+      }
+    } else {
+      const r = await fetch(p.url + "/models", { headers: { Authorization: "Bearer " + p.key }, signal: AbortSignal.timeout(15000) });
+      if (r.ok) {
+        const ids = new Set(((await r.json()).data || []).map(x => String(x.id)));
+        lista = p.preferidos.filter(id => ids.has(id));
+      }
+    }
+  } catch (_) {}
+  if (lista.length) { listasIA[p.nombre] = { t: Date.now(), lista }; return lista; }
+  return p.nombre === "Gemini" ? GEMINI_RESPALDO : p.preferidos;
+}
+async function ordenModelos(env, p) {
+  const lista = await listarModelos(p);
+  const s = (await leerEstadoIA(env))[p.nombre] || { bueno: "", malos: {} };
+  const malo = (m) => s.malos && s.malos[m] && Date.now() - s.malos[m] < 21600000;
+  const orden = lista.filter(m => !malo(m)).concat(lista.filter(malo));
+  if (s.bueno && orden.includes(s.bueno) && !malo(s.bueno)) { orden.splice(orden.indexOf(s.bueno), 1); orden.unshift(s.bueno); }
+  return orden;
+}
+// Un pedido a un modelo. Si el modelo rechaza las opciones avanzadas (400), reintenta en modo simple.
+async function llamarIA(p, modelo, sys, turnos, espera) {
+  for (const completo of [true, false]) {
+    let r;
+    try {
+      if (p.nombre === "Gemini") {
+        const v = versionGemini(modelo);
+        const cfg = { responseMimeType: "application/json" };
+        if (v && v < 3) cfg.temperature = 0;            // Gemini 3+ funciona mejor con su temperatura normal
+        if (completo) {
+          cfg.responseSchema = ESQUEMA_ASISTENTE;
+          if (v >= 3) cfg.thinkingConfig = { thinkingLevel: "low" };          // piensa poco = responde rápido
+          else if (v >= 2.5) cfg.thinkingConfig = { thinkingBudget: 1024 };
+        }
+        r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + modelo + ":generateContent?key=" + encodeURIComponent(p.key), {
+          method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(espera),
+          body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, generationConfig: cfg,
+            contents: turnos.map(t => ({ role: t.user ? "user" : "model", parts: [{ text: t.texto }] })) }),
+        });
+        if (r.ok) {
+          const partes = ((((await r.json()).candidates || [])[0] || {}).content || {}).parts || [];
+          return { ok: true, texto: partes.filter(x => !x.thought).map(x => x.text || "").join("") };
+        }
+      } else {
+        const cuerpo = { model: modelo, temperature: 0, max_tokens: p.tokens,
+          messages: [{ role: "system", content: sys }].concat(turnos.map(t => ({ role: t.user ? "user" : "assistant", content: t.texto }))) };
+        if (completo) cuerpo.response_format = { type: "json_object" };
+        r = await fetch(p.url + "/chat/completions", {
+          method: "POST", signal: AbortSignal.timeout(espera),
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + p.key }, body: JSON.stringify(cuerpo),
+        });
+        if (r.ok) return { ok: true, texto: ((((await r.json()).choices || [])[0] || {}).message || {}).content || "" };
+      }
+    } catch (e) {
+      return { ok: false, detalle: /abort|timeout/i.test(String(e.name) + String(e.message)) ? "tardó demasiado en responder" : String(e.message).slice(0, 120) };
+    }
+    const det = motivoError(await r.text());
+    console.error("IA", p.nombre, modelo, r.status, det);
+    if (r.status === 400 && completo) continue;
+    return { ok: false, detalle: det.startsWith(String(r.status)) ? det : r.status + " " + det };
+  }
+}
+// Botón "Probar" del chat de Cuentas: prueba las 3 IA a la vez; en cada una busca un modelo que responda y lo deja de primero.
 async function probarIAs(env) {
-  const pruebas = [];
-  const pedido = 'Responde solo con este JSON: {"ok":true}';
-  if (!env.GEMINI_API_KEY) pruebas.push({ ia: "Gemini", ok: false, detalle: "Falta GEMINI_API_KEY en el Worker." });
-  else {
-    delete modelosIA.gemini;
-    const lista = await modelosGemini(env.GEMINI_API_KEY);
-    const vio = !!modelosIA.gemini;
-    const modelo = lista[0];
-    try {
-      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + modelo + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY), {
-        method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000),
-        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: pedido }] }], generationConfig: { responseMimeType: "application/json" } }),
-      });
-      pruebas.push(r.ok ? { ia: "Gemini", ok: true, modelo, detalle: vio ? "Modelos activos: " + lista.slice(0, 4).join(", ") : "" }
-        : { ia: "Gemini", ok: false, modelo, detalle: r.status + " " + motivoError(await r.text()) + (vio ? "" : " · Google no dejó ver la lista de modelos") });
-    } catch (e) { pruebas.push({ ia: "Gemini", ok: false, modelo, detalle: e.message }); }
-  }
-  for (const p of proveedoresIA(env)) {
-    if (!p.key) { pruebas.push({ ia: p.nombre, ok: false, detalle: "Falta " + p.nombre.toUpperCase() + "_API_KEY en el Worker." }); continue; }
-    delete modelosIA[p.nombre];
-    const modelo = (await modelosCompatibles(p))[0];
-    try {
-      const r = await fetch(p.url + "/chat/completions", {
-        method: "POST", signal: AbortSignal.timeout(30000),
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + p.key },
-        body: JSON.stringify({ model: modelo, messages: [{ role: "user", content: pedido }], max_tokens: 200, temperature: 0 }),
-      });
-      pruebas.push(r.ok ? { ia: p.nombre, ok: true, modelo, detalle: "" } : { ia: p.nombre, ok: false, modelo, detalle: r.status + " " + motivoError(await r.text()) });
-    } catch (e) { pruebas.push({ ia: p.nombre, ok: false, modelo, detalle: e.message }); }
-  }
-  return pruebas;
+  const turnos = [{ user: true, texto: 'Responde solo con este JSON: {"respuesta":"ok","acciones":[]}' }];
+  return Promise.all(proveedoresIA(env).map(async (p) => {
+    if (!p.key) return { ia: p.nombre, ok: false, detalle: "Falta " + p.nombre.toUpperCase() + "_API_KEY en el Worker." };
+    delete listasIA[p.nombre];
+    const fallas = [];
+    for (const modelo of (await ordenModelos(env, p)).slice(0, 4)) {
+      const r = await llamarIA(p, modelo, "Eres una prueba de conexión. Responde solo JSON.", turnos, 25000);
+      await anotarModelo(env, p.nombre, modelo, r.ok);
+      if (r.ok) return { ia: p.nombre, ok: true, modelo, detalle: fallas.length ? "Antes probé: " + fallas.join(" · ") : "" };
+      fallas.push(modelo + " → " + r.detalle);
+    }
+    return { ia: p.nombre, ok: false, detalle: fallas.join(" · ") || "No encontré modelos." };
+  }));
 }
 // Explica en pocas palabras por qué una IA no respondió (sin datos privados)
 function motivoError(texto) {
@@ -323,19 +395,6 @@ function motivoError(texto) {
   if (/quota|rate.?limit|RESOURCE_EXHAUSTED|too many/i.test(m)) return "sin cupo gratis por ahora (" + m.slice(0, 110) + ")";
   if (/api.?key|unauthori[sz]ed|invalid.*key|PERMISSION_DENIED|forbidden/i.test(m)) return "clave rechazada (" + m.slice(0, 110) + ")";
   return m.slice(0, 160);
-}
-async function modelosCompatibles(p) {
-  const m = modelosIA[p.nombre];
-  if (m && Date.now() - m.t < 21600000) return m.lista;
-  try {
-    const r = await fetch(p.url + "/models", { headers: { Authorization: "Bearer " + p.key }, signal: AbortSignal.timeout(15000) });
-    if (r.ok) {
-      const ids = new Set(((await r.json()).data || []).map(x => String(x.id)));
-      const lista = p.preferidos.filter(id => ids.has(id));
-      if (lista.length) { modelosIA[p.nombre] = { t: Date.now(), lista }; return lista; }
-    }
-  } catch (_) {}
-  return p.preferidos;
 }
 
 // Página de Cuentas: hojas extra (deudas, gastos, cripto, incobrables, precios, config) y columnas nuevas.
@@ -742,65 +801,23 @@ export default {
       const turnos = historial.map(h => ({ user: h.rol === "usuario", texto: str(h.texto).slice(0, 4000) }))
         .concat([{ user: true, texto: mensaje }]);
       const errores = [];
+      const inicio = Date.now();
 
-      // 1) Gemini (Google, gratis). El modelo se elige solo entre los que Google tenga activos hoy.
-      if (env.GEMINI_API_KEY) {
-        const sys = sistema(400000);
-        const contents = turnos.map(t => ({ role: t.user ? "user" : "model", parts: [{ text: t.texto }] }));
-        for (const modelo of (await modelosGemini(env.GEMINI_API_KEY)).slice(0, 3)) {
-          for (const conEsquema of [true, false]) {
-            try {
-              const cfg = { responseMimeType: "application/json" };
-              if (!/^gemini-([3-9]|\d\d)/.test(modelo)) cfg.temperature = 0;   // Gemini 3+ funciona mejor con su temperatura normal
-              if (conEsquema) cfg.responseSchema = ESQUEMA_ASISTENTE;
-              const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + modelo + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY), {
-                method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(60000),
-                body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: cfg }),
-              });
-              if (!r.ok) {
-                const det = motivoError(await r.text());
-                console.error("Gemini", modelo, r.status, det);
-                if (r.status === 400 && conEsquema) continue;   // reintenta sin esquema
-                errores.push("Gemini " + modelo + ": " + r.status + " " + det); break;
-              }
-              const j = await r.json();
-              const partes = (((j.candidates || [])[0] || {}).content || {}).parts || [];
-              const res = leerRespuestaIA(partes.filter(p => !p.thought).map(p => p.text || "").join(""));
-              if (res) return json({ success: true, modelo, avisos: errores, ...res });
-              errores.push("Gemini " + modelo + ": respuesta ilegible"); break;
-            } catch (e) { errores.push("Gemini " + modelo + ": " + e.message); break; }
-          }
-        }
-      }
-
-      // 2) NVIDIA y 3) Groq (gratis, mismo formato que OpenAI)
-      const compatibles = proveedoresIA(env);
-      for (const p of compatibles) {
+      // Gemini (ve todas las cuentas), luego NVIDIA y Groq. En cada una, el modelo que respondió la última vez va primero.
+      for (const p of proveedoresIA(env)) {
         if (!p.key) continue;
-        const messages = [{ role: "system", content: sistema(p.max) }]
-          .concat(turnos.map(t => ({ role: t.user ? "user" : "assistant", content: t.texto })));
-        for (const modelo of (await modelosCompatibles(p)).slice(0, 2)) {
-          for (const formatoJson of [true, false]) {
-            try {
-              const cuerpo = { model: modelo, messages, temperature: 0, max_tokens: p.tokens };
-              if (formatoJson) cuerpo.response_format = { type: "json_object" };
-              const r = await fetch(p.url + "/chat/completions", {
-                method: "POST", signal: AbortSignal.timeout(60000),
-                headers: { "Content-Type": "application/json", Authorization: "Bearer " + p.key },
-                body: JSON.stringify(cuerpo),
-              });
-              if (!r.ok) {
-                const det = motivoError(await r.text());
-                console.error(p.nombre, modelo, r.status, det);
-                if (r.status === 400 && formatoJson) continue;  // reintenta sin modo JSON
-                errores.push(p.nombre + " " + modelo + ": " + r.status + " " + det); break;
-              }
-              const j = await r.json();
-              const res = leerRespuestaIA((((j.choices || [])[0] || {}).message || {}).content || "");
-              if (res) return json({ success: true, modelo: modelo.split("/").pop() + " (" + p.nombre + ")", avisos: errores, ...res });
-              errores.push(p.nombre + " " + modelo + ": respuesta ilegible"); break;
-            } catch (e) { errores.push(p.nombre + " " + modelo + ": " + e.message); break; }
+        const sys = sistema(p.max);
+        for (const modelo of (await ordenModelos(env, p)).slice(0, 3)) {
+          const queda = 170000 - (Date.now() - inicio);
+          if (queda < 12000) break;
+          const r = await llamarIA(p, modelo, sys, turnos, Math.min(50000, queda));
+          const res = r.ok ? leerRespuestaIA(r.texto) : null;
+          if (res) {
+            await anotarModelo(env, p.nombre, modelo, true);
+            return json({ success: true, modelo: p.nombre === "Gemini" ? modelo : modelo.split("/").pop() + " (" + p.nombre + ")", avisos: errores, ...res });
           }
+          errores.push(p.nombre + " " + modelo.split("/").pop() + ": " + (r.ok ? "respuesta ilegible" : r.detalle));
+          if (!r.ok) await anotarModelo(env, p.nombre, modelo, false);
         }
       }
 
