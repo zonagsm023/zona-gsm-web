@@ -1,9 +1,13 @@
-// Zona GSM — Worker v2.5 (seguro)
+// Zona GSM — Worker v2.6 (seguro)
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
-//   IMGBB_API_KEY (secreto)  GEMINI_API_KEY (secreto, opcional)
+//   IMGBB_API_KEY (secreto)  GEMINI_API_KEY / NVIDIA_API_KEY / GROQ_API_KEY (secretos, opcionales: IA de Cuentas)
 //   FCM_SERVICE_ACCOUNT (secreto, opcional: JSON de la cuenta de servicio de Firebase para avisos push)
 //   ALLOWED_ORIGINS (opcional, separados por coma)  |  Binding D1: DB
+//
+// v2.6:
+//  - Asistente de Cuentas: elige solo el modelo de Gemini que Google tenga activo (los 2.5 se retiraron)
+//    y si Gemini falla usa NVIDIA y luego Groq. Se quitó ai_cuenta_cmd (la IA vieja, sin uso).
 //
 // v2.5:
 //  - Cuentas: asistente IA (asistente_cuentas) con Gemini gratis; devuelve acciones que la página
@@ -190,6 +194,10 @@ PREGUNTAS ("cuánto gané", "quién me debe", "qué tengo pendiente"): responde 
 Varias órdenes en un mensaje = varias acciones, en el mismo orden.
 CORRECCIONES: si el dueño corrige una propuesta tuya que quedó "sin confirmar todavía", devuelve de nuevo la propuesta COMPLETA ya corregida (la anterior se descarta). Si ya fue "CONFIRMADA y guardada", la corrección es editar ese registro usando su id de la lista.
 
+FORMATO DE SALIDA: responde SOLO con un objeto JSON, sin texto antes ni después ni markdown:
+{"respuesta":"texto","acciones":[{"tipo":"crear_servicio|editar_servicio|eliminar_servicio|crear_deuda|editar_deuda|abonar_deuda|eliminar_deuda|crear_gasto|editar_gasto|eliminar_gasto","id":"(solo al editar, abonar o eliminar)","monto":0,"campos":{}}]}
+Si no hay nada que hacer, "acciones" es [].
+
 EJEMPLO. Orden: "handerson frp xiaomi exitoso costo 5000 venta 25000 no ha pagado" (y "Handerson" está en clientes) →
 {"respuesta":"Agrego el FRP Xiaomi de Handerson: exitoso, costo $5.000, venta $25.000, sin pagar.","acciones":[{"tipo":"crear_servicio","campos":{"origen":"SERVICIO","fecha":"{HOY}","cliente":"Handerson","detalle":"FRP Xiaomi","estado":"EXITOSO","costo":5000,"venta":25000,"pagado":"NO PAGADO"}}]}`;
 
@@ -234,6 +242,42 @@ const esquemaJson = (s) => {
   for (const [k, v] of Object.entries(s)) o[k] = k === "type" ? String(v).toLowerCase() : esquemaJson(v);
   return o;
 };
+
+// Modelos de IA disponibles hoy (se consultan a cada proveedor y se recuerdan 6 horas),
+// así un modelo retirado no deja el asistente sin funcionar.
+const modelosIA = {};
+async function modelosGemini(key) {
+  const m = modelosIA.gemini;
+  if (m && Date.now() - m.t < 21600000) return m.lista;
+  let lista = [];
+  try {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=" + encodeURIComponent(key), { signal: AbortSignal.timeout(15000) });
+    if (r.ok) {
+      const ver = (n) => parseFloat((n.match(/^gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+      const puntos = (n) => ver(n) * 100 - (/lite/.test(n) ? 30 : 0) - (/preview|exp/.test(n) ? 5 : 0) - (/-\d{3}$|-\d{2}-\d{4}$|-\d{2}-\d{2}$/.test(n) ? 1 : 0);
+      lista = ((await r.json()).models || [])
+        .filter(x => (x.supportedGenerationMethods || []).includes("generateContent"))
+        .map(x => String(x.name || "").replace(/^models\//, ""))
+        .filter(n => /^gemini-\d/.test(n) && /flash/.test(n) && !/image|tts|audio|live|native|embedding|robotics|computer|thinking/.test(n))
+        .sort((a, b) => puntos(b) - puntos(a));
+    } else console.error("Gemini lista de modelos", r.status, (await r.text()).slice(0, 200));
+  } catch (e) { console.error("Gemini lista de modelos", e.message); }
+  if (lista.length) { modelosIA.gemini = { t: Date.now(), lista }; return lista; }
+  return ["gemini-flash-latest", "gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash"];
+}
+async function modelosCompatibles(p) {
+  const m = modelosIA[p.nombre];
+  if (m && Date.now() - m.t < 21600000) return m.lista;
+  try {
+    const r = await fetch(p.url + "/models", { headers: { Authorization: "Bearer " + p.key }, signal: AbortSignal.timeout(15000) });
+    if (r.ok) {
+      const ids = new Set(((await r.json()).data || []).map(x => String(x.id)));
+      const lista = p.preferidos.filter(id => ids.has(id));
+      if (lista.length) { modelosIA[p.nombre] = { t: Date.now(), lista }; return lista; }
+    }
+  } catch (_) {}
+  return p.preferidos;
+}
 
 // Página de Cuentas: hojas extra (deudas, gastos, cripto, incobrables, precios, config) y columnas nuevas.
 let cuentasListas = false;
@@ -625,137 +669,107 @@ export default {
       await env.DB.prepare("DELETE FROM cuentas_movimientos WHERE id = ?").bind(id).run();
     }
 
-    async function comandoIA(data) {
-      const prompt = str(data.prompt);
-      if (!prompt || !env.GEMINI_API_KEY) return json({ success: false, error: "Falta prompt o GEMINI_API_KEY en el Worker." }, 400);
-      const hist = Array.isArray(data.history) ? data.history.slice(-6) : [];
-      const ctx = Array.isArray(data.contextRecords) ? data.contextRecords.slice(0, 12).map(r => ({
-        id: r.id, origen: r.origen, fecha: r.fecha, cliente: r.cliente, operador: r.operador,
-        detalle: r.detalle, venta: r.venta, costo: r.costo, pagado: r.pagado, estado: r.estado })) : [];
-      const sys = `Eres el agente de cuentas y chat de Zona GSM. Trabajas con valores en COP y USDT.
-Responde SIEMPRE con un único objeto JSON válido, sin markdown ni texto adicional.
-Costos base si el usuario NO indica costo en E-SIM: Tigo 2.2 USDT, Claro 2.8 USDT, WOM 5.45 USDT.
-Reglas:
-1. Saludo o pregunta general: {"action_type":"chat","reply":"respuesta breve en español"}
-2. Eliminar: {"action_type":"delete","ids":["id1"],"reply":"confirmación"}
-3. Crear/editar movimientos: {"action_type":"upsert_many","records":[{"mode":"create"|"update","target":"movimiento","id":(si edita),"origen":"NO REGISTRO"|"E-SIM"|"SERVICIO","fecha":"YYYY-MM-DD","cliente":"","telefono":"","operador":"","canal":"EFECTIVO"|"NEQUI"|"BANCOLOMBIA"|"USDT_CRIPTO","detalle":"","costo":0,"venta":0,"moneda":"COP"|"USDT","usdt":0,"estado":"EN PROCESO"|"EXITOSO"|"RECHAZADO","pagado":"PAGADO"|"NO PAGADO"}],"reply":"resumen"}
-4. Ingreso/gasto de caja: {"action_type":"upsert_many","records":[{"mode":"create"|"update","target":"gasto","id":(opcional),"fecha":"YYYY-MM-DD","tipo":"ENTRADA"|"SALIDA","canal":"EFECTIVO"|"NEQUI"|"BANCOLOMBIA"|"USDT_CRIPTO","descripcion":"","monto":0}],"reply":"resumen"}
-"pendiente" = estado "EN PROCESO". Hoy es ${hoy()}. Movimientos actuales: ${JSON.stringify(ctx)}`;
-      const contents = hist.map(m => ({ role: m.role === "user" ? "user" : "model", parts: [{ text: str(m.text) }] }))
-        .concat([{ role: "user", parts: [{ text: "Mensaje del usuario: " + prompt }] }]);
-
-      let raw = "";
-      try {
-        const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY), {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents,
-            generationConfig: { temperature: 0.1, maxOutputTokens: 2500, responseMimeType: "application/json" } }),
-        });
-        if (r.status === 503) return json({ success: true, action_type: "chat", reply: "Gemini tiene alta demanda. Intenta de nuevo en unos segundos." });
-        if (!r.ok) throw new Error("Gemini API error (" + r.status + ")");
-        const j = await r.json();
-        raw = (((j.candidates || [])[0] || {}).content || {}).parts ? j.candidates[0].content.parts[0].text : "";
-      } catch (e) { return json({ success: false, error: e.message }, 500); }
-
-      let ai;
-      try {
-        const c = String(raw).replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/\s*```$/i, "").trim();
-        try { ai = JSON.parse(c); } catch (_) { ai = JSON.parse(c.match(/\{[\s\S]*\}/)[0]); }
-      } catch (_) { return json({ success: true, action_type: "chat", reply: str(raw) || "No pude interpretar el formato." }); }
-
-      if (ai.action_type === "chat") return json({ success: true, action_type: "chat", reply: ai.reply || "Listo." });
-      if (ai.action_type === "delete") {
-        const ids = Array.isArray(ai.ids) ? ai.ids.map(String) : [];
-        for (const id of ids) await borrarMov(id);
-        return json({ success: true, action_type: "delete", deletedCount: ids.length, reply: ai.reply || ("Eliminados " + ids.length + " registro(s).") });
-      }
-
-      const canales = ["EFECTIVO", "NEQUI", "BANCOLOMBIA", "USDT_CRIPTO"];
-      const lista = Array.isArray(ai.records) && ai.records.length ? ai.records : [ai];
-      let n = 0;
-      for (const c of lista) {
-        const upd = str(c.mode).toLowerCase() === "update" && c.id;
-        const canalRaw = str(c.canal).toUpperCase();
-        const canal = canales.includes(canalRaw) ? canalRaw : "EFECTIVO";
-        if (str(c.target).toLowerCase() === "gasto") {
-          const tipo = str(c.tipo).toUpperCase() === "ENTRADA" ? "ENTRADA" : "SALIDA";
-          const desc = "[" + tipo + "][" + canal + "] " + (str(c.descripcion || c.concepto) || "Movimiento");
-          const monto = Math.abs(num(c.monto));
-          const fecha = str(c.fecha) || hoy();
-          if (upd) await env.DB.prepare("UPDATE cuentas_gastos SET fecha=?, descripcion=?, monto=? WHERE id=?").bind(fecha, desc, monto, str(c.id)).run();
-          else await env.DB.prepare("INSERT OR IGNORE INTO cuentas_gastos (id, fecha, descripcion, monto) VALUES (?,?,?,?)")
-            .bind(c.id || ("EXP-" + Date.now() + "-" + rid()), fecha, desc, monto).run();
-          n++; continue;
-        }
-        const o = str(c.origen).toUpperCase();
-        const m = camposMov(c);
-        m.origen = o.includes("ESIM") || o.includes("E-SIM") ? "E-SIM" : (o.includes("NO REG") ? "NO REGISTRO" : "SERVICIO");
-        m.cliente = m.cliente || "Sin nombre"; m.operador = m.operador || "Servicio";
-        const limpio = m.detalle.replace(/\s*·?\s*\[?(EFECTIVO|NEQUI|BANCOLOMBIA|USDT_CRIPTO)\]?\s*/gi, "").trim();
-        m.detalle = limpio ? limpio + " · [" + canal + "]" : "[" + canal + "]";
-        if (canal === "USDT_CRIPTO") m.moneda = "USDT";
-        const id = c.id || ("ZG-" + Date.now() + "-" + rid());
-        if (upd) await env.DB.prepare("UPDATE cuentas_movimientos SET " + SET_MOV + " WHERE id = ?").bind(...valsMov(m), str(c.id)).run();
-        else await env.DB.prepare(`INSERT OR IGNORE INTO cuentas_movimientos
-          (id, external_key, origen, fecha, cliente, telefono, operador, detalle, costo, venta, moneda, usdt, estado, pagado)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, "AI:" + id, m.origen, m.fecha, m.cliente, m.telefono, m.operador, m.detalle,
-          m.costo, m.venta, m.moneda, m.usdt, m.estado, m.pagado).run();
-        n++;
-      }
-      return json({ success: true, action_type: "upsert", count: n, reply: ai.reply || ("Se guardaron " + n + " registro(s).") });
-    }
-
     // ---------- Asistente IA de la página de Cuentas ----------
     // La IA NO guarda nada: devuelve una lista de acciones exactas que la página muestra para confirmar.
     async function asistenteCuentas(data) {
       const mensaje = str(data.mensaje).slice(0, 3000);
       if (!mensaje) return json({ success: false, error: "Escribe una orden." }, 400);
-      const contexto = str(data.contexto).slice(0, 400000);
+      const contexto = str(data.contexto);
       const historial = Array.isArray(data.historial) ? data.historial.slice(-10) : [];
-      const sys = SISTEMA_ASISTENTE.split("{HOY}").join(/^\d{4}-\d{2}-\d{2}$/.test(str(data.hoy)) ? str(data.hoy) : hoy()) + "\n\nDATOS ACTUALES DE CUENTAS (JSON):\n" + contexto;
-      const contents = historial.map(h => ({ role: h.rol === "usuario" ? "user" : "model", parts: [{ text: str(h.texto).slice(0, 4000) }] }))
-        .concat([{ role: "user", parts: [{ text: mensaje }] }]);
+      const base = SISTEMA_ASISTENTE.split("{HOY}").join(/^\d{4}-\d{2}-\d{2}$/.test(str(data.hoy)) ? str(data.hoy) : hoy());
+      // Instrucciones + datos de Cuentas, recortando los datos al tamaño que acepta cada IA
+      const sistema = (max) => base + "\n\nDATOS ACTUALES DE CUENTAS (JSON" +
+        (contexto.length > max ? ", RECORTADO: si no ves algo, dilo y pide más detalle" : "") + "):\n" + contexto.slice(0, max);
+      const turnos = historial.map(h => ({ user: h.rol === "usuario", texto: str(h.texto).slice(0, 4000) }))
+        .concat([{ user: true, texto: mensaje }]);
+      const errores = [];
 
-      const intentos = [];
-      if (env.GEMINI_API_KEY) intentos.push(["gemini-2.5-flash", 2048], ["gemini-2.5-flash-lite", 0]);
-      let ultimoError = env.GEMINI_API_KEY ? "" : "Falta GEMINI_API_KEY en el Worker.";
-      for (const [modelo, pensar] of intentos) {
-        try {
-          const cfg = { temperature: 0, responseMimeType: "application/json", responseSchema: ESQUEMA_ASISTENTE };
-          if (pensar) cfg.thinkingConfig = { thinkingBudget: pensar };
-          const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + modelo + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY), {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: cfg }),
-          });
-          if (!r.ok) { ultimoError = "Gemini " + modelo + " respondió " + r.status; console.error(ultimoError, (await r.text()).slice(0, 500)); continue; }
-          const j = await r.json();
-          const partes = (((j.candidates || [])[0] || {}).content || {}).parts || [];
-          const texto = partes.filter(p => !p.thought).map(p => p.text || "").join("");
-          const res = leerRespuestaIA(texto);
-          if (res) return json({ success: true, modelo, ...res });
-          ultimoError = "Gemini devolvió una respuesta que no se pudo leer.";
-        } catch (e) { ultimoError = e.message; }
+      // 1) Gemini (Google, gratis). El modelo se elige solo entre los que Google tenga activos hoy.
+      if (env.GEMINI_API_KEY) {
+        const sys = sistema(400000);
+        const contents = turnos.map(t => ({ role: t.user ? "user" : "model", parts: [{ text: t.texto }] }));
+        for (const modelo of (await modelosGemini(env.GEMINI_API_KEY)).slice(0, 3)) {
+          for (const conEsquema of [true, false]) {
+            try {
+              const cfg = { responseMimeType: "application/json" };
+              if (!/^gemini-([3-9]|\d\d)/.test(modelo)) cfg.temperature = 0;   // Gemini 3+ funciona mejor con su temperatura normal
+              if (conEsquema) cfg.responseSchema = ESQUEMA_ASISTENTE;
+              const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + modelo + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY), {
+                method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(60000),
+                body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: cfg }),
+              });
+              if (!r.ok) {
+                const det = (await r.text()).slice(0, 300);
+                console.error("Gemini", modelo, r.status, det);
+                if (r.status === 400 && conEsquema) continue;   // reintenta sin esquema
+                errores.push("Gemini " + modelo + ": " + r.status); break;
+              }
+              const j = await r.json();
+              const partes = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+              const res = leerRespuestaIA(partes.filter(p => !p.thought).map(p => p.text || "").join(""));
+              if (res) return json({ success: true, modelo, ...res });
+              errores.push("Gemini " + modelo + ": respuesta ilegible"); break;
+            } catch (e) { errores.push("Gemini " + modelo + ": " + e.message); break; }
+          }
+        }
       }
-      // Respaldo gratis de Cloudflare (solo si el Worker tiene el binding "AI" de Workers AI)
+
+      // 2) NVIDIA y 3) Groq (gratis, mismo formato que OpenAI)
+      const compatibles = [
+        { nombre: "NVIDIA", key: env.NVIDIA_API_KEY, url: "https://integrate.api.nvidia.com/v1", max: 150000, tokens: 6000,
+          preferidos: ["deepseek-ai/deepseek-v3.1", "moonshotai/kimi-k2-instruct-0905", "moonshotai/kimi-k2-instruct", "qwen/qwen3-235b-a22b", "meta/llama-3.3-70b-instruct"] },
+        { nombre: "Groq", key: env.GROQ_API_KEY, url: "https://api.groq.com/openai/v1", max: 10000, tokens: 3000,
+          preferidos: ["openai/gpt-oss-120b", "moonshotai/kimi-k2-instruct-0905", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"] },
+      ];
+      for (const p of compatibles) {
+        if (!p.key) continue;
+        const messages = [{ role: "system", content: sistema(p.max) }]
+          .concat(turnos.map(t => ({ role: t.user ? "user" : "assistant", content: t.texto })));
+        for (const modelo of (await modelosCompatibles(p)).slice(0, 2)) {
+          for (const formatoJson of [true, false]) {
+            try {
+              const cuerpo = { model: modelo, messages, temperature: 0, max_tokens: p.tokens };
+              if (formatoJson) cuerpo.response_format = { type: "json_object" };
+              const r = await fetch(p.url + "/chat/completions", {
+                method: "POST", signal: AbortSignal.timeout(60000),
+                headers: { "Content-Type": "application/json", Authorization: "Bearer " + p.key },
+                body: JSON.stringify(cuerpo),
+              });
+              if (!r.ok) {
+                const det = (await r.text()).slice(0, 300);
+                console.error(p.nombre, modelo, r.status, det);
+                if (r.status === 400 && formatoJson) continue;  // reintenta sin modo JSON
+                errores.push(p.nombre + " " + modelo + ": " + r.status); break;
+              }
+              const j = await r.json();
+              const res = leerRespuestaIA((((j.choices || [])[0] || {}).message || {}).content || "");
+              if (res) return json({ success: true, modelo: modelo.split("/").pop() + " (" + p.nombre + ")", ...res });
+              errores.push(p.nombre + " " + modelo + ": respuesta ilegible"); break;
+            } catch (e) { errores.push(p.nombre + " " + modelo + ": " + e.message); break; }
+          }
+        }
+      }
+
+      // 4) Respaldo de Cloudflare (solo si el Worker tiene el binding "AI" de Workers AI)
       if (env.AI) {
         try {
           const out = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
-            messages: [{ role: "system", content: sys }].concat(contents.map(c => ({ role: c.role === "user" ? "user" : "assistant", content: c.parts[0].text }))),
+            messages: [{ role: "system", content: sistema(60000) }].concat(turnos.map(t => ({ role: t.user ? "user" : "assistant", content: t.texto }))),
             response_format: { type: "json_schema", json_schema: esquemaJson(ESQUEMA_ASISTENTE) },
             max_tokens: 4000, temperature: 0,
           });
-          const texto = typeof out.response === "string" ? out.response : JSON.stringify(out.response || {});
-          const res = leerRespuestaIA(texto);
+          const res = leerRespuestaIA(typeof out.response === "string" ? out.response : JSON.stringify(out.response || {}));
           if (res) return json({ success: true, modelo: "llama-3.3-70b (Cloudflare)", ...res });
-        } catch (e) { ultimoError = e.message; }
+        } catch (e) { errores.push("Cloudflare AI: " + e.message); }
       }
-      return json({ success: false, error: "La IA no respondió (" + ultimoError + "). Intenta de nuevo en un momento." }, 503);
+      if (!errores.length) errores.push("no hay ninguna clave de IA (GEMINI_API_KEY, NVIDIA_API_KEY o GROQ_API_KEY) en el Worker");
+      return json({ success: false, error: "La IA no respondió (" + errores.join(" · ") + "). Intenta de nuevo en un momento." }, 503);
     }
 
     function leerRespuestaIA(texto) {
       let o;
       try {
-        const c = String(texto || "").replace(/^```(json)?\s*/i, "").replace(/\s*```$/, "").trim();
+        const c = String(texto || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim().replace(/^```(json)?\s*/i, "").replace(/\s*```$/, "").trim();
         try { o = JSON.parse(c); } catch (_) { o = JSON.parse(c.match(/\{[\s\S]*\}/)[0]); }
       } catch (_) { return null; }
       if (!o || typeof o !== "object") return null;
@@ -938,7 +952,6 @@ Reglas:
           await env.DB.prepare("DELETE FROM cuentas_gastos WHERE id = ?").bind(str(data.id)).run();
           return json({ success: true });
         }
-        if (action === "ai_cuenta_cmd") return await comandoIA(data);
 
         // ---------- Página de Cuentas (estilo Excel) ----------
         if (action === "add_cuenta_movimiento") {
