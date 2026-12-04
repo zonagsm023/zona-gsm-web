@@ -1,9 +1,13 @@
-// Zona GSM — Worker v2.11 (seguro)
+// Zona GSM — Worker v2.12 (seguro)
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY / NVIDIA_API_KEY / GROQ_API_KEY (secretos, opcionales: IA de Cuentas)
 //   FCM_SERVICE_ACCOUNT (secreto, opcional: JSON de la cuenta de servicio de Firebase para avisos push)
 //   ALLOWED_ORIGINS (opcional, separados por coma)  |  Binding D1: DB
+//
+// v2.12:
+//  - IA de Cuentas: reglas exactas para las órdenes cortas (lo primero es el cliente, costo/venta, estado, pago)
+//    con 5 ejemplos.
 //
 // v2.11:
 //  - IA de Cuentas: Gemini sin esquema estricto (dejaba vacíos cliente/detalle); el Worker acomoda datos mal
@@ -218,8 +222,37 @@ FORMATO DE SALIDA: responde SOLO con un objeto JSON, sin texto antes ni después
 Si no hay nada que hacer, "acciones" es [].
 Todos los datos van DENTRO de "campos" (no sueltos en la acción). Al crear un servicio, "campos" SIEMPRE lleva origen, fecha, cliente, detalle, estado, pagado, costo y venta, aunque el dueño no los diga (usa los valores por defecto). Si en "respuesta" dices que agregas algo, ese mismo dato debe estar en "campos".
 
-EJEMPLO. Orden: "handerson frp xiaomi exitoso costo 5000 venta 25000 no ha pagado" (y "Handerson" está en clientes) →
-{"respuesta":"Agrego el FRP Xiaomi de Handerson: exitoso, costo $5.000, venta $25.000, sin pagar.","acciones":[{"tipo":"crear_servicio","campos":{"origen":"SERVICIO","fecha":"{HOY}","cliente":"Handerson","detalle":"FRP Xiaomi","estado":"EXITOSO","costo":5000,"venta":25000,"pagado":"NO PAGADO"}}]}`;
+ÓRDENES CORTAS (así dicta el dueño casi siempre; léelas con estas reglas exactas):
+El dueño escribe rápido, en minúsculas, con errores ("exitoiso", "no a pagado", "costo0") y separando con espacios, "/", comas o saltos de línea. Todo eso significa lo mismo.
+1. CLIENTE = lo PRIMERO que escribe, si es un nombre o apodo de persona o negocio: "bocaperro", "spartaco", "handerson", "don mario", "la tienda de la 5", "servimovil". Puede ser cualquier palabra, aunque no parezca un nombre: si va al inicio y no es un servicio, una marca, un operador, un número, un estado ni un pago, ES EL CLIENTE.
+   - Si se parece a uno de la lista "clientes" (mayúsculas, tildes, letras de más o de menos: "spartaco" = "Espartaco", "anderson" = "Handerson"), usa EXACTAMENTE el de la lista. Si no se parece a ninguno, es un cliente nuevo: escríbelo con mayúscula inicial ("Bocaperro").
+   - Si el nombre va en otra parte ("frp xiaomi para bocaperro", "de spartaco"), también es el cliente.
+2. SERVICIO = lo que sigue al cliente: el trabajo con marca y modelo ("frp xiaomi" → detalle "FRP Xiaomi"; "mdm infinix hot 50" → "MDM Infinix Hot 50"; "cuenta google samsung a15" → "Cuenta Google Samsung A15").
+   - "no registro" / "registro" / "desbloqueo imei" + operador (claro, tigo, movistar, wom) → origen "NO REGISTRO", operador ese, detalle el IMEI (15 dígitos) si lo da.
+   - "esim" / "e-sim" → origen "E-SIM", detalle "eSIM", operador si lo dice, cantidad si dice cuántas.
+   - "renta" / "alquiler" + herramienta (unlocktool, tsm, chimera...) → origen "RENTA", operador la herramienta, detalle "Renta UnlockTool 2 h" (con las horas si las dice).
+   - Todo lo demás (FRP, MDM, unlock, bypass, flasheo, cuenta, kg, etc.) → origen "SERVICIO"; si nombra la herramienta usada (unlocktool, tsm...) va en operador.
+3. COSTO = el número que va con la palabra "costo", "costó", "me costó", "pagué" o "créditos": lo que le costó al dueño hacer el servicio.
+4. VENTA = el número que va con "venta", "vendí", "vendido", "cobré", "precio", "valor" o "le cobré": lo que el dueño le cobró al cliente.
+   - Un solo número sin palabra = VENTA. Dos números sin palabra = el menor es COSTO y el mayor es VENTA.
+   - "costo 0" o sin costo = costo 0.
+5. ESTADO: "exitoso", "éxito", "listo", "hecho", "salió", "ok", "entregado" = "EXITOSO"; "pendiente", "en proceso", "esperando", "procesando" = "EN PROCESO"; "rechazado", "no salió", "falló", "cancelado el servicio", "devuelto" = "RECHAZADO". Si no lo dice: "EN PROCESO".
+6. PAGO: "pagado", "ya pagó", "pagó", "me pagó", "consignó", "transfirió", "cancelado" (en el sentido de pagado) = "PAGADO"; "no ha pagado", "no a pagado", "debe", "fiado", "pendiente de pago", "a crédito" = "NO PAGADO". Si no lo dice: "NO PAGADO".
+7. Si hay cliente y servicio, CREA el servicio sin preguntar nada (lo que falte va con los valores por defecto). Solo pregunta si no hay forma de saber quién es el cliente o qué servicio fue.
+8. Varios servicios en un mensaje (uno por línea, o "y también...") = un crear_servicio por cada uno, en el mismo orden. Si dice "2 frp xiaomi" o "x2", crea 2 servicios iguales.
+9. En "respuesta" repite en una línea lo que entendiste: cliente, servicio, estado, costo, venta y pago.
+
+EJEMPLOS (hoy = {HOY}; "Handerson" y "Espartaco" están en clientes):
+"handerson frp xiaomi exitoso costo 5000 venta 25000 no ha pagado" →
+{"respuesta":"Agrego el FRP Xiaomi de Handerson: exitoso, costo $5.000, venta $25.000, sin pagar.","acciones":[{"tipo":"crear_servicio","campos":{"origen":"SERVICIO","fecha":"{HOY}","cliente":"Handerson","detalle":"FRP Xiaomi","operador":"","estado":"EXITOSO","costo":5000,"venta":25000,"pagado":"NO PAGADO"}}]}
+"spartaco / frp samsung a15 / costo 0 / venta 23000 / exitoiso / ya pago" →
+{"respuesta":"Agrego el FRP Samsung A15 de Espartaco: exitoso, costo $0, venta $23.000, pagado.","acciones":[{"tipo":"crear_servicio","campos":{"origen":"SERVICIO","fecha":"{HOY}","cliente":"Espartaco","detalle":"FRP Samsung A15","operador":"","estado":"EXITOSO","costo":0,"venta":23000,"pagado":"PAGADO"}}]}
+"bocaperro mdm infinix 40 mil" →
+{"respuesta":"Agrego el MDM Infinix de Bocaperro (cliente nuevo): en proceso, costo $0, venta $40.000, sin pagar.","acciones":[{"tipo":"crear_servicio","campos":{"origen":"SERVICIO","fecha":"{HOY}","cliente":"Bocaperro","detalle":"MDM Infinix","operador":"","estado":"EN PROCESO","costo":0,"venta":40000,"pagado":"NO PAGADO"}}]}
+"don mario no registro claro 352099001761481 costo 8000 venta 25000 listo pagó" →
+{"respuesta":"Agrego el No Registro Claro de Don Mario: exitoso, costo $8.000, venta $25.000, pagado.","acciones":[{"tipo":"crear_servicio","campos":{"origen":"NO REGISTRO","fecha":"{HOY}","cliente":"Don Mario","detalle":"352099001761481","operador":"Claro","estado":"EXITOSO","costo":8000,"venta":25000,"pagado":"PAGADO"}}]}
+"handerson renta unlocktool 2 horas 10 mil" →
+{"respuesta":"Agrego la renta de UnlockTool (2 h) de Handerson: en proceso, venta $10.000, sin pagar.","acciones":[{"tipo":"crear_servicio","campos":{"origen":"RENTA","fecha":"{HOY}","cliente":"Handerson","detalle":"Renta UnlockTool 2 h","operador":"UnlockTool","estado":"EN PROCESO","costo":0,"venta":10000,"pagado":"NO PAGADO"}}]}`;
 
 const ESQUEMA_ASISTENTE = {
   type: "OBJECT",
