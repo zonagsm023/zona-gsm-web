@@ -1,9 +1,12 @@
-// Zona GSM — Worker v2.9 (seguro)
+// Zona GSM — Worker v2.10 (seguro)
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY / NVIDIA_API_KEY / GROQ_API_KEY (secretos, opcionales: IA de Cuentas)
 //   FCM_SERVICE_ACCOUNT (secreto, opcional: JSON de la cuenta de servicio de Firebase para avisos push)
 //   ALLOWED_ORIGINS (opcional, separados por coma)  |  Binding D1: DB
+//
+// v2.10:
+//  - "Probar" elige el mejor modelo que responda en menos de 12 s (antes podía quedar uno lento).
 //
 // v2.9:
 //  - IA de Cuentas: NVIDIA y Groq eligen modelos de la lista que tengan activa (ya no una lista fija);
@@ -394,7 +397,8 @@ async function probarIAs(env) {
     const s = estado[p.nombre] || (estado[p.nombre] = { bueno: "", malos: {} });
     s.malos = s.malos || {};
     for (const x of res) { if (x.ok) delete s.malos[x.modelo]; else s.malos[x.modelo] = Date.now(); }
-    const bueno = res.find(x => x.ok);   // el mejor de la lista (ya vienen en orden de calidad) que respondió
+    // el mejor de la lista (vienen en orden de calidad) que respondió rápido; si ninguno fue rápido, el más rápido
+    const bueno = res.find(x => x.ok && Number(x.seg) <= 12) || res.filter(x => x.ok).sort((a, b) => a.seg - b.seg)[0];
     s.bueno = bueno ? bueno.modelo : "";
     const corto = (m) => m.split("/").pop();
     const resumen = res.filter(x => x !== bueno).map(x => corto(x.modelo) + (x.ok ? " ✓ " + x.seg + " s" : " ✗ " + x.detalle)).join(" · ");
