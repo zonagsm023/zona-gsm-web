@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>App Zona GSM — Descarga para Android</title>
+  <meta name="description" content="Descarga la app de Zona GSM: pide No Registros, eSIM y rentas desde tu celular, sigue tus pedidos y recibe avisos al instante.">
+  <meta property="og:title" content="App Zona GSM para Android">
+  <meta property="og:description" content="Descarga la app y simplifica tus servicios: No Registro, eSIM, rentas y pagos en un solo lugar.">
+  <meta property="og:image" content="https://zonagsm.site/app/img/inicio.jpg">
+  <link rel="icon" href="/logo_favicon.jpg?v=4">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    body { min-height: 100vh; background: linear-gradient(180deg, #eef3f8 0%, #e4ebf2 100%); display: flex; justify-content: center; align-items: flex-start; padding: 0 0 48px; color: #111827; overflow-x: hidden; }
+    .container { width: 100%; min-width: 0; max-width: 460px; background: #f4f7fa; border-radius: 0 0 28px 28px; padding: 0 0 30px; box-shadow: 0 12px 35px rgba(15, 23, 42, 0.08); overflow: hidden; }
+    .hero { background: linear-gradient(135deg, #8a0f33 0%, #c81d4e 55%, #e62e62 100%); padding: 14px 20px 34px; color: #ffffff; text-align: center; }
+    .top-nav { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; margin-bottom: 22px; }
+    .nav-pill { padding: 6px 11px; border-radius: 999px; font-size: 11px; font-weight: 700; text-decoration: none; color: rgba(255, 255, 255, 0.92); background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.25); }
+    .nav-pill:hover { background: rgba(255, 255, 255, 0.26); }
+    .nav-pill.app-pill { background: #ffd54a; color: #5a1020; border-color: #ffd54a; display: inline-flex; align-items: center; gap: 4px; }
+    .logo { width: 78px; height: 78px; border-radius: 22px; background: #ffffff; margin: 0 auto 14px; display: flex; align-items: center; justify-content: center; overflow: hidden; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2); }
+    .logo img { width: 100%; height: 100%; object-fit: contain; }
+    h1 { font-size: 27px; font-weight: 800; line-height: 1.15; letter-spacing: -0.3px; }
+    .lead { font-size: 14.5px; line-height: 1.5; opacity: 0.93; margin: 10px auto 0; max-width: 360px; }
+    .btn-hero { margin-top: 20px; background: #ffffff; color: #c81d4e; text-decoration: none; border-radius: 14px; padding: 14px 24px; font-size: 16px; font-weight: 800; display: inline-flex; align-items: center; gap: 10px; min-height: 50px; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18); }
+    .btn-hero:hover { transform: translateY(-1px); }
+    .meta { font-size: 12px; opacity: 0.88; margin-top: 10px; }
+    .section-title { font-size: 12px; font-weight: 800; letter-spacing: 1px; color: #64748b; text-align: center; margin: 26px 0 12px; }
+    .shots { display: flex; gap: 14px; overflow-x: auto; padding: 4px 20px 12px; scroll-snap-type: x mandatory; scrollbar-width: none; }
+    .shots::-webkit-scrollbar { display: none; }
+    .shot { flex: 0 0 auto; scroll-snap-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .shot img { width: 190px; height: auto; aspect-ratio: 540 / 1129; border-radius: 22px; border: 5px solid #0f172a; background: #e2e8f0; box-shadow: 0 8px 22px rgba(15, 23, 42, 0.16); display: block; }
+    .shot span { font-size: 12.5px; font-weight: 700; color: #334155; }
+    .hint { font-size: 11.5px; color: #64748b; text-align: center; }
+    .features { display: flex; flex-direction: column; gap: 10px; padding: 0 16px; }
+    .feature { background: #ffffff; border-radius: 18px; padding: 14px 16px; display: flex; gap: 14px; align-items: center; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05); border: 1px solid #eef2f6; }
+    .feature-icon { width: 42px; height: 42px; border-radius: 50%; background: #fde7ee; color: #c81d4e; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .feature b { display: block; font-size: 15px; font-weight: 800; color: #0f172a; }
+    .feature p { font-size: 13px; color: #475569; line-height: 1.4; margin-top: 2px; }
+    .install { margin: 22px 16px 0; background: #ffffff; border-radius: 20px; padding: 18px; border: 2px solid #f3c6d3; display: flex; flex-direction: column; gap: 12px; }
+    .install h2 { font-size: 17px; font-weight: 800; color: #0f172a; }
+    .install ol { padding-left: 20px; font-size: 13.5px; color: #334155; line-height: 1.55; display: flex; flex-direction: column; gap: 4px; }
+    .btn-main { background: #c81d4e; color: #ffffff; text-decoration: none; border-radius: 14px; padding: 14px; font-size: 16px; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 50px; }
+    .btn-main:hover { background: #a8173f; }
+    .small { font-size: 12px; color: #64748b; line-height: 1.45; }
+    .back { display: block; text-align: center; margin-top: 22px; font-size: 13px; font-weight: 700; color: #c81d4e; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <section class="hero">
+      <nav class="top-nav">
+        <a class="nav-pill" href="https://pagos.zonagsm.site/">Pagos</a>
+        <a class="nav-pill" href="https://registros.zonagsm.site/">No Registros</a>
+        <a class="nav-pill" href="https://esim.zonagsm.site/">E-SIM</a>
+        <a class="nav-pill" href="https://rentas.zonagsm.site/">Renta de Tool</a>
+        <a class="nav-pill app-pill" href="https://zonagsm.site/app/" aria-current="page"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>App</a>
+      </nav>
+      <div class="logo"><img src="/logo_favicon.jpg?v=4" alt="Zona GSM"></div>
+      <h1>Descarga la app y simplifica tus servicios</h1>
+      <p class="lead">Pide No Registros, eSIM y rentas desde tu celular, sigue cada pedido y recibe avisos al instante.</p>
+      <a class="btn-hero" href="https://zonagsm.site/app/descargar" data-app-link>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+        Descargar para Android
+      </a>
+      <div class="meta" data-app-version>Android · Gratis</div>
+    </section>
+
+    <div class="section-title">ASÍ SE VE LA APP</div>
+    <div class="shots">
+      <div class="shot"><img src="img/inicio.jpg" width="540" height="1129" alt="Pantalla de inicio de la app con No Registro, eSIM, Rentas y Pagos"><span>Todos tus servicios</span></div>
+      <div class="shot"><img src="img/no-registro.jpg" width="540" height="1129" loading="lazy" alt="Lista de No Registro por operador con precios"><span>Precios claros por operador</span></div>
+      <div class="shot"><img src="img/esim.jpg" width="540" height="1129" loading="lazy" alt="eSIM Claro, Tigo y WOM con activación inmediata"><span>eSIM al instante</span></div>
+      <div class="shot"><img src="img/finanzas.jpg" width="540" height="1129" loading="lazy" alt="Finanzas: total de servicios, pagado y pendiente"><span>Controla tus pagos</span></div>
+    </div>
+    <div class="hint">Desliza para ver más →</div>
+
+    <div class="section-title">LO QUE PUEDES HACER</div>
+    <div class="features">
+      <div class="feature">
+        <div class="feature-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div>
+        <div><b>Todo en un lugar</b><p>No Registro, eSIM, rentas de tools y pagos con los mismos precios de la web.</p></div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg></div>
+        <div><b>Lee el IMEI con la cámara</b><p>Escanea el código de barras de la caja y evita errores al escribirlo.</p></div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></div>
+        <div><b>Avisos al instante</b><p>Te llega una notificación cuando tu pedido está en proceso, listo o pagado.</p></div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></div>
+        <div><b>Historial y entregas</b><p>Mira el estado de cada pedido, el QR de tu eSIM y los accesos de tus rentas.</p></div>
+      </div>
+      <div class="feature">
+        <div class="feature-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></div>
+        <div><b>Siempre al día</b><p>La app te avisa cuando hay una versión nueva y se actualiza sin Play Store.</p></div>
+      </div>
+    </div>
+
+    <section class="install">
+      <h2>Cómo instalarla</h2>
+      <ol>
+        <li>Toca <b>Descargar para Android</b>.</li>
+        <li>Abre el archivo <b>zona-gsm.apk</b> que se descargó.</li>
+        <li>Si Android lo pide, toca <b>Ajustes</b> y activa <b>Permitir de esta fuente</b> (solo la primera vez).</li>
+        <li>Toca <b>Instalar</b> y entra con tu WhatsApp y PIN.</li>
+      </ol>
+      <a class="btn-main" href="https://zonagsm.site/app/descargar" data-app-link>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+        Descargar para Android
+      </a>
+      <p class="small">Solo para Android. Es la app oficial de Zona GSM y usa la misma cuenta de la web.</p>
+    </section>
+
+    <a class="back" href="https://zonagsm.site/">← Volver al inicio</a>
+  </main>
+
+  <script>
+    // Versión, tamaño y enlace directo del APK más nuevo.
+    fetch('/app/version.json', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !d.version || !d.url) return;
+        var mb = d.bytes ? ' · ' + Math.round(d.bytes / 1048576) + ' MB' : '';
+        document.querySelectorAll('[data-app-version]').forEach(function (s) { s.textContent = 'Versión ' + d.version + mb + ' · Gratis'; });
+        document.querySelectorAll('[data-app-link]').forEach(function (a) { a.href = d.url; });
+      })
+      .catch(function () {});
+  </script>
+</body>
+</html>
