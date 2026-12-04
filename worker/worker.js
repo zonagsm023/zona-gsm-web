@@ -1,9 +1,13 @@
-// Zona GSM — Worker v2.2 (seguro)
+// Zona GSM — Worker v2.3 (seguro)
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY (secreto, opcional)
 //   FCM_SERVICE_ACCOUNT (secreto, opcional: JSON de la cuenta de servicio de Firebase para avisos push)
 //   ALLOWED_ORIGINS (opcional, separados por coma)  |  Binding D1: DB
+//
+// v2.3:
+//  - App Zona GSM Admin: recibe un aviso push (con sonido y vibración) cada vez que entra un pedido.
+//    Acciones de admin nuevas: register_admin_push / unregister_admin_push / test_admin_push.
 //
 // v2.2:
 //  - Avisos push a la app (Firebase) cuando el admin cambia estado, pago o entrega un pedido:
@@ -125,6 +129,8 @@ const hits = new Map(); // límite de intentos (por instancia)
 // Sin él todo funciona igual, solo que no se mandan avisos push.
 let fcmAcceso = { token: "", exp: 0, proyecto: "" };
 let tablaPushLista = false;
+// Los teléfonos de la app Admin se guardan en push_tokens con este "celular" especial.
+const ADMIN_PUSH = "__admin__";
 
 async function prepararTablaPush(env) {
   if (tablaPushLista) return;
@@ -392,6 +398,16 @@ export default {
       if (comprobante) m += "*Comprobante:* [Ver Foto](" + comprobante + ")";
       await avisoTelegram(m, comprobante);
 
+      // Aviso a la app Admin (aunque esté cerrada)
+      const servicio = pref === "ORD" ? "NO REGISTRO " + str(data.operador)
+        : pref === "ESIM" ? "E-SIM " + str(data.operador) + " x" + cantidad
+        : str(data.tool) + " x" + cantidad;
+      const tareaAdmin = enviarPush(env, ADMIN_PUSH, {
+        tipo: "admin_pedido", seccion: pref, numero_orden: numeroOrden, servicio, cliente: nombre,
+        vip: esVip ? "1" : "0", precio, pago, comprobante: comprobante ? "1" : "0",
+      }).catch(e => console.error("Push admin:", e));
+      if (ctx && ctx.waitUntil) ctx.waitUntil(tareaAdmin);
+
       return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip });
     }
 
@@ -648,6 +664,26 @@ Reglas:
         if (!esAdmin(data)) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
 
         if (ADMIN_ACTIONS[action]) return await accionAdmin(action, data);
+
+        // La app Admin guarda aquí su "dirección" de notificaciones para enterarse de cada pedido nuevo
+        if (action === "register_admin_push" || action === "unregister_admin_push") {
+          const token = str(data.token);
+          if (token.length < 20 || token.length > 4096) return json({ success: false, error: "Token inválido." }, 400);
+          await prepararTablaPush(env);
+          if (action === "unregister_admin_push") {
+            await env.DB.prepare("DELETE FROM push_tokens WHERE token = ?").bind(token).run();
+          } else {
+            await env.DB.prepare("INSERT INTO push_tokens (token, celular, actualizado) VALUES (?, ?, ?) ON CONFLICT(token) DO UPDATE SET celular = excluded.celular, actualizado = excluded.actualizado")
+              .bind(token, ADMIN_PUSH, new Date().toISOString()).run();
+          }
+          return json({ success: true, push: !!env.FCM_SERVICE_ACCOUNT });
+        }
+        if (action === "test_admin_push") {
+          let enviados = 0, errorPush = null;
+          try { enviados = await enviarPush(env, ADMIN_PUSH, { tipo: "admin_prueba" }); }
+          catch (e) { errorPush = e.message; }
+          return json({ success: true, enviados, push_configurado: !!env.FCM_SERVICE_ACCOUNT, error_push: errorPush });
+        }
 
         if (action === "toggle_vip") {
           const id = str(data.id);
