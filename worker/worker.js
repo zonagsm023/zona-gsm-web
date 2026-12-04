@@ -1,9 +1,15 @@
-// Zona GSM — Worker v2.3 (seguro)
+// Zona GSM — Worker v2.4 (seguro)
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY (secreto, opcional)
 //   FCM_SERVICE_ACCOUNT (secreto, opcional: JSON de la cuenta de servicio de Firebase para avisos push)
 //   ALLOWED_ORIGINS (opcional, separados por coma)  |  Binding D1: DB
+//
+// v2.4:
+//  - Página de Cuentas nueva (estilo Excel): todas las hojas se guardan en la base (tabla cuentas_registros,
+//    se crea sola) y cuentas_movimientos gana columnas proveedor, pagado_prov, cantidad, metodo y lote.
+//    Acciones nuevas: add_cuenta_movimiento, patch_cuenta_movimiento, save_cuenta_registro,
+//    delete_cuenta_registro, import_cuentas y delete_cuentas_lote (deshacer una importación).
 //
 // v2.3:
 //  - App Zona GSM Admin: recibe un aviso push (con sonido y vibración) cada vez que entra un pedido.
@@ -137,6 +143,19 @@ async function prepararTablaPush(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS push_tokens (token TEXT PRIMARY KEY, celular TEXT NOT NULL, actualizado TEXT)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_push_celular ON push_tokens (celular)").run();
   tablaPushLista = true;
+}
+
+// Página de Cuentas: hojas extra (deudas, gastos, cripto, incobrables, precios, config) y columnas nuevas.
+let cuentasListas = false;
+const HOJAS_CUENTAS = ["deuda", "gasto", "cripto", "incobrable", "precio", "config"];
+async function prepararCuentas(env) {
+  if (cuentasListas) return;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS cuentas_registros (id TEXT PRIMARY KEY, hoja TEXT NOT NULL, fecha TEXT, datos TEXT NOT NULL, lote TEXT, creado_en TEXT DEFAULT CURRENT_TIMESTAMP)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_cuentas_registros_hoja ON cuentas_registros (hoja)").run();
+  for (const col of ["proveedor TEXT", "pagado_prov TEXT", "cantidad INTEGER", "metodo TEXT", "lote TEXT"]) {
+    try { await env.DB.prepare("ALTER TABLE cuentas_movimientos ADD COLUMN " + col).run(); } catch (_) { /* ya existe */ }
+  }
+  cuentasListas = true;
 }
 
 const b64url = (bytes) => {
@@ -489,7 +508,25 @@ export default {
         estado: mapEstado(d.estado), pagado: mapPago(d.pagado, null),
       };
     }
-    const SET_MOV = "origen=?, fecha=?, cliente=?, telefono=?, operador=?, detalle=?, costo=?, venta=?, moneda=?, usdt=?, estado=?, pagado=?";
+    // Campos que la página de Cuentas puede guardar en un movimiento (solo los que vienen si parcial = true)
+    const COLS_CUENTA = { origen: "o", fecha: "f", cliente: "t", telefono: "t", operador: "t", detalle: "t", costo: "n", venta: "n",
+      moneda: "m", usdt: "n", estado: "e", pagado: "p", proveedor: "t", pagado_prov: "p", cantidad: "n", metodo: "t" };
+    function camposCuenta(d, parcial) {
+      const out = {};
+      for (const [k, tipo] of Object.entries(COLS_CUENTA)) {
+        if (parcial && !(k in d)) continue;
+        const v = d[k];
+        out[k] = tipo === "n" ? num(v)
+          : tipo === "e" ? mapEstado(v)
+          : tipo === "p" ? (k === "pagado_prov" && !str(v) ? "" : mapPago(v, null))
+          : tipo === "m" ? (str(v).toUpperCase() === "USDT" ? "USDT" : "COP")
+          : tipo === "o" ? (["NO REGISTRO", "E-SIM", "RENTA", "SERVICIO"].includes(str(v).toUpperCase()) ? str(v).toUpperCase() : "SERVICIO")
+          : tipo === "f" ? (/^\d{4}-\d{2}-\d{2}$/.test(str(v)) ? str(v) : hoy())
+          : str(v).slice(0, 300);
+      }
+      return out;
+    }
+    const SET_MOV ="origen=?, fecha=?, cliente=?, telefono=?, operador=?, detalle=?, costo=?, venta=?, moneda=?, usdt=?, estado=?, pagado=?";
     const valsMov = (c) => [c.origen, c.fecha, c.cliente, c.telefono, c.operador, c.detalle, c.costo, c.venta, c.moneda, c.usdt, c.estado, c.pagado];
 
     async function borrarMov(id) {
@@ -606,10 +643,12 @@ Reglas:
         if (action === "get_esim_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes_esim ORDER BY id DESC").all()).results });
         if (action === "get_rental_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes_rentas ORDER BY id DESC").all()).results || [] });
         if (action === "get_cuentas_data") {
+          await prepararCuentas(env);
           await sincronizarCuentas();
           const { results: movimientos } = await env.DB.prepare("SELECT * FROM cuentas_movimientos ORDER BY fecha DESC, creado_en DESC").all();
           const { results: gastos } = await env.DB.prepare("SELECT * FROM cuentas_gastos ORDER BY fecha DESC, creado_en DESC").all();
-          return json({ success: true, movimientos: movimientos || [], gastos: gastos || [] });
+          const { results: registros } = await env.DB.prepare("SELECT id, hoja, fecha, datos, lote FROM cuentas_registros ORDER BY fecha DESC, creado_en DESC").all();
+          return json({ success: true, movimientos: movimientos || [], gastos: gastos || [], registros: registros || [] });
         }
         return json({ success: false, error: "Acción no válida" }, 400);
       }
@@ -753,6 +792,90 @@ Reglas:
           return json({ success: true });
         }
         if (action === "ai_cuenta_cmd") return await comandoIA(data);
+
+        // ---------- Página de Cuentas (estilo Excel) ----------
+        if (action === "add_cuenta_movimiento") {
+          await prepararCuentas(env);
+          const id = "ZG-" + Date.now() + "-" + rid();
+          const c = camposCuenta(data.mov || {});
+          const cols = ["id", "external_key"].concat(Object.keys(c));
+          await env.DB.prepare("INSERT INTO cuentas_movimientos (" + cols.join(",") + ") VALUES (" + cols.map(() => "?").join(",") + ")")
+            .bind(id, "MAN:" + id, ...Object.values(c)).run();
+          return json({ success: true, movimiento: { id, external_key: "MAN:" + id, ...c } });
+        }
+        if (action === "patch_cuenta_movimiento") {
+          await prepararCuentas(env);
+          const id = str(data.id);
+          const c = camposCuenta(data.campos || {}, true);
+          if (!id || !Object.keys(c).length) return json({ success: false, error: "Nada que guardar." }, 400);
+          await env.DB.prepare("UPDATE cuentas_movimientos SET " + Object.keys(c).map(k => k + "=?").join(", ") + " WHERE id = ?")
+            .bind(...Object.values(c), id).run();
+          // Si es un pedido de la web/app y cambió el pago, el pedido también cambia (y el cliente recibe el aviso)
+          if (c.pagado) {
+            const row = await env.DB.prepare("SELECT external_key FROM cuentas_movimientos WHERE id = ?").bind(id).first();
+            const m = row && /^(ORD|ESIM|RENT):(.+)$/.exec(str(row.external_key));
+            if (m) {
+              const p = c.pagado === "PAGADO" ? "Pagado" : "No Pagado";
+              await env.DB.prepare("UPDATE " + SERVICES[m[1]].table + " SET pago = ? WHERE numero_orden = ?").bind(p, m[2]).run();
+              avisarCambio(SERVICES[m[1]], m[2]);
+            }
+          }
+          return json({ success: true });
+        }
+        if (action === "save_cuenta_registro") {
+          await prepararCuentas(env);
+          const hoja = str(data.hoja);
+          if (!HOJAS_CUENTAS.includes(hoja)) return json({ success: false, error: "Hoja inválida." }, 400);
+          const datos = JSON.stringify(data.datos && typeof data.datos === "object" ? data.datos : {});
+          if (datos.length > 20000) return json({ success: false, error: "Registro demasiado grande." }, 400);
+          const id = str(data.id).slice(0, 80) || (hoja.slice(0, 3).toUpperCase() + "-" + Date.now() + "-" + rid());
+          await env.DB.prepare("INSERT INTO cuentas_registros (id, hoja, fecha, datos) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET hoja = excluded.hoja, fecha = excluded.fecha, datos = excluded.datos")
+            .bind(id, hoja, str(data.fecha).slice(0, 10) || hoy(), datos).run();
+          return json({ success: true, id });
+        }
+        if (action === "delete_cuenta_registro") {
+          await env.DB.prepare("DELETE FROM cuentas_registros WHERE id = ?").bind(str(data.id)).run();
+          return json({ success: true });
+        }
+        // Importar el Excel o la página anterior. Cada fila trae un id fijo: importar dos veces no duplica.
+        if (action === "import_cuentas") {
+          await prepararCuentas(env);
+          const lote = str(data.lote).replace(/[^\w-]/g, "").slice(0, 40);
+          const movs = Array.isArray(data.movimientos) ? data.movimientos.slice(0, 5000) : [];
+          const regs = Array.isArray(data.registros) ? data.registros.slice(0, 5000) : [];
+          if (!lote) return json({ success: false, error: "Falta el lote." }, 400);
+          const stmts = [];
+          for (const m of movs) {
+            const id = str(m.id).slice(0, 80);
+            if (!id.startsWith("X-")) continue;
+            const c = camposCuenta(m);
+            const cols = ["id", "external_key", "lote"].concat(Object.keys(c));
+            stmts.push(env.DB.prepare("INSERT OR IGNORE INTO cuentas_movimientos (" + cols.join(",") + ") VALUES (" + cols.map(() => "?").join(",") + ")")
+              .bind(id, "IMP:" + id, lote, ...Object.values(c)));
+          }
+          for (const r of regs) {
+            const id = str(r.id).slice(0, 80), hoja = str(r.hoja);
+            if (!id.startsWith("X-") || !HOJAS_CUENTAS.includes(hoja) || hoja === "config") continue;
+            const datos = JSON.stringify(r.datos && typeof r.datos === "object" ? r.datos : {});
+            if (datos.length > 20000) continue;
+            stmts.push(env.DB.prepare("INSERT OR IGNORE INTO cuentas_registros (id, hoja, fecha, datos, lote) VALUES (?,?,?,?,?)")
+              .bind(id, hoja, str(r.fecha).slice(0, 10), datos, lote));
+          }
+          let nuevos = 0;
+          for (let i = 0; i < stmts.length; i += 50) {
+            const res = await env.DB.batch(stmts.slice(i, i + 50));
+            for (const x of res) nuevos += (x.meta && x.meta.changes) || 0;
+          }
+          return json({ success: true, lote, recibidos: stmts.length, nuevos, repetidos: stmts.length - nuevos });
+        }
+        if (action === "delete_cuentas_lote") {
+          await prepararCuentas(env);
+          const lote = str(data.lote);
+          if (!lote) return json({ success: false, error: "Falta el lote." }, 400);
+          const a = await env.DB.prepare("DELETE FROM cuentas_movimientos WHERE lote = ?").bind(lote).run();
+          const b = await env.DB.prepare("DELETE FROM cuentas_registros WHERE lote = ?").bind(lote).run();
+          return json({ success: true, borrados: ((a.meta && a.meta.changes) || 0) + ((b.meta && b.meta.changes) || 0) });
+        }
 
         return json({ success: false, error: "Acción no válida" }, 400);
       }
