@@ -1,9 +1,13 @@
-// Zona GSM — Worker v2.10 (seguro)
+// Zona GSM — Worker v2.11 (seguro)
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY / NVIDIA_API_KEY / GROQ_API_KEY (secretos, opcionales: IA de Cuentas)
 //   FCM_SERVICE_ACCOUNT (secreto, opcional: JSON de la cuenta de servicio de Firebase para avisos push)
 //   ALLOWED_ORIGINS (opcional, separados por coma)  |  Binding D1: DB
+//
+// v2.11:
+//  - IA de Cuentas: Gemini sin esquema estricto (dejaba vacíos cliente/detalle); el Worker acomoda datos mal
+//    ubicados y si una acción de crear llega incompleta se la pide a otro modelo.
 //
 // v2.10:
 //  - "Probar" elige el mejor modelo que responda en menos de 12 s (antes podía quedar uno lento).
@@ -212,6 +216,7 @@ CORRECCIONES: si el dueño corrige una propuesta tuya que quedó "sin confirmar 
 FORMATO DE SALIDA: responde SOLO con un objeto JSON, sin texto antes ni después ni markdown:
 {"respuesta":"texto","acciones":[{"tipo":"crear_servicio|editar_servicio|eliminar_servicio|crear_deuda|editar_deuda|abonar_deuda|eliminar_deuda|crear_gasto|editar_gasto|eliminar_gasto","id":"(solo al editar, abonar o eliminar)","monto":0,"campos":{}}]}
 Si no hay nada que hacer, "acciones" es [].
+Todos los datos van DENTRO de "campos" (no sueltos en la acción). Al crear un servicio, "campos" SIEMPRE lleva origen, fecha, cliente, detalle, estado, pagado, costo y venta, aunque el dueño no los diga (usa los valores por defecto). Si en "respuesta" dices que agregas algo, ese mismo dato debe estar en "campos".
 
 EJEMPLO. Orden: "handerson frp xiaomi exitoso costo 5000 venta 25000 no ha pagado" (y "Handerson" está en clientes) →
 {"respuesta":"Agrego el FRP Xiaomi de Handerson: exitoso, costo $5.000, venta $25.000, sin pagar.","acciones":[{"tipo":"crear_servicio","campos":{"origen":"SERVICIO","fecha":"{HOY}","cliente":"Handerson","detalle":"FRP Xiaomi","estado":"EXITOSO","costo":5000,"venta":25000,"pagado":"NO PAGADO"}}]}`;
@@ -348,7 +353,7 @@ async function llamarIA(p, modelo, sys, turnos, espera) {
         const cfg = { responseMimeType: "application/json" };
         if (v && v < 3) cfg.temperature = 0;            // Gemini 3+ funciona mejor con su temperatura normal
         if (completo) {
-          cfg.responseSchema = ESQUEMA_ASISTENTE;
+          // Sin responseSchema: con esquema estricto Gemini 3 dejaba vacíos los campos de texto (cliente, detalle...).
           if (v >= 3) cfg.thinkingConfig = { thinkingLevel: "low" };          // piensa poco = responde rápido
           else if (v >= 2.5) cfg.thinkingConfig = { thinkingBudget: 1024 };
         }
@@ -828,6 +833,7 @@ export default {
         .concat([{ user: true, texto: mensaje }]);
       const errores = [];
       const inicio = Date.now();
+      let incompleta = null;
 
       // Gemini (ve todas las cuentas), luego NVIDIA y Groq. En cada una, el modelo que respondió la última vez va primero.
       for (const p of proveedoresIA(env)) {
@@ -838,6 +844,12 @@ export default {
           if (queda < 12000) break;
           const r = await llamarIA(p, modelo, sys, turnos, Math.min(45000, queda));
           const res = r.ok ? leerRespuestaIA(r.texto) : null;
+          const falta = res ? accionesIncompletas(res.acciones) : "";
+          if (res && falta) {   // entendió pero mandó la acción a medias: se pide a otro modelo
+            incompleta = incompleta || { modelo: p.nombre === "Gemini" ? modelo : modelo.split("/").pop() + " (" + p.nombre + ")", res };
+            errores.push(p.nombre + " " + modelo.split("/").pop() + ": " + falta);
+            continue;
+          }
           if (res) {
             await anotarModelo(env, p.nombre, modelo, true);
             return json({ success: true, modelo: p.nombre === "Gemini" ? modelo : modelo.split("/").pop() + " (" + p.nombre + ")", avisos: errores, ...res });
@@ -846,6 +858,8 @@ export default {
           if (!r.ok) await anotarModelo(env, p.nombre, modelo, false);
         }
       }
+
+      if (incompleta) return json({ success: true, modelo: incompleta.modelo, avisos: errores, ...incompleta.res });
 
       // 4) Respaldo de Cloudflare (solo si el Worker tiene el binding "AI" de Workers AI)
       if (env.AI) {
@@ -870,7 +884,37 @@ export default {
         try { o = JSON.parse(c); } catch (_) { o = JSON.parse(c.match(/\{[\s\S]*\}/)[0]); }
       } catch (_) { return null; }
       if (!o || typeof o !== "object") return null;
-      return { respuesta: str(o.respuesta), acciones: Array.isArray(o.acciones) ? o.acciones.slice(0, 200) : [] };
+      const acciones = (Array.isArray(o.acciones) ? o.acciones.slice(0, 200) : []).map(ordenarAccion).filter(Boolean);
+      return { respuesta: str(o.respuesta), acciones };
+    }
+
+    // Algunas IA ponen los datos fuera de "campos" (o con otro nombre, o como texto JSON): se acomodan.
+    const CAMPOS_IA = ["origen", "fecha", "cliente", "detalle", "operador", "estado", "pagado", "costo", "venta", "cantidad", "proveedor", "metodo",
+      "acreedor", "concepto", "moneda", "valor", "abonos", "notas", "tipo_mov", "cat", "monto"];
+    function ordenarAccion(a) {
+      if (!a || typeof a !== "object" || !a.tipo) return null;
+      let c = a.campos;
+      if (typeof c === "string") { try { c = JSON.parse(c); } catch (_) { c = {}; } }
+      c = Object.assign({}, a.datos, a.fields, a.data, c && typeof c === "object" ? c : {});
+      for (const k of CAMPOS_IA) if (k in a && k !== "monto" && (c[k] === undefined || c[k] === null || c[k] === "")) c[k] = a[k];
+      if (a.tipo === "crear_gasto" && a.monto != null && c.monto == null) c.monto = a.monto;
+      for (const k of Object.keys(c)) if (c[k] === null || c[k] === "") delete c[k];
+      const out = { tipo: str(a.tipo), campos: c };
+      if (a.id != null && a.id !== "") out.id = str(a.id);
+      if (a.monto != null) out.monto = a.monto;
+      return out;
+    }
+    // Si una acción de crear llega sin lo indispensable, dice qué falta (para pedírsela a otro modelo)
+    function accionesIncompletas(acciones) {
+      for (const a of acciones) {
+        const c = a.campos || {};
+        if (a.tipo === "crear_servicio" && (!str(c.cliente) || !(str(c.detalle) || str(c.operador)))) return "mandó el servicio sin cliente o sin qué servicio es";
+        if (a.tipo === "crear_deuda" && (!str(c.acreedor) || !(Number(c.valor) > 0))) return "mandó la deuda sin acreedor o sin valor";
+        if (a.tipo === "crear_gasto" && !(Number(c.monto) > 0)) return "mandó el gasto sin monto";
+        if (/^(editar|eliminar|abonar)_/.test(a.tipo) && !a.id) return "mandó una edición sin id";
+        if (/^editar_/.test(a.tipo) && !Object.keys(c).length) return "mandó una edición sin cambios";
+      }
+      return "";
     }
 
     // =====================================================================
