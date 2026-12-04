@@ -1,3 +1,4 @@
+/app/descargar https://github.com/zonagsm023/zona-gsm-web/releases/latest/download/zona-gsm.apk 302
 https://pagos.zonagsm.site/* /PAGOS/:splat 301
 https://registros.zonagsm.site/* /REGISTROS/:splat 301
 https://admin.zonagsm.site/* /admin.html 200

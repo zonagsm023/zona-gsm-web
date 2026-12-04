@@ -228,6 +228,27 @@
     .btn-change-user { background: none; border: none; color: #64748b; font-size: 11px; text-decoration: underline; cursor: pointer; padding: 0; margin-top: 4px; align-self: flex-start; }
     @keyframes popIn { 0% { opacity: 0; transform: scale(0.95); } 100% { opacity: 1; transform: scale(1); } }
   </style>
+  <style>
+    /* Descarga de la app (se muestra solo cuando hay una versión publicada) */
+    .nav-pill.app-pill { background: #ffd54a; color: #5a1020; border-color: #ffd54a; display: inline-flex; align-items: center; gap: 4px; }
+    .nav-pill.app-pill:hover { background: #ffe27a; }
+    .app-card { background: #ffffff; border-radius: 20px; padding: 16px 18px; margin: 0 4px 24px; border: 2px solid #f3c6d3; box-shadow: 0 4px 18px rgba(138, 15, 51, 0.10); text-align: left; display: flex; flex-direction: column; gap: 12px; }
+    .app-card-top { display: flex; align-items: center; gap: 14px; }
+    .app-card-icon { width: 52px; height: 52px; border-radius: 16px; background: linear-gradient(135deg, #8a0f33, #e62e62); color: #ffffff; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .app-card-title { font-size: 16px; font-weight: 800; color: #0f172a; }
+    .app-card-sub { font-size: 12.5px; font-weight: 600; color: #475569; margin-top: 1px; }
+    .app-card-text { font-size: 13.5px; color: #334155; line-height: 1.45; }
+    .app-card-btn { background: #c81d4e; color: #ffffff; text-decoration: none; border-radius: 14px; padding: 13px; font-size: 15px; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; }
+    .app-card-btn:hover { background: #a8173f; }
+    .app-card-nota { font-size: 11.5px; color: #64748b; line-height: 1.4; }
+    .app-strip { display: flex; align-items: center; gap: 12px; background: #ffffff; border-radius: 16px; padding: 11px 14px; margin: 0 4px 22px; border: 1.5px solid #f3c6d3; text-decoration: none; text-align: left; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05); }
+    .app-strip-icon { width: 40px; height: 40px; border-radius: 12px; background: #c81d4e; color: #ffffff; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .app-strip-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .app-strip-title { font-size: 14px; font-weight: 800; color: #0f172a; }
+    .app-strip-sub { font-size: 12px; font-weight: 600; color: #475569; }
+    .app-strip-go { font-size: 13px; font-weight: 800; color: #c81d4e; }
+    .app-pill[hidden], .app-card[hidden], .app-strip[hidden] { display: none !important; }
+  </style>
 </head>
 <body>
 
@@ -255,6 +276,7 @@
         <a class="nav-pill active" href="https://registros.zonagsm.site/">No Registros</a>
         <a class="nav-pill" href="https://esim.zonagsm.site/">E-SIM</a>
         <a class="nav-pill" href="https://rentas.zonagsm.site/">Renta de Tool</a>
+        <a class="nav-pill app-pill" href="https://zonagsm.site/app/descargar" data-app-descarga hidden><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>App</a>
       </nav>
       <svg class="mountain-divider" viewBox="0 0 1440 120" preserveAspectRatio="none"><path d="M0,75 Q720,0 1440,75 L1440,120 L0,120 Z"></path></svg>
     </div>
@@ -295,6 +317,15 @@
           <span class="social-label">Compartir</span>
         </button>
       </div>
+
+      <a class="app-strip" href="https://zonagsm.site/app/descargar" data-app-descarga data-app-link hidden>
+        <div class="app-strip-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg></div>
+        <div class="app-strip-info">
+          <span class="app-strip-title">Descarga la app Zona GSM</span>
+          <span class="app-strip-sub" data-app-version>Android · se actualiza sola</span>
+        </div>
+        <span class="app-strip-go">Bajar</span>
+      </a>
 
       <div class="section-title">NO REGISTRO COLOMBIA</div>
 
@@ -1874,6 +1905,23 @@
       setTimeout(function () { sincronizarCuenta(false); }, 1500);
       setInterval(function () { sincronizarCuenta(false); }, 60000);
       document.addEventListener("visibilitychange", function () { if (!document.hidden) sincronizarCuenta(false); });
+    })();
+  </script>
+  <script>
+    // Botón de descarga de la app: aparece solo si hay una versión publicada.
+    (function () {
+      var partes = document.querySelectorAll('[data-app-descarga]');
+      if (!partes.length || !window.fetch) return;
+      fetch('https://zonagsm.site/app/version.json', { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d || !d.version || !d.url) return;
+          var mb = d.bytes ? ' · ' + Math.round(d.bytes / 1048576) + ' MB' : '';
+          document.querySelectorAll('[data-app-version]').forEach(function (s) { s.textContent = 'Android · versión ' + d.version + mb; });
+          document.querySelectorAll('[data-app-link]').forEach(function (a) { a.href = d.url; });
+          partes.forEach(function (p) { p.hidden = false; });
+        })
+        .catch(function () {});
     })();
   </script>
 </body>
