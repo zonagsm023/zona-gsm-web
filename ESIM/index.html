@@ -220,6 +220,14 @@
     @keyframes popIn { 0% { opacity: 0; transform: scale(0.95); } 100% { opacity: 1; transform: scale(1); } }
   </style>
   <style>
+    /* Pasos para clientes nuevos (solo sin sesión) */
+    .zg-pasos { display: flex; align-items: center; justify-content: center; gap: 3px; flex-wrap: wrap; margin: -4px 0 16px; font-size: 11px; font-weight: 800; color: #9f1239; }
+    .zg-pasos[hidden] { display: none; }
+    .zg-pasos .zp { background: #fff1f5; border: 1px solid #fbcfe0; border-radius: 999px; padding: 5px 7px; white-space: nowrap; }
+    .zg-pasos button.zp { cursor: pointer; font: inherit; color: #ffffff; background: #c81d4e; border-color: #c81d4e; }
+    .zg-pasos .zp-fl { color: #e8a3b8; font-size: 12px; }
+    .pin-ayuda { font-size: 11.5px; color: #64748b; text-align: center; margin-top: 2px; line-height: 1.4; }
+    .btn-pin-nuevo { display: block; width: 100%; margin-top: 10px; padding: 11px; border-radius: 12px; border: 1.5px dashed #c81d4e; background: #fff1f5; color: #9f1239; font-size: 13.5px; font-weight: 700; cursor: pointer; }
     /* Descarga de la app (se muestra solo cuando hay una versión publicada) */
     .nav-pill.app-pill { background: #ffd54a; color: #5a1020; border-color: #ffd54a; display: inline-flex; align-items: center; gap: 4px; }
     .nav-pill.app-pill:hover { background: #ffe27a; }
@@ -317,6 +325,9 @@
         </div>
         <span class="app-strip-go">Bajar</span>
       </a>
+
+      <!-- Pasos para quien entra sin sesión -->
+      <div id="zgPasos" class="zg-pasos" hidden><button type="button" class="zp" onclick="abrirRegistroNuevo()">1. Crea tu PIN</button><span class="zp-fl">›</span><span class="zp">2. Elige servicio</span><span class="zp-fl">›</span><span class="zp">3. Paga y listo</span></div>
 
       <div class="section-title">OPERADORES E-SIM DISPONIBLES</div>
 
@@ -417,6 +428,8 @@
             <label>Tu PIN de 4 dígitos:</label>
             <input id="esimPinInput" class="pin-input" type="text" maxlength="4" inputmode="numeric" placeholder="••••" oninput="checkEsimPin(this.value)">
             <div id="esimPinMsg" class="pin-msg"></div>
+            <div class="pin-ayuda">Tu PIN es una clave de 4 números que tú eliges. Con él haces pedidos y ves tu historial.</div>
+            <button type="button" class="btn-pin-nuevo" onclick="abrirRegistroNuevo()">🆕 ¿Primera vez? <b>Crea tu PIN aquí</b></button>
           </div>
 
           <div id="esimPhoneGroup" class="input-group" style="display: none;">
@@ -502,11 +515,11 @@
       <div style="display: flex; justify-content: flex-end; margin-bottom: -10px;">
         <button type="button" class="esim-close" onclick="closeRegisterBox()" aria-label="Cerrar">&times;</button>
       </div>
-      <h2 style="font-size: 18px; margin-bottom: 10px; color: #0f172a;">Registra tu PIN</h2>
-      <p style="font-size: 13px; color: #475569; margin-bottom: 15px;">El PIN ingresado no existe. Crea uno nuevo y registra tu número de WhatsApp.</p>
+      <div style="font-size:34px;margin-bottom:4px;">👋</div><h2 style="font-size: 19px; margin-bottom: 6px; color: #0f172a;">Crea tu cuenta</h2>
+      <p style="font-size: 13px; color: #475569; margin-bottom: 15px;">Elige un PIN de 4 números que puedas recordar. Con él haces tus pedidos y consultas tu historial.</p>
 
       <div class="input-group" style="text-align: left;">
-        <label>Nuevo PIN de 4 dígitos</label>
+        <label>Elige tu PIN (4 números)</label>
         <input id="newPinInput" class="pin-input" type="text" maxlength="4" inputmode="numeric" placeholder="••••" oninput="checkNewPin(this.value)">
         <div id="newPinMsg" class="pin-msg"></div>
       </div>
@@ -521,7 +534,7 @@
         <input id="newPhoneInput" type="tel" inputmode="numeric" maxlength="10" placeholder="Ej: 3104141805" style="width: 100%; padding: 12px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 14px; font-weight: 700; outline: none;">
       </div>
 
-      <button class="esim-send-btn" id="btnRegisterPin" onclick="registerNewPin()">Confirmar Registro</button>
+      <button class="esim-send-btn" id="btnRegisterPin" onclick="registerNewPin()">Crear mi cuenta</button>
     </div>
   </div>
 
@@ -899,7 +912,7 @@
             ocultarTarjetaCliente();
             input.classList.add("error");
             input.classList.remove("success");
-            msg.textContent = "❌ PIN no encontrado. Regístrate.";
+            msg.textContent = "Ese PIN no existe. ¿Eres nuevo? Créalo aquí 👇";
             msg.className = "pin-msg error";
             phoneGroup.style.display = "none";
             setTimeout(() => {
@@ -1006,6 +1019,16 @@
         msg.textContent = "";
         msg.className = "pin-msg";
       }
+    }
+
+    // Pasos para clientes nuevos: se ven solo si no hay sesión abierta
+    function zgPasos() { var b = document.getElementById("zgPasos"); if (b) b.hidden = !!obtenerSesionPinActiva(); }
+    document.addEventListener("DOMContentLoaded", zgPasos);
+    setInterval(zgPasos, 2000);
+
+    function abrirRegistroNuevo() {
+      document.getElementById("registerOverlay").classList.add("open");
+      setTimeout(() => document.getElementById("newPinInput").focus(), 200);
     }
 
     async function registerNewPin() {
