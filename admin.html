@@ -1198,7 +1198,9 @@
           <td><strong>${esc(c.nombre || 'Sin nombre')}</strong></td>
           <td>${esc(c.celular)}</td>
           <td style="font-family: monospace; font-size: 14px; font-weight: bold;">${esc(c.pin)}</td>
-          <td><button type="button" class="${vipBtnClass}" data-id="${esc(c.id)}" data-vip="${isVip ? 0 : 1}" onclick="toggleVip(this.dataset.id, Number(this.dataset.vip))">${vipLabel}</button></td>
+          <td><button type="button" class="${vipBtnClass}" data-id="${esc(c.id)}" data-vip="${isVip ? 0 : 1}" onclick="toggleVip(this.dataset.id, Number(this.dataset.vip))">${vipLabel}</button>
+            <button type="button" class="btn-mini" style="margin-top:6px;${Number(c.pago_despues) === 1 ? 'background:#dbeafe;color:#1e40af;border:1px solid #93c5fd;' : ''}" data-id="${esc(c.id)}" data-v="${Number(c.pago_despues) === 1 ? 0 : 1}" onclick="togglePagoDespues(this.dataset.id, Number(this.dataset.v))">${Number(c.pago_despues) === 1 ? '🤝 Paga después ✓' : '🤝 Dejar pagar después'}</button>
+            <div style="font-size:11px;color:#92400e;margin-top:4px;">${isVip ? esc(c.servicios || 0) + ' servicios pagados' : esc(c.servicios || 0) + '/10 para VIP' + (Number(c.vip_bloqueado) === 1 ? ' (automático apagado)' : '')}</div></td>
           <td><button type="button" class="btn-mini" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;margin:0 6px 6px 0;" data-cel="${esc(c.celular)}" data-nombre="${esc(c.nombre || '')}" onclick="notificarSaldo(this)">🔔 Notificar saldo</button><button type="button" class="btn-mini btn-delete" data-id="${esc(c.id)}" data-nombre="${esc(c.nombre || '')}" onclick="eliminarCliente(this.dataset.id, this.dataset.nombre)">🗑️ Eliminar</button></td>
         `;
         tbody.appendChild(tr);
@@ -1216,6 +1218,20 @@
         }
       } catch (err) {
         alert("Error de conexión al actualizar VIP.");
+      }
+    }
+    // Cliente de confianza: puede enviar pedidos y pagarlos después
+    async function togglePagoDespues(id, valor) {
+      try {
+        const data = await adminPost({ action: 'toggle_pago_despues', id: id, pago_despues: valor });
+        if (data.success) {
+          clientesCache = clientesCache.map(c => String(c.id) === String(id) ? { ...c, pago_despues: data.pago_despues } : c);
+          renderClientes(clientesCache);
+        } else {
+          alert("Error al actualizar: " + (data.error || "Desconocido"));
+        }
+      } catch (err) {
+        alert("Error de conexión.");
       }
     }
     // === FIN VIP ===

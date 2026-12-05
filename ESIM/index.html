@@ -577,7 +577,7 @@
 
   <div id="toast" class="toast">Copiado</div>
 
-  <script src="https://zonagsm.site/js/bold-pago.js"></script>
+  <script src="https://zonagsm.site/js/bold-pago.js?v=3.1"></script>
   <script>
     const WORKER_URL = "https://telegram-zonagsm.zonagsm023.workers.dev";
     const PIN_SESSION_KEY = "zg_esim_pin_session_v1";
@@ -681,16 +681,19 @@
     }
 
     /* --- PAGO EN LÍNEA CON BOLD (js/bold-pago.js) --- */
-    function esimTotalActual() {
+    // Total de lista (sin descuento); el descuento depende del cliente y de cómo paga (lo dice el Worker)
+    function esimTotalLista() {
       const qty = Math.max(1, parseInt(document.getElementById("esimQtyField").value, 10) || 1);
-      const total = currentEsimUnitPrice * qty;
-      return esSesionVip() ? Math.round(total * 0.95) : total;
+      return currentEsimUnitPrice * qty;
+    }
+    function esimConDescuento(pct) {
+      return window.ZGBold && ZGBold.descontar ? ZGBold.descontar(esimTotalLista(), pct) : esimTotalLista();
     }
     function zgbOpciones() {
       return {
         form: document.getElementById("esimForm"), submitBtn: document.getElementById("esimSubmitBtn"),
         ocultar: [document.getElementById("esimPayBox"), document.getElementById("esimReceiptGroup")],
-        esim: true, total: esimTotalActual,
+        esim: true, precio: esimConDescuento,
       };
     }
     async function zgbAjustar() {
@@ -762,11 +765,11 @@
     }
 
     function updateEsimTotalPill() {
-      const qty = Math.max(1, parseInt(document.getElementById("esimQtyField").value, 10) || 1);
-      const total = currentEsimUnitPrice * qty;
+      const total = esimTotalLista();
       const pill = document.getElementById("esimModalPrice");
-      if (total > 0 && esSesionVip()) {
-        pill.innerHTML = "Total VIP ⭐: <strong>" + formatCOP(Math.round(total * 0.95)) + "</strong> " +
+      const pct = window.ZGBold && ZGBold.pct ? ZGBold.pct() : 0;
+      if (total > 0 && pct > 0) {
+        pill.innerHTML = "Total (-" + pct + " %): <strong>" + formatCOP(ZGBold.descontar(total, pct)) + "</strong> " +
           '<span style="text-decoration:line-through;opacity:.6;">' + formatCOP(total) + "</span>";
       } else {
         pill.textContent = "Total: " + formatCOP(total);
@@ -939,7 +942,7 @@
             clienteVerificado = cliente;
             currentCelular = num;
             guardarSesionPin(currentPin, num, cliente.nombre, cliente.is_vip);
-            if (Number(cliente.is_vip) === 1) msg.textContent += " · ⭐ VIP -5%";
+            if (Number(cliente.is_vip) === 1) msg.textContent += " · ⭐ VIP";
             updateEsimTotalPill();
             mostrarTarjetaCliente(cliente.nombre, cliente.is_vip);
             input.blur();
@@ -1153,9 +1156,8 @@
           return;
         }
 
-        // Precio final = el mismo que ve el cliente (VIP -5% según la nube, no según la cookie)
-        const totalLista = currentEsimUnitPrice * qty;
-        const totalFinal = Number(cliente.is_vip) === 1 ? Math.round(totalLista * 0.95) : totalLista;
+        // Precio de referencia (el Worker calcula el real según el cliente y cómo paga)
+        const totalFinal = esimConDescuento(window.ZGBold && ZGBold.pct ? ZGBold.pct() : 0);
         const totalFormatted = formatCOP(totalFinal);
 
         // Pago en línea con Bold: crea el pedido y lleva a la pantalla de pago
@@ -1670,7 +1672,8 @@
           if (badge) badge.style.display = vip ? "flex" : "none";
           if (cambioVip) {
             if (typeof window.zgOnVipCambio === "function") { try { window.zgOnVipCambio(vip); } catch (e) {} }
-            avisoCuenta(vip ? "👑 Ahora eres VIP: -5 % en todo." : "Tu cuenta ya no tiene precio VIP.");
+            if (window.ZGBold && ZGBold.cuentaCambio) ZGBold.cuentaCambio();
+            if (!vip || !window.ZGBold) avisoCuenta(vip ? "👑 ¡Ahora eres VIP!" : "Tu cuenta ya no tiene precio VIP.");
           }
         }).catch(function () {});
       }

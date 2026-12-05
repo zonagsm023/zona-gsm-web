@@ -654,7 +654,7 @@
 
   <div id="toast" class="toast">Copiado</div>
 
-  <script src="https://zonagsm.site/js/bold-pago.js"></script>
+  <script src="https://zonagsm.site/js/bold-pago.js?v=3.1"></script>
   <script>
     const WORKER_URL = "https://telegram-zonagsm.zonagsm023.workers.dev";
     const PAYMENT_STATE_KEY = "zg_admin_payment_states";
@@ -775,15 +775,18 @@
     }
 
     /* --- PAGO EN LÍNEA CON BOLD (js/bold-pago.js) --- */
-    function imeiTotalActual() {
-      const lista = Number(String(currentPrice || '').replace(/\D/g, '')) || 0;
-      return esSesionVip() ? Math.round(lista * 0.95) : lista;
+    // Precio de lista (sin descuento); el descuento depende del cliente y de cómo paga (lo dice el Worker)
+    function imeiPrecioLista() {
+      return Number(String(currentPrice || '').replace(/\D/g, '')) || 0;
+    }
+    function imeiConDescuento(pct) {
+      return window.ZGBold && ZGBold.descontar ? ZGBold.descontar(imeiPrecioLista(), pct) : imeiPrecioLista();
     }
     function zgbOpciones() {
       return {
         form: document.getElementById('imeiForm'), submitBtn: document.getElementById('imeiSubmitBtn'),
         ocultar: [document.getElementById('imeiPayBox'), document.getElementById('imeiReceiptGroup')],
-        esim: false, total: imeiTotalActual,
+        esim: false, precio: imeiConDescuento,
       };
     }
     async function zgbAjustar() {
@@ -1054,7 +1057,7 @@
             clienteVerificado = cliente;
             currentCelular = num;
             guardarSesionPin(currentPin, num, cliente.nombre, cliente.is_vip);
-            if (Number(cliente.is_vip) === 1) msg.textContent += ' · ⭐ VIP -5%';
+            if (Number(cliente.is_vip) === 1) msg.textContent += ' · ⭐ VIP';
             actualizarPrecioRegistro();
             mostrarTarjetaCliente(cliente.nombre, cliente.is_vip);
             input.blur();
@@ -1397,8 +1400,9 @@
       const el = document.getElementById('imeiPrice');
       if (!el) return;
       const base = Number(String(currentPrice || '').replace(/\D/g, '')) || 0;
-      if (base > 0 && esSesionVip()) {
-        el.innerHTML = 'Valor VIP ⭐: ' + zgFormatoCop(Math.round(base * 0.95)) +
+      const pct = window.ZGBold && ZGBold.pct ? ZGBold.pct() : 0;
+      if (base > 0 && pct > 0) {
+        el.innerHTML = 'Valor (-' + pct + ' %): ' + zgFormatoCop(ZGBold.descontar(base, pct)) +
           ' <span style="text-decoration:line-through;opacity:.6;">' + zgFormatoCop(base) + '</span>';
       } else {
         el.textContent = 'Valor: ' + currentPrice;
@@ -1515,11 +1519,10 @@
         clienteVerificado = cliente;
         guardarSesionPin(currentPin, currentCelular, cliente.nombre, cliente.is_vip);
 
-        // Precio final = el mismo que ve el cliente (VIP -5% según la nube, no según la cookie)
-        const precioLista = Number(String(currentPrice || '').replace(/\D/g, '')) || 0;
-        const precioFinal = (Number(cliente.is_vip) === 1 && precioLista > 0)
-          ? zgFormatoCop(Math.round(precioLista * 0.95))
-          : currentPrice;
+        // Precio de referencia (el Worker calcula el real según el cliente y cómo paga)
+        const precioLista = imeiPrecioLista();
+        const pctRef = window.ZGBold && ZGBold.pct ? ZGBold.pct() : 0;
+        const precioFinal = (pctRef > 0 && precioLista > 0) ? zgFormatoCop(imeiConDescuento(pctRef)) : currentPrice;
 
         const input = document.getElementById('imeiField');
         const simInput = document.getElementById('simLineField');
@@ -1932,7 +1935,8 @@
           if (badge) badge.style.display = vip ? "flex" : "none";
           if (cambioVip) {
             if (typeof window.zgOnVipCambio === "function") { try { window.zgOnVipCambio(vip); } catch (e) {} }
-            avisoCuenta(vip ? "👑 Ahora eres VIP: -5 % en todo." : "Tu cuenta ya no tiene precio VIP.");
+            if (window.ZGBold && ZGBold.cuentaCambio) ZGBold.cuentaCambio();
+            if (!vip || !window.ZGBold) avisoCuenta(vip ? "👑 ¡Ahora eres VIP!" : "Tu cuenta ya no tiene precio VIP.");
           }
         }).catch(function () {});
       }

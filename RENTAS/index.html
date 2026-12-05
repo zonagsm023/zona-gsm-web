@@ -491,7 +491,7 @@
 
   <div id="toast" class="toast">Copiado</div>
 
-  <script src="https://zonagsm.site/js/bold-pago.js"></script>
+  <script src="https://zonagsm.site/js/bold-pago.js?v=3.1"></script>
   <script>
     const WORKER_URL = "https://telegram-zonagsm.zonagsm023.workers.dev";
     const PIN_SESSION_KEY = "zg_rent_pin_session_v1";
@@ -574,12 +574,14 @@
 
     // === VIP: helpers ===
 
-    // vip: si no se indica, se toma de la sesión (solo para mostrar). Al enviar se pasa el VIP que confirma la nube.
-    function calcToolPriceCop(finalUsd, vip = esSesionVip()) {
-      const rawCop = finalUsd * currentUsdToCop;
-      let cop = Math.round(rawCop / 100) * 100;
-      if (vip) cop = Math.round((cop * 0.95) / 100) * 100;
-      return cop;
+    // Precio por unidad en COP. pct = descuento %; si no se indica, el del cliente de la sesión según
+    // cómo puede pagar (lo dice el Worker). El Worker siempre calcula el precio real.
+    function rentaListaCop(finalUsd) {
+      return Math.round((finalUsd * currentUsdToCop) / 100) * 100;
+    }
+    function calcToolPriceCop(finalUsd, pct) {
+      const cop = rentaListaCop(finalUsd);
+      return window.ZGBold && ZGBold.descontar ? ZGBold.descontar(cop, pct) : cop;
     }
     // === FIN VIP helpers ===
 
@@ -676,10 +678,10 @@
 
         const finalUsd = calcFinalUsd(t.baseUsd);
         const finalCop = calcToolPriceCop(finalUsd);
-        const esVip = esSesionVip();
+        const conDesc = finalCop < rentaListaCop(finalUsd);
         const usdLabel = formatUsd(finalUsd);
-        const copLabel = esVip
-          ? `<span style="text-decoration:line-through;color:#94a3b8;font-weight:600;">${formatCop(Math.round((finalUsd * currentUsdToCop) / 100) * 100)}</span> <span style="color:#059669;">${formatCop(finalCop)} ⭐</span>`
+        const copLabel = conDesc
+          ? `<span style="text-decoration:line-through;color:#94a3b8;font-weight:600;">${formatCop(rentaListaCop(finalUsd))}</span> <span style="color:#059669;">${formatCop(finalCop)} ⭐</span>`
           : formatCop(finalCop);
         return `
           <div class="card clickable-rent" onclick="openRentBoxById('${t.id}')">
@@ -752,8 +754,9 @@
       const totalCop = currentRentUnitCop * qty;
       const totalUsd = currentRentUnitUsd * qty;
       const pill = document.getElementById("rentModalPrice");
-      if (esSesionVip()) {
-        pill.innerHTML = `Total VIP ⭐: <strong>${formatCop(totalCop)}</strong> (${formatUsd(totalUsd)}) <span style="font-size:10px;color:#b45309;">-5%</span>`;
+      const pct = window.ZGBold && ZGBold.pct ? ZGBold.pct() : 0;
+      if (pct > 0) {
+        pill.innerHTML = `Total ⭐: <strong>${formatCop(totalCop)}</strong> (${formatUsd(totalUsd)}) <span style="font-size:10px;color:#b45309;">-${pct}%</span>`;
       } else {
         pill.textContent = "Total: " + formatCop(totalCop) + " (" + formatUsd(totalUsd) + ")";
       }
@@ -761,15 +764,16 @@
     }
 
     /* --- PAGO EN LÍNEA CON BOLD (js/bold-pago.js) --- */
-    function rentTotalActual() {
+    // Total con un descuento dado (%): se descuenta por unidad, igual que el Worker
+    function rentTotalCon(pct) {
       const qty = Math.max(1, parseInt(document.getElementById("rentQtyField").value, 10) || 1);
-      return Math.round(currentRentUnitCop * qty);
+      return calcToolPriceCop(currentRentUnitUsd, pct || 0) * qty;
     }
     function zgbOpciones() {
       return {
         form: document.getElementById("rentForm"), submitBtn: document.getElementById("rentSubmitBtn"),
         ocultar: [document.getElementById("rentPayBox"), document.getElementById("rentReceiptGroup")],
-        esim: false, total: rentTotalActual,
+        esim: false, precio: rentTotalCon,
       };
     }
     async function zgbAjustar() {
@@ -1093,9 +1097,9 @@
         }
         guardarSesionPin(currentPin, currentCelular, cliente.nombre, cliente.is_vip);
 
-        // Precio final = el mismo que ve el cliente (VIP -5% según la nube, no según la cookie)
+        // Precio de referencia (el Worker calcula el real según el cliente y cómo paga)
         const qty = Math.max(1, parseInt(document.getElementById("rentQtyField").value, 10) || 1);
-        currentRentUnitCop = calcToolPriceCop(currentRentUnitUsd, Number(cliente.is_vip) === 1);
+        currentRentUnitCop = calcToolPriceCop(currentRentUnitUsd);
         const totalCop = formatCop(currentRentUnitCop * qty);
 
         // Pago en línea con Bold: crea el pedido y lleva a la pantalla de pago
@@ -1515,7 +1519,8 @@
           if (badge) badge.style.display = vip ? "flex" : "none";
           if (cambioVip) {
             if (typeof window.zgOnVipCambio === "function") { try { window.zgOnVipCambio(vip); } catch (e) {} }
-            avisoCuenta(vip ? "👑 Ahora eres VIP: -5 % en todo." : "Tu cuenta ya no tiene precio VIP.");
+            if (window.ZGBold && ZGBold.cuentaCambio) ZGBold.cuentaCambio();
+            if (!vip || !window.ZGBold) avisoCuenta(vip ? "👑 ¡Ahora eres VIP!" : "Tu cuenta ya no tiene precio VIP.");
           }
         }).catch(function () {});
       }

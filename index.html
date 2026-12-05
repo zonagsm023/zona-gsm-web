@@ -443,7 +443,8 @@
           if (badge) badge.style.display = vip ? "flex" : "none";
           if (cambioVip) {
             if (typeof window.zgOnVipCambio === "function") { try { window.zgOnVipCambio(vip); } catch (e) {} }
-            avisoCuenta(vip ? "👑 Ahora eres VIP: -5 % en todo." : "Tu cuenta ya no tiene precio VIP.");
+            if (window.ZGBold && ZGBold.cuentaCambio) ZGBold.cuentaCambio();
+            if (!vip || !window.ZGBold) avisoCuenta(vip ? "👑 ¡Ahora eres VIP!" : "Tu cuenta ya no tiene precio VIP.");
           }
         }).catch(function () {});
       }

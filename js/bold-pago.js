@@ -18,33 +18,106 @@
   function cop(n) { return "$" + Math.round(Number(String(n).replace(/[^\d]/g, "")) || 0).toLocaleString("es-CO"); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 
-  // ¿Este cliente puede pagar con Bold? (en modo pruebas solo los celulares de prueba)
-  function disponible(celular) {
-    var cel = String(celular || "").replace(/\D/g, "");
-    if (cacheDisp[cel] !== undefined) return Promise.resolve(cacheDisp[cel]);
-    return fetch(WORKER + "?action=get_pagos_config&celular=" + encodeURIComponent(cel))
+  // Opciones de pago del cliente de la sesión (las decide el Worker):
+  //   bold: paga en línea · ahora: descuento % pagando ya · despues: descuento % enviando sin pagar (null = no puede)
+  //   cliente: { nombre, is_vip, servicios, vip_meta }
+  var info = null, infoCel = "", ultimoO = null;
+
+  function normalizar(d, conPin) {
+    var bold = !!(d && d.bold);
+    if (!conPin || !d || !("ahora" in d)) return { bold: bold, ahora: bold ? 0 : null, despues: bold ? null : 0, cliente: null };
+    var n = function (v) { return v === null || v === undefined ? null : Number(v) || 0; };
+    return { bold: bold, ahora: n(d.ahora), despues: n(d.despues), cliente: d.cliente || null };
+  }
+
+  function opciones(celular) {
+    var ses = leerSesion();
+    var cel = String(celular || (ses && ses.celular) || "").replace(/\D/g, "");
+    var conPin = !!(ses && ses.celular === cel);
+    var clave = cel + (conPin ? "+" : "");
+    if (cacheDisp[clave] !== undefined) { info = cacheDisp[clave]; infoCel = cel; return Promise.resolve(info); }
+    var url = WORKER + "?action=get_pagos_config&celular=" + encodeURIComponent(cel) + (conPin ? "&pin=" + encodeURIComponent(ses.pin) : "");
+    return fetch(url)
       .then(function (r) { return r.json(); })
-      .then(function (d) { cacheDisp[cel] = !!(d && d.bold); return cacheDisp[cel]; })
-      .catch(function () { return false; });
+      .then(function (d) {
+        var o = normalizar(d && d.success ? d : null, conPin);
+        cacheDisp[clave] = o; info = o; infoCel = cel;
+        setTimeout(function () { revisarFiestaVip(cel); refrescarPagina(); }, 0);
+        return o;
+      })
+      .catch(function () { return { bold: false, ahora: null, despues: 0, cliente: null }; });
+  }
+
+  // ¿Este cliente puede pagar con Bold? (en modo pruebas solo los celulares de prueba)
+  function disponible(celular) { return opciones(celular).then(function (o) { return o.bold; }); }
+
+  // Descuento (%) que se le muestra al cliente: pagando en línea si puede, si no el de enviar el pedido.
+  function pct() {
+    var ses = leerSesion();
+    if (!info || !ses || ses.celular !== infoCel) return 0;
+    return info.bold ? (info.ahora || 0) : (info.despues || 0);
+  }
+  // Aplica un descuento (%) y redondea a la centena, igual que el Worker.
+  function descontar(n, p) {
+    if (p === undefined) p = pct();
+    n = Number(n) || 0;
+    return p > 0 ? Math.round(n * (100 - p) / 100 / 100) * 100 : n;
+  }
+
+  // La página vuelve a pintar precios y formulario cuando cambian las opciones del cliente.
+  function refrescarPagina() {
+    if (typeof window.zgOnVipCambio === "function") { try { window.zgOnVipCambio(); } catch (e) {} }
+    if (ultimoO && ultimoO.form.dataset.zgbActivo === "1") prepararFormulario(ultimoO);
+  }
+
+  function precioCon(o, p) {
+    if (o.precio) return o.precio(p || 0);
+    return o.total ? o.total() : 0;
   }
 
   // Cambia el formulario: quita datos de Nequi y captura, pone el cuadro de pago en línea.
   function prepararFormulario(o) {
+    ultimoO = o;
     var caja = o.form.querySelector(".zgb-caja");
     if (!caja) {
       caja = document.createElement("div");
       caja.className = "zgb-caja";
-      caja.innerHTML = '<div class="zgb-caja-t">💳 Pagas en línea, seguro y al instante:</div>' +
-        '<div class="zgb-chips"><span>Nequi</span><span>PSE</span><span>Bancolombia</span><span>Tarjeta</span></div>' +
-        '<div class="zgb-caja-n">No tienes que enviar captura: apenas pagues, tu pedido queda confirmado' +
-        (o.esim ? " y tu eSIM sale sola." : ".") + "</div>";
       o.submitBtn.parentNode.insertBefore(caja, o.submitBtn);
       var pie = document.createElement("div");
       pie.className = "zgb-pie";
       pie.textContent = "Pago procesado por Bold";
       o.submitBtn.parentNode.insertBefore(pie, o.submitBtn.nextSibling);
+      o.submitBtn.addEventListener("click", function () { delete o.form.dataset.zgbDespues; });
     }
-    o.ocultar.forEach(function (el) { if (el) { el.dataset.zgbDisplay = el.style.display; el.style.display = "none"; } });
+    var ahora = info && info.ahora ? info.ahora : 0;
+    var cli = info && info.cliente;
+    var falta = cli && !Number(cli.is_vip) && cli.vip_meta ? Math.max(0, Number(cli.vip_meta) - Number(cli.servicios || 0)) : 0;
+    caja.innerHTML = (ahora ? '<div class="zgb-desc">💡 Si pagas de una vez tienes <b>' + ahora + " % de descuento</b>.</div>" : "") +
+      '<div class="zgb-caja-t">💳 Pagas en línea, seguro y al instante:</div>' +
+      '<div class="zgb-chips"><span>Nequi</span><span>PSE</span><span>Bancolombia</span><span>Bre-B</span><span>Tarjeta</span></div>' +
+      '<div class="zgb-caja-n">No tienes que enviar captura: apenas pagues, tu pedido queda confirmado' +
+      (o.esim ? " y tu eSIM sale sola." : ".") + "</div>" +
+      (falta ? '<div class="zgb-meta">🎯 Te faltan <b>' + falta + (falta === 1 ? " servicio" : " servicios") + "</b> para ser VIP.</div>" : "");
+
+    // Segundo botón: enviar el pedido y pagar después (solo si el Worker lo permite para este cliente)
+    var otro = o.form.querySelector(".zgb-despues");
+    if (info && info.despues !== null && info.despues !== undefined) {
+      if (!otro) {
+        otro = document.createElement("button");
+        otro.type = "button";
+        otro.className = "zgb-despues";
+        var pie3 = o.form.querySelector(".zgb-pie");
+        o.submitBtn.parentNode.insertBefore(otro, pie3 || o.submitBtn.nextSibling);
+        otro.addEventListener("click", function () {
+          o.form.dataset.zgbDespues = "1";
+          setTimeout(function () { delete o.form.dataset.zgbDespues; }, 20000);
+          if (o.form.requestSubmit) o.form.requestSubmit(); else o.form.dispatchEvent(new Event("submit", { cancelable: true }));
+        });
+      }
+      otro.style.display = "";
+    } else if (otro) otro.style.display = "none";
+
+    o.ocultar.forEach(function (el) { if (el && el.dataset.zgbDisplay === undefined) { el.dataset.zgbDisplay = el.style.display; el.style.display = "none"; } });
     caja.style.display = "";
     var pie2 = o.form.querySelector(".zgb-pie");
     if (pie2) pie2.style.display = "";
@@ -53,19 +126,71 @@
     actualizarBoton(o);
   }
   function restaurarFormulario(o) {
-    var caja = o.form.querySelector(".zgb-caja"), pie = o.form.querySelector(".zgb-pie");
+    var caja = o.form.querySelector(".zgb-caja"), pie = o.form.querySelector(".zgb-pie"), otro = o.form.querySelector(".zgb-despues");
     if (caja) caja.style.display = "none";
     if (pie) pie.style.display = "none";
+    if (otro) otro.style.display = "none";
     o.ocultar.forEach(function (el) { if (el && el.dataset.zgbDisplay !== undefined) { el.style.display = el.dataset.zgbDisplay; delete el.dataset.zgbDisplay; } });
     if (o.submitBtn.dataset.zgbTexto) o.submitBtn.textContent = o.submitBtn.dataset.zgbTexto;
     o.form.dataset.zgbActivo = "";
+    delete o.form.dataset.zgbDespues;
   }
   function actualizarBoton(o) {
     if (o.form.dataset.zgbActivo !== "1") return;
-    var t = o.total ? o.total() : 0;
-    o.submitBtn.textContent = t > 0 ? "🔒 Pagar " + cop(t) : "🔒 Pagar";
+    var t = precioCon(o, info && info.ahora);
+    o.submitBtn.textContent = t > 0 ? "🔒 Pagar ahora " + cop(t) : "🔒 Pagar ahora";
+    var otro = o.form.querySelector(".zgb-despues");
+    if (otro && info && info.despues !== null && info.despues !== undefined) {
+      var t2 = precioCon(o, info.despues);
+      otro.textContent = t2 > 0 ? "Enviar pedido · " + cop(t2) : "Enviar pedido";
+    }
   }
-  function activo(form) { return !!form && form.dataset.zgbActivo === "1"; }
+  // true = el pedido se paga con Bold; false = va por el camino de siempre (enviar sin pagar / con captura)
+  function activo(form) { return !!form && form.dataset.zgbActivo === "1" && form.dataset.zgbDespues !== "1"; }
+
+  // ---------- Fiesta VIP: ventana de felicitaciones (una sola vez por cuenta y navegador) ----------
+  function revisarFiestaVip(cel) {
+    if (!info || !info.cliente || Number(info.cliente.is_vip) !== 1) return;
+    var clave = "zg_vip_fiesta_" + cel;
+    try { if (localStorage.getItem(clave)) return; localStorage.setItem(clave, "1"); } catch (e) { return; }
+    fiestaVip();
+  }
+  function fiestaVip() {
+    ponerCss();
+    var nombre = info && info.cliente && String(info.cliente.nombre || "").trim().split(" ")[0];
+    var desp = info && info.bold && info.despues !== null && info.despues !== undefined;
+    var colores = ["#f59e0b", "#c81d4e", "#10b981", "#3b82f6", "#a855f7", "#facc15"];
+    var confeti = "";
+    for (var i = 0; i < 70; i++) {
+      confeti += '<i style="left:' + (Math.random() * 100).toFixed(1) + "%;background:" + colores[i % colores.length] +
+        ";animation-delay:" + (Math.random() * 2.5).toFixed(2) + "s;animation-duration:" + (2.6 + Math.random() * 2.2).toFixed(2) +
+        "s;transform:rotate(" + Math.round(Math.random() * 360) + "deg)" + (i % 3 === 0 ? ";border-radius:50%" : "") + '"></i>';
+    }
+    var ov = document.createElement("div");
+    ov.className = "zgv-ov";
+    ov.innerHTML = '<div class="zgv-confeti">' + confeti + "</div>" +
+      '<div class="zgv-card" role="dialog" aria-modal="true">' +
+      '<div class="zgv-corona">👑</div>' +
+      '<div class="zgv-t">¡Felicitaciones' + (nombre ? ", " + esc(nombre) : "") + "!</div>" +
+      '<div class="zgv-s">🎉 Ahora eres cliente <b>VIP</b> de Zona GSM 🎉</div>' +
+      '<div class="zgv-lista">' +
+      '<div><span>💸</span><div><b>' + ((info && info.ahora) || 7) + ' % de descuento</b> pagando de una vez</div></div>' +
+      (desp ? '<div><span>🤝</span><div><b>Pide ahora y paga después</b>' + (info.despues ? ", con " + info.despues + " % de descuento" : "") + "</div></div>" : "") +
+      '<div><span>⭐</span><div>Tu <b>insignia VIP</b> en tu cuenta</div></div>' +
+      '<div><span>👥</span><div>Acceso al <b>Grupo VIP</b> de WhatsApp</div></div>' +
+      "</div>" +
+      '<a class="zgv-grupo" href="https://chat.whatsapp.com/INtyay4olag3rKUcxqOeVl" target="_blank" rel="noopener">Unirme al Grupo VIP</a>' +
+      '<button type="button" class="zgv-ok">¡Genial!</button></div>';
+    document.body.appendChild(ov);
+    ov.querySelector(".zgv-ok").addEventListener("click", function () { ov.remove(); });
+  }
+
+  // La sincronización de la cuenta vio un cambio de VIP: vuelve a preguntar descuentos y repinta.
+  function cuentaCambio() {
+    cacheDisp = {};
+    var ses = leerSesion();
+    if (ses) opciones(ses.celular);
+  }
 
   // Crea el pedido con pago Bold y lleva al cliente a la pantalla de pago.
   function pagar(datos) {
@@ -83,7 +208,20 @@
   }
 
   // ---------- Pantalla al volver de Bold ----------
-  var CSS = ".zgb-caja{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px}" +
+  var CSS = ".zgb-desc{background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:8px 10px;font-size:12.5px;color:#065f46;font-weight:700}" +
+    ".zgb-meta{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:7px 10px;font-size:12px;color:#92400e;font-weight:700}" +
+    ".zgb-despues{width:100%;margin-top:10px;padding:12px;border-radius:12px;border:1.5px solid #cbd5e1;background:#fff;color:#334155;font-size:14px;font-weight:800;cursor:pointer;min-height:46px}" +
+    ".zgv-ov{position:fixed;inset:0;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;padding:18px;z-index:30000;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}" +
+    ".zgv-confeti{position:absolute;inset:0;pointer-events:none}.zgv-confeti i{position:absolute;top:-20px;width:9px;height:14px;opacity:.95;animation-name:zgvcae;animation-timing-function:linear;animation-iteration-count:infinite}" +
+    "@keyframes zgvcae{0%{transform:translateY(-20px) rotate(0)}100%{transform:translateY(110vh) rotate(720deg)}}" +
+    ".zgv-card{position:relative;background:linear-gradient(180deg,#fffbeb,#fff 45%);border:2px solid #fcd34d;border-radius:26px;padding:24px 20px 18px;width:100%;max-width:370px;max-height:92vh;overflow:auto;text-align:center;box-shadow:0 25px 60px rgba(0,0,0,.4);animation:zgventra .55s cubic-bezier(.2,1.4,.4,1)}" +
+    "@keyframes zgventra{0%{transform:scale(.5);opacity:0}100%{transform:scale(1);opacity:1}}" +
+    ".zgv-corona{font-size:64px;line-height:1;animation:zgvsalta 1.2s ease-in-out infinite}@keyframes zgvsalta{0%,100%{transform:translateY(0) rotate(-6deg)}50%{transform:translateY(-10px) rotate(6deg)}}" +
+    ".zgv-t{font-size:23px;font-weight:900;color:#0f172a;margin-top:8px}.zgv-s{font-size:14.5px;color:#92400e;margin-top:6px}" +
+    ".zgv-lista{display:flex;flex-direction:column;gap:9px;margin:16px 0 14px;text-align:left}.zgv-lista>div{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #fde68a;border-radius:12px;padding:9px 11px;font-size:13.5px;color:#334155}" +
+    ".zgv-lista span{font-size:22px}.zgv-grupo{display:block;padding:11px;border-radius:12px;background:#075e54;color:#fff;font-weight:800;text-decoration:none;font-size:14px;margin-bottom:8px}" +
+    ".zgv-ok{width:100%;padding:13px;border:0;border-radius:12px;background:#c81d4e;color:#fff;font-size:16px;font-weight:900;cursor:pointer}" +
+    ".zgb-caja{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px}" +
     ".zgb-caja-t{font-size:12px;font-weight:800;color:#0f172a}.zgb-chips{display:flex;flex-wrap:wrap;gap:6px}" +
     ".zgb-chips span{background:#f1f5f9;border:1px solid #e2e8f0;border-radius:8px;padding:5px 9px;font-size:11.5px;font-weight:800;color:#334155}" +
     ".zgb-hist{margin-top:5px;font-size:11.5px;font-weight:800;color:#b45309;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:5px 8px}" +
@@ -240,7 +378,8 @@
 
   window.ZGBold = {
     extraHistorial: extraHistorial,
-    disponible: disponible, prepararFormulario: prepararFormulario, restaurarFormulario: restaurarFormulario,
+    disponible: disponible, opciones: opciones, pct: pct, descontar: descontar, cuentaCambio: cuentaCambio, fiestaVip: fiestaVip,
+    prepararFormulario: prepararFormulario, restaurarFormulario: restaurarFormulario,
     actualizarBoton: actualizarBoton, activo: activo, pagar: pagar, revisarRetorno: revisarRetorno, ponerCss: ponerCss,
   };
   ponerCss();

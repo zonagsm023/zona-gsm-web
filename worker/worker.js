@@ -1,4 +1,4 @@
-// Zona GSM — Worker v3.0 (seguro)
+// Zona GSM — Worker v3.1 (seguro)
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY / NVIDIA_API_KEY / GROQ_API_KEY (secretos, opcionales: IA de Cuentas)
@@ -10,6 +10,15 @@
 //     BOLD_LLAVE_SECRETA (secreto: llave secreta del mismo modo; valida los avisos del webhook)
 //     BOLD_CELULARES_PRUEBA (solo en modo pruebas: celulares que pueden pagar con Bold, separados por coma)
 //   Webhook de Bold (Panel de Bold > Integraciones > Webhooks): https://<este worker>/bold/webhook
+//
+// v3.1:
+//  - Precios por cómo paga el cliente (tabla DESCUENTOS). Cliente normal: precio completo y solo paga en línea.
+//    Cliente de confianza (lo marca el admin: "pago_despues"): -5 % pagando ahora, o envía el pedido y paga
+//    después a precio completo. VIP: -7 % pagando ahora; si además es de confianza, pagar después con -5 %.
+//  - VIP automático al completar VIP_META servicios pagados (cuentan los de antes). Si el admin le quita el VIP,
+//    no se le vuelve a dar solo (vip_bloqueado). Avisa al cliente (push "vip") y al admin.
+//  - get_pagos_config con pin + celular devuelve los descuentos del cliente, su progreso al VIP y si puede pagar después.
+//  - Admin: toggle_pago_despues; get_clients trae "servicios" (completados y pagados) de cada cliente.
 //
 // v3.0:
 //  - Pagos con Bold: el cliente paga en la pantalla de Bold (Nequi, PSE, Bancolombia, tarjeta) y el pago
@@ -123,8 +132,29 @@ const TOOLS_RENTA = {               // nombre: [USD base, duración]. USD base 0
   "RTC TOOL": [1.20, "6 hrs"], "SMARTTOOL": [2.10, "10 hrs"], "TFM TOOL": [0.30, "5 hrs"], "TMT PRO TOOL": [0.30, "4 hrs"],
   "TRTOOLS PRO": [2.20, "24 hrs"], "UAT PRO": [0.70, "2 hrs"],
 };
-const VIP_FACTOR = 0.95;
+// Descuentos (%) según el tipo de cliente y cómo paga.
+//   ahora   = paga de una vez (en línea con Bold)
+//   despues = envía el pedido sin pagar y paga luego (solo clientes de confianza; o todos si Bold está apagado)
+const DESCUENTOS = {
+  vip:       { ahora: 7, despues: 5 },
+  confianza: { ahora: 5, despues: 0 },
+  normal:    { ahora: 0, despues: 0 },
+};
+const VIP_META = 10;   // servicios completados y pagados para pasar a VIP solo
 const MAX_CANTIDAD = 50;
+const esVipCli = (c) => !!c && Number(c.is_vip) === 1;
+const esConfianza = (c) => !!c && Number(c.pago_despues) === 1;
+const nivelCliente = (c) => esVipCli(c) ? "vip" : esConfianza(c) ? "confianza" : "normal";
+
+// Columnas nuevas de clientes (v3.1). Se crean solas la primera vez.
+let clientesListos = false;
+async function prepararClientes(env) {
+  if (clientesListos) return;
+  for (const col of ["pago_despues INTEGER DEFAULT 0", "vip_bloqueado INTEGER DEFAULT 0", "vip_desde TEXT"]) {
+    try { await env.DB.prepare("ALTER TABLE clientes ADD COLUMN " + col).run(); } catch (_) { /* ya existe */ }
+  }
+  clientesListos = true;
+}
 let tasaMemoria = { rate: 0, t: 0 };
 
 // Tasa USD→COP del día (misma fuente que usaba la página), guardada 6 h.
@@ -142,8 +172,11 @@ async function tasaUsdCop() {
 const sinTildes = (v) => String(v == null ? "" : v).normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim();
 const redondear100 = (n) => Math.round(n / 100) * 100;
 
-// Devuelve { precio, duracion? } calculado en el servidor, o { error }.
-async function calcularPrecio(pref, data, esVip, cantidad) {
+// Aplica un descuento (%) y redondea a la centena. Sin descuento deja el precio igual.
+const conDescuento = (n, pct) => pct > 0 ? redondear100(n * (100 - pct) / 100) : n;
+
+// Devuelve { precio, duracion? } calculado en el servidor, o { error }. pct = descuento en %.
+async function calcularPrecio(pref, data, pct, cantidad) {
   if (pref === "ORD") {
     let op = sinTildes(data.operador).replace(/^NO REGISTRO\s+/, "");
     if (op === "EXITO") op = "MOVIL EXITO";
@@ -151,15 +184,14 @@ async function calcularPrecio(pref, data, esVip, cantidad) {
     if (!(op in PRECIOS_REGISTRO)) return { error: "Servicio no reconocido." };
     const base = PRECIOS_REGISTRO[op];
     if (!base) return { error: "Este servicio está offline." };
-    return { precio: esVip ? Math.round(base * VIP_FACTOR) : base };
+    return { precio: conDescuento(base, pct) };
   }
   if (pref === "ESIM") {
     const op = sinTildes(data.operador).replace(/^E-?SIM\s+/, "");
     if (!(op in PRECIOS_ESIM)) return { error: "Operador no reconocido." };
     const unit = PRECIOS_ESIM[op];
     if (!unit) return { error: "Este operador está offline." };
-    const base = unit * cantidad;
-    return { precio: esVip ? Math.round(base * VIP_FACTOR) : base };
+    return { precio: conDescuento(unit * cantidad, pct) };
   }
   const nombre = sinTildes(data.tool);
   const t = TOOLS_RENTA[nombre];
@@ -167,7 +199,7 @@ async function calcularPrecio(pref, data, esVip, cantidad) {
   if (!t[0]) return { error: "Esta herramienta está offline." };
   const rate = await tasaUsdCop();
   let unit = redondear100(Number((t[0] + RENTA_MARGEN_USD).toFixed(2)) * rate);
-  if (esVip) unit = redondear100(unit * VIP_FACTOR);
+  unit = conDescuento(unit, pct);
   return { precio: unit * cantidad, duracion: t[1] };
 }
 const MAX_IMG_CHARS = 7_000_000;
@@ -594,6 +626,7 @@ export default {
 
     const url = new URL(request.url);
     const ip = request.headers.get("CF-Connecting-IP") || "x";
+    await prepararClientes(env);
 
     // ---------- utilidades ----------
     const num = (val) => {
@@ -730,6 +763,69 @@ export default {
       const lista = String(env.BOLD_CELULARES_PRUEBA || "").split(",").map(s => s.replace(/\D/g, "")).filter(Boolean);
       return lista.includes(str(cli.celular).replace(/\D/g, ""));
     }
+    // Cómo puede pagar este cliente y con qué descuento (%).
+    //   ahora:   descuento pagando en línea (null si no hay pago en línea para él)
+    //   despues: descuento enviando el pedido sin pagar (null si no puede)
+    function opcionesPago(cli) {
+      const bold = boldPermitido(cli);
+      const d = DESCUENTOS[nivelCliente(cli)];
+      return {
+        bold,
+        ahora: bold ? d.ahora : null,
+        // Sin pago en línea todos envían el pedido como antes (con o sin captura).
+        despues: !bold || esConfianza(cli) ? d.despues : null,
+      };
+    }
+
+    // Servicios completados y pagados del cliente (los que cuentan para el VIP).
+    async function contarServicios(cel) {
+      let n = 0;
+      for (const sv of Object.values(SERVICES)) {
+        const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM " + sv.table +
+          " WHERE celular = ? AND LOWER(COALESCE(pago, '')) = 'pagado' AND UPPER(COALESCE(estado, '')) IN ('EXITOSO', 'COMPLETADO', 'ENTREGADO')")
+          .bind(str(cel)).first();
+        n += (r && r.n) || 0;
+      }
+      return n;
+    }
+
+    // Si el cliente ya completó VIP_META servicios pagados, pasa a VIP solo (una vez) y se avisa.
+    async function revisarVip(cel) {
+      cel = str(cel);
+      if (!cel) return;
+      const c = await env.DB.prepare("SELECT * FROM clientes WHERE celular = ?").bind(cel).first();
+      if (!c || esVipCli(c) || Number(c.vip_bloqueado) === 1) return;
+      const n = await contarServicios(cel);
+      if (n < VIP_META) return;
+      const r = await env.DB.prepare("UPDATE clientes SET is_vip = 1, vip_desde = ? WHERE id = ? AND COALESCE(is_vip, 0) <> 1")
+        .bind(new Date().toISOString(), c.id).run();
+      if (!r.meta || !r.meta.changes) return;
+      enSegundoPlano((async () => {
+        await avisoTelegram("🎉 *NUEVO CLIENTE VIP*\n\n*Cliente:* " + (c.nombre || "") + "\n*Cel:* " + cel +
+          "\nCompletó " + n + " servicios pagados y pasó a VIP solo.");
+        await enviarPush(env, ADMIN_PUSH, { tipo: "admin_vip", cliente: c.nombre || "", servicios: String(n) });
+        await enviarPush(env, cel, { tipo: "vip" });
+      })());
+      return true;
+    }
+
+    // Lo que la app y la web saben de la cuenta: nombre, VIP y cuánto le falta para ser VIP.
+    // De paso revisa si ya le toca el VIP (así cuentan también los pedidos de antes).
+    async function cuentaCliente(cli) {
+      if (!esVipCli(cli) && await revisarVip(cli.celular)) cli.is_vip = 1;
+      return {
+        nombre: cli.nombre || "", is_vip: esVipCli(cli) ? 1 : 0,
+        servicios: await contarServicios(cli.celular), vip_meta: VIP_META,
+      };
+    }
+    // Revisa el VIP del dueño de un pedido sin hacer esperar a nadie.
+    function revisarVipDeOrden(sv, nro) {
+      enSegundoPlano((async () => {
+        const o = await env.DB.prepare("SELECT celular FROM " + sv.table + " WHERE numero_orden = ?").bind(str(nro)).first();
+        if (o && o.celular) await revisarVip(o.celular);
+      })());
+    }
+
     const boldHeaders = () => ({ "Authorization": "x-api-key " + str(env.BOLD_LLAVE_IDENTIDAD), "Content-Type": "application/json" });
     const VOLVER = { ORD: "https://registros.zonagsm.site/", ESIM: "https://esim.zonagsm.site/", RENT: "https://rentas.zonagsm.site/" };
 
@@ -831,6 +927,7 @@ export default {
       await env.DB.prepare("UPDATE cuentas_movimientos SET pagado = 'PAGADO' WHERE external_key = ?").bind(pref + ":" + nro).run();
 
       const entrega = pref === "ESIM" ? await entregarEsimAuto(nro) : null;
+      if (entrega && entrega.entregada) revisarVipDeOrden(sv, nro);
       const metodo = str(info.metodo).replace(/_/g, " ") || "Bold";
       const servicio = textoServicio(pref, o);
       let m = "✅ *PAGO CONFIRMADO (Bold)*\n\n*Orden N°:* " + nro + "\n*Cliente:* " + (o.nombre || "") + (Number(o.vip) ? " ⭐ VIP" : "") +
@@ -889,6 +986,7 @@ export default {
         if (!e.entregada) { if (e.motivo === "agotada") break; continue; }
         n++;
         if (o.celular) enSegundoPlano(enviarPush(env, o.celular, { tipo: "pedido", numero_orden: o.numero_orden }));
+        if (o.celular) enSegundoPlano(revisarVip(o.celular));
         enSegundoPlano(avisoTelegram("📲 *eSIM entregada sola* (estaba pagada esperando inventario)\n*Orden N°:* " + o.numero_orden));
       }
       return n;
@@ -924,22 +1022,28 @@ export default {
       if (!cli) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
       if (limitado("ord:" + ip, 30, 600000)) return json({ success: false, error: "Demasiadas solicitudes. Intenta en unos minutos." }, 429);
 
-      const esVip = Number(cli.is_vip) === 1;
+      const esVip = esVipCli(cli);
       const cantidad = parseInt(data.cantidad, 10) || 1;
       if (cantidad < 1 || cantidad > MAX_CANTIDAD) return json({ success: false, error: "Cantidad inválida (1 a " + MAX_CANTIDAD + ")." }, 400);
-      const calc = await calcularPrecio(pref, data, esVip, cantidad);
+
+      // Pago con Bold: el pedido queda esperando el pago y se confirma solo (webhook / consulta a Bold).
+      // Sin Bold: solo los clientes de confianza (o todos si el pago en línea está apagado) envían sin pagar.
+      const usarBold = str(data.metodo_pago).toLowerCase() === "bold";
+      const opc = opcionesPago(cli);
+      if (usarBold && !opc.bold) return json({ success: false, error: "El pago en línea no está disponible ahora." }, 400);
+      if (!usarBold && opc.despues === null) {
+        return json({ success: false, error: "Este pedido se paga en línea. Actualiza la página (o la app) e intenta de nuevo." }, 400);
+      }
+      if (usarBold) await prepararBold(env);
+      const descuento = usarBold ? opc.ahora : opc.despues;
+      const pagaDespues = !usarBold && opc.bold; // cliente de confianza que paga luego
+
+      const calc = await calcularPrecio(pref, data, descuento, cantidad);
       if (calc.error) return json({ success: false, error: calc.error }, 400);
       const precio = calc.precio;
       if (calc.duracion) data.duracion = calc.duracion;
       const numeroOrden = pref + "-" + rid();
       const nombre = limpio(cli.nombre || data.nombre);
-
-      // Pago con Bold: el pedido queda esperando el pago y se confirma solo (webhook / consulta a Bold).
-      const usarBold = str(data.metodo_pago).toLowerCase() === "bold";
-      if (usarBold) {
-        if (!boldPermitido(cli)) return json({ success: false, error: "El pago en línea no está disponible ahora." }, 400);
-        await prepararBold(env);
-      }
 
       let comprobante = null;
       if (!usarBold && data.comprobanteBase64) comprobante = (await subirImagen(data.comprobanteBase64)).url;
@@ -971,7 +1075,7 @@ export default {
           const l = await crearLinkBold(numeroOrden, precio, desc, str(data.volver));
           await env.DB.prepare("UPDATE " + sv.table + " SET bold_estado = 'PENDIENTE', bold_link = ?, bold_url = ? WHERE numero_orden = ?")
             .bind(l.link, l.url, numeroOrden).run();
-          return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip, pago_url: l.url });
+          return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip, descuento, pago_url: l.url });
         } catch (e) {
           console.error("Bold link:", e && e.message);
           await env.DB.prepare("DELETE FROM " + sv.table + " WHERE numero_orden = ?").bind(numeroOrden).run();
@@ -989,7 +1093,8 @@ export default {
 
       let m = "🚨 *NUEVA SOLICITUD (" + sv.origen + ")* 🚨\n\n*Orden N°:* " + numeroOrden +
         "\n*Cliente:* " + nombre + (esVip ? " ⭐ VIP" : "") + "\n*Cel:* " + cli.celular + "\n" + extra +
-        "*Total:* " + precio + (esVip ? " (VIP -5%)" : "") + "\n*Pago:* " + pago + "\n";
+        "*Total:* " + precio + (descuento ? " (-" + descuento + "%)" : "") + "\n*Pago:* " + pago +
+        (pagaDespues ? " (paga después)" : "") + "\n";
       if (comprobante) m += "*Comprobante:* [Ver Foto](" + comprobante + ")";
       await avisoTelegram(m, comprobante);
 
@@ -999,11 +1104,11 @@ export default {
         : str(data.tool) + " x" + cantidad;
       const tareaAdmin = enviarPush(env, ADMIN_PUSH, {
         tipo: "admin_pedido", seccion: pref, numero_orden: numeroOrden, servicio, cliente: nombre,
-        vip: esVip ? "1" : "0", precio, pago, comprobante: comprobante ? "1" : "0",
+        vip: esVip ? "1" : "0", precio, pago, comprobante: comprobante ? "1" : "0", despues: pagaDespues ? "1" : "0",
       }).catch(e => console.error("Push admin:", e));
       if (ctx && ctx.waitUntil) ctx.waitUntil(tareaAdmin);
 
-      return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip });
+      return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip, descuento });
     }
 
     // Avisa al cliente (push) que su pedido cambió, sin hacer esperar al admin.
@@ -1019,7 +1124,10 @@ export default {
     async function accionAdmin(action, data) {
       const r = await accionAdminSinAviso(action, data);
       const [pref, tipo] = ADMIN_ACTIONS[action];
-      if (tipo !== "delete" && r.status === 200) avisarCambio(SERVICES[pref], str(data.numero_orden));
+      if (tipo !== "delete" && r.status === 200) {
+        avisarCambio(SERVICES[pref], str(data.numero_orden));
+        revisarVipDeOrden(SERVICES[pref], str(data.numero_orden));
+      }
       return r;
     }
 
@@ -1246,8 +1354,16 @@ export default {
         if (action === "get_rate") return json({ success: true, rate: await tasaUsdCop(), margen_usd: RENTA_MARGEN_USD });
 
         // ¿Se puede pagar con Bold? (en modo pruebas solo los celulares de prueba)
+        // Con pin + celular también dice los descuentos de este cliente y su progreso al VIP.
         if (action === "get_pagos_config") {
           const cel = celular.replace(/\D/g, "");
+          if (pin) {
+            if (limitado("get:" + ip, 120, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429);
+            const cli = await clienteValido(pin, celular);
+            if (!cli) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
+            const cuenta = await cuentaCliente(cli);
+            return json({ success: true, modo: modo || "apagado", ...opcionesPago(cli), cliente: cuenta });
+          }
           return json({ success: true, bold: boldPermitido(cel ? { celular: cel } : null), modo: modo || "apagado" });
         }
 
@@ -1277,8 +1393,7 @@ export default {
           const cli = await clienteValido(pin, celular);
           if (!cli) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
           const { results } = await env.DB.prepare("SELECT * FROM " + porCliente[action] + " WHERE celular = ? ORDER BY id DESC").bind(cli.celular).all();
-          return json({ success: true, ordenes: results || [],
-                        cliente: { nombre: cli.nombre || "", is_vip: Number(cli.is_vip) === 1 ? 1 : 0 } });
+          return json({ success: true, ordenes: results || [], cliente: await cuentaCliente(cli) });
         }
 
         if (!esAdmin(null)) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
@@ -1288,7 +1403,22 @@ export default {
         const SIN_BOLD_PENDIENTE = " WHERE COALESCE(bold_estado, '') NOT IN ('PENDIENTE', 'RECHAZADO') ORDER BY id DESC";
         if (["get_orders", "get_esim_orders", "get_rental_orders"].includes(action)) { await prepararBold(env); enSegundoPlano(conciliarPendientes()); }
         if (action === "get_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes" + SIN_BOLD_PENDIENTE).all()).results });
-        if (action === "get_clients") return json({ success: true, clientes: (await env.DB.prepare("SELECT * FROM clientes ORDER BY id DESC").all()).results });
+        if (action === "get_clients") {
+          const clientes = (await env.DB.prepare("SELECT * FROM clientes ORDER BY id DESC").all()).results || [];
+          // Servicios completados y pagados de cada cliente (para el VIP automático)
+          const cuenta = {};
+          for (const sv of Object.values(SERVICES)) {
+            const { results } = await env.DB.prepare("SELECT celular, COUNT(*) AS n FROM " + sv.table +
+              " WHERE LOWER(COALESCE(pago, '')) = 'pagado' AND UPPER(COALESCE(estado, '')) IN ('EXITOSO', 'COMPLETADO', 'ENTREGADO') GROUP BY celular").all();
+            for (const r of results || []) cuenta[r.celular] = (cuenta[r.celular] || 0) + r.n;
+          }
+          for (const c of clientes) {
+            c.servicios = cuenta[c.celular] || 0;
+            c.pago_despues = Number(c.pago_despues) === 1 ? 1 : 0;
+            c.vip_bloqueado = Number(c.vip_bloqueado) === 1 ? 1 : 0;
+          }
+          return json({ success: true, clientes, vip_meta: VIP_META });
+        }
         if (action === "get_esim_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes_esim" + SIN_BOLD_PENDIENTE).all()).results });
         if (action === "get_rental_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes_rentas" + SIN_BOLD_PENDIENTE).all()).results || [] });
         if (action === "get_esim_inventario") {
@@ -1336,8 +1466,8 @@ export default {
           if (limitado("login:" + ip, 30, 600000)) return json({ success: false, error: "Demasiados intentos. Espera unos minutos." }, 429);
           const c = await clienteValido(data.pin, data.celular);
           if (!c) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
-          c.is_vip = Number(c.is_vip) === 1 ? 1 : 0;
-          return json({ success: true, cliente: c });
+          const cuenta = await cuentaCliente(c);
+          return json({ success: true, cliente: { ...c, ...cuenta } });
         }
         if (CREATE_ACTIONS[action]) return await crearOrden(CREATE_ACTIONS[action], data);
 
@@ -1412,8 +1542,18 @@ export default {
           const id = str(data.id);
           if (!id) return json({ success: false, error: "ID requerido" }, 400);
           const v = data.is_vip ? 1 : 0;
-          await env.DB.prepare("UPDATE clientes SET is_vip = ? WHERE id = ?").bind(v, id).run();
+          // Si el admin le quita el VIP, el sistema no se lo vuelve a dar solo (hasta que el admin lo active).
+          await env.DB.prepare("UPDATE clientes SET is_vip = ?, vip_bloqueado = ?, vip_desde = CASE WHEN ? = 1 THEN COALESCE(vip_desde, ?) ELSE vip_desde END WHERE id = ?")
+            .bind(v, v ? 0 : 1, v, new Date().toISOString(), id).run();
           return json({ success: true, id, is_vip: v });
+        }
+        // Cliente de confianza: puede enviar pedidos y pagarlos después
+        if (action === "toggle_pago_despues") {
+          const id = str(data.id);
+          if (!id) return json({ success: false, error: "ID requerido" }, 400);
+          const v = data.pago_despues ? 1 : 0;
+          await env.DB.prepare("UPDATE clientes SET pago_despues = ? WHERE id = ?").bind(v, id).run();
+          return json({ success: true, id, pago_despues: v });
         }
         if (action === "delete_client") {
           const borrado = await env.DB.prepare("SELECT celular FROM clientes WHERE id = ?").bind(str(data.id)).first();
@@ -1501,6 +1641,7 @@ export default {
               const p = c.pagado === "PAGADO" ? "Pagado" : "No Pagado";
               await env.DB.prepare("UPDATE " + SERVICES[m[1]].table + " SET pago = ? WHERE numero_orden = ?").bind(p, m[2]).run();
               avisarCambio(SERVICES[m[1]], m[2]);
+              revisarVipDeOrden(SERVICES[m[1]], m[2]);
             }
           }
           return json({ success: true });
