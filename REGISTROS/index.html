@@ -447,7 +447,7 @@
         <button id="claroBtnLineaDesactivada" type="button" class="claro-mode-btn" onclick="setClaroMode('linea')">Línea desactivada ($45.000)</button>
       </div>
 
-      <form onsubmit="sendImeiWa(event)">
+      <form id="imeiForm" onsubmit="sendImeiWa(event)">
 
         <!-- Cliente verificado: solo nombre + corona VIP (sesión de 5 h) -->
         <div id="zgVerifiedCard" class="verified-card" style="display: none;">
@@ -488,7 +488,7 @@
         </div>
 
         <!-- CANAL DE PAGO -->
-        <div class="pay-channel-box">
+        <div class="pay-channel-box" id="imeiPayBox">
           <p class="pay-channel-title">💳 Canales de Pago (Toca para copiar o ver QR):</p>
           <div class="pay-btns">
             <button type="button" class="pay-chip-btn" onclick="copyPayment('3226108075', 'Nequi')">Nequi: 3226108075 (Victor Ruiz)</button>
@@ -507,7 +507,7 @@
         </div>
 
         <!-- SUBIR COMPROBANTE -->
-        <div class="input-group" style="margin-top: 12px;">
+        <div class="input-group" id="imeiReceiptGroup" style="margin-top: 12px;">
           <label>Subir Comprobante de Pago:</label>
           <label id="receiptDropzone" for="receiptInput" class="receipt-dropzone">
             <span class="receipt-btn-pill">📷 Elegir foto</span>
@@ -529,7 +529,7 @@
           <div id="qrStatusMsg" class="qr-status-msg">Alinea el código de barras en el recuadro rectangular</div>
         </div>
 
-        <button type="submit" class="imei-send-btn">Enviar Solicitud</button>
+        <button type="submit" id="imeiSubmitBtn" class="imei-send-btn">Enviar Solicitud</button>
       </form>
 
     </div>
@@ -654,6 +654,7 @@
 
   <div id="toast" class="toast">Copiado</div>
 
+  <script src="https://zonagsm.site/js/bold-pago.js"></script>
   <script>
     const WORKER_URL = "https://telegram-zonagsm.zonagsm023.workers.dev";
     const PAYMENT_STATE_KEY = "zg_admin_payment_states";
@@ -770,6 +771,26 @@
       document.getElementById('zgVerifiedBadge').style.display = Number(isVip) === 1 ? 'flex' : 'none';
       document.getElementById('zgVerifiedCard').style.display = 'flex';
       document.getElementById('zgIdentityInputs').style.display = 'none';
+      zgbAjustar();
+    }
+
+    /* --- PAGO EN LÍNEA CON BOLD (js/bold-pago.js) --- */
+    function imeiTotalActual() {
+      const lista = Number(String(currentPrice || '').replace(/\D/g, '')) || 0;
+      return esSesionVip() ? Math.round(lista * 0.95) : lista;
+    }
+    function zgbOpciones() {
+      return {
+        form: document.getElementById('imeiForm'), submitBtn: document.getElementById('imeiSubmitBtn'),
+        ocultar: [document.getElementById('imeiPayBox'), document.getElementById('imeiReceiptGroup')],
+        esim: false, total: imeiTotalActual,
+      };
+    }
+    async function zgbAjustar() {
+      if (!window.ZGBold) return;
+      const s = obtenerSesionPinActiva();
+      const ok = await ZGBold.disponible(currentCelular || (s && s.celular) || '');
+      if (ok) ZGBold.prepararFormulario(zgbOpciones()); else ZGBold.restaurarFormulario(zgbOpciones());
     }
 
     function ocultarTarjetaCliente() {
@@ -839,6 +860,8 @@
     }
 
     window.addEventListener('DOMContentLoaded', () => {
+      // Volvió de pagar en Bold: muestra "Confirmando tu pago" hasta que se confirme
+      if (window.ZGBold) ZGBold.revisarRetorno({ textoHistorial: 'Consultar mis pedidos', alVerHistorial: (nro) => openClientPanel(nro) });
       cargarClientesDesdeNube();
       const sesion = obtenerSesionPinActiva();
       if (sesion) {
@@ -1380,6 +1403,7 @@
       } else {
         el.textContent = 'Valor: ' + currentPrice;
       }
+      if (window.ZGBold) ZGBold.actualizarBoton(zgbOpciones());
     }
 
     function openImeiBox(operatorName, logoSrc, fallbackText, bgClass, price, waitTime, isOnline) {
@@ -1422,6 +1446,7 @@
       updateImeiVisualState('');
 
       document.getElementById('imeiTitle').textContent = 'No Registro ' + operatorName;
+      zgbAjustar();
       actualizarPrecioRegistro();
       document.getElementById('imeiTime').textContent = 'Tiempo: ' + waitTime;
 
@@ -1530,6 +1555,15 @@
           precio: precioFinal,
           comprobanteBase64: receiptBase64
         };
+
+        // Pago en línea con Bold: crea el pedido y lleva a la pantalla de pago
+        if (window.ZGBold && ZGBold.activo(document.getElementById('imeiForm'))) {
+          boton.textContent = 'Abriendo el pago...';
+          delete datosParaEnviar.comprobanteBase64;
+          datosParaEnviar.action = 'create_order';
+          await ZGBold.pagar(datosParaEnviar);
+          return;
+        }
 
         boton.textContent = 'Enviando...';
 
@@ -1697,6 +1731,7 @@
                 <div><strong>IMEI:</strong> ${escapeHtml(o.imei)}</div>
                 <div><strong>Precio:</strong> ${escapeHtml(o.precio)}</div>
                 <div><strong>Pago:</strong> ${escapeHtml(estadoPago)}</div>
+                ${window.ZGBold ? ZGBold.extraHistorial(o) : ''}
                 <div style="font-size: 11px; color: #94a3b8; margin-top: 5px;">Solicitado el: ${escapeHtml(fecha)}</div>
               </div>
             </div>

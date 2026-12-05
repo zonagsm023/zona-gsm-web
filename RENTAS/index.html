@@ -330,7 +330,7 @@
         <button type="button" class="rent-close" onclick="closeRentBox()" aria-label="Cerrar">&times;</button>
       </div>
 
-      <form onsubmit="sendRentOrder(event)">
+      <form id="rentForm" onsubmit="sendRentOrder(event)">
         
         <!-- Cliente verificado: solo nombre + corona VIP (sesión de 5 h) -->
         <div id="zgVerifiedCard" class="verified-card" style="display: none;">
@@ -361,7 +361,7 @@
           <input id="rentQtyField" class="rent-qty-input" type="number" min="1" step="1" value="1" oninput="updateRentTotalPill()" required />
         </div>
 
-        <div class="pay-box">
+        <div class="pay-box" id="rentPayBox">
           <div class="pay-box-title">💳 Canales de Pago (Toca para copiar o ver QR):</div>
           <div class="pay-btns">
             <button type="button" class="pay-chip-btn" data-copy="3226108075" data-label="Nequi" onclick="copyFromAttr(this)">Nequi: 3226108075 (Victor Ruiz)</button>
@@ -379,7 +379,7 @@
           </div>
         </div>
 
-        <div class="input-group">
+        <div class="input-group" id="rentReceiptGroup">
           <label>Subir Comprobante de Pago:</label>
           <label id="rentReceiptDropzone" for="rentReceiptInput" class="receipt-dropzone">
             <span class="receipt-btn-pill">📷 Elegir foto</span>
@@ -491,6 +491,7 @@
 
   <div id="toast" class="toast">Copiado</div>
 
+  <script src="https://zonagsm.site/js/bold-pago.js"></script>
   <script>
     const WORKER_URL = "https://telegram-zonagsm.zonagsm023.workers.dev";
     const PIN_SESSION_KEY = "zg_rent_pin_session_v1";
@@ -736,6 +737,7 @@
       resetRentVerification();
 
       updateRentTotalPill();
+      zgbAjustar();
       document.getElementById("rentOverlay").classList.add("open");
       if (sesionActiva) {
         // Sesión abierta: mostrar de una vez el usuario y revalidar en la nube por detrás
@@ -755,6 +757,26 @@
       } else {
         pill.textContent = "Total: " + formatCop(totalCop) + " (" + formatUsd(totalUsd) + ")";
       }
+      if (window.ZGBold) ZGBold.actualizarBoton(zgbOpciones());
+    }
+
+    /* --- PAGO EN LÍNEA CON BOLD (js/bold-pago.js) --- */
+    function rentTotalActual() {
+      const qty = Math.max(1, parseInt(document.getElementById("rentQtyField").value, 10) || 1);
+      return Math.round(currentRentUnitCop * qty);
+    }
+    function zgbOpciones() {
+      return {
+        form: document.getElementById("rentForm"), submitBtn: document.getElementById("rentSubmitBtn"),
+        ocultar: [document.getElementById("rentPayBox"), document.getElementById("rentReceiptGroup")],
+        esim: false, total: rentTotalActual,
+      };
+    }
+    async function zgbAjustar() {
+      if (!window.ZGBold) return;
+      const s = obtenerSesionPinActiva();
+      const ok = await ZGBold.disponible(currentCelular || (s && s.celular) || "");
+      if (ok) ZGBold.prepararFormulario(zgbOpciones()); else ZGBold.restaurarFormulario(zgbOpciones());
     }
     // === FIN VIP total pill ===
 
@@ -765,6 +787,7 @@
       document.getElementById("zgVerifiedBadge").style.display = Number(isVip) === 1 ? "flex" : "none";
       document.getElementById("zgVerifiedCard").style.display = "flex";
       document.getElementById("zgIdentityInputs").style.display = "none";
+      zgbAjustar();
     }
 
     function ocultarTarjetaCliente() {
@@ -1074,6 +1097,16 @@
         const qty = Math.max(1, parseInt(document.getElementById("rentQtyField").value, 10) || 1);
         currentRentUnitCop = calcToolPriceCop(currentRentUnitUsd, Number(cliente.is_vip) === 1);
         const totalCop = formatCop(currentRentUnitCop * qty);
+
+        // Pago en línea con Bold: crea el pedido y lleva a la pantalla de pago
+        if (window.ZGBold && ZGBold.activo(document.getElementById("rentForm"))) {
+          btn.textContent = "Abriendo el pago...";
+          await ZGBold.pagar({
+            action: "create_rental_order", nombre: cliente.nombre, celular: cliente.celular, pin: currentPin,
+            tool: currentRentTool.name, duracion: currentRentTool.duration, cantidad: qty, precio: totalCop,
+          });
+          return;
+        }
         btn.textContent = "Enviando...";
 
         const res = await fetch(WORKER_URL, {
@@ -1220,6 +1253,7 @@
             <div class="client-order-details">
               <div><strong>Tool:</strong> ${escapeHtml(o.tool)} (${escapeHtml(o.duracion || "")} · ${escapeHtml(o.cantidad || 1)} und)</div>
               <div><strong>Total:</strong> ${escapeHtml(o.precio)}</div>
+              ${window.ZGBold ? ZGBold.extraHistorial(o) : ""}
               ${o.credenciales ? `
                 <div class="rent-access-box">
                   <div style="font-size:10.5px; font-weight:800; color:#047857; text-transform:uppercase;">Datos de acceso entregados</div>
@@ -1271,6 +1305,8 @@
     }
 
     window.addEventListener('DOMContentLoaded', () => {
+      // Volvió de pagar en Bold: muestra "Confirmando tu pago" hasta que se confirme
+      if (window.ZGBold) ZGBold.revisarRetorno({ textoHistorial: "Mis rentas", alVerHistorial: () => openRentClientPanel() });
       cargarClientesDesdeNube();
       renderToolsCatalog();
       updateDailyUsdRate();

@@ -1,9 +1,23 @@
-// Zona GSM — Worker v2.12 (seguro)
+// Zona GSM — Worker v3.0 (seguro)
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY / NVIDIA_API_KEY / GROQ_API_KEY (secretos, opcionales: IA de Cuentas)
 //   FCM_SERVICE_ACCOUNT (secreto, opcional: JSON de la cuenta de servicio de Firebase para avisos push)
 //   ALLOWED_ORIGINS (opcional, separados por coma)  |  Binding D1: DB
+//   Pagos con Bold (opcionales; sin ellos todo sigue como antes):
+//     BOLD_MODO = "pruebas" o "produccion"
+//     BOLD_LLAVE_IDENTIDAD (llave de identidad del Botón de pagos, del mismo modo)
+//     BOLD_LLAVE_SECRETA (secreto: llave secreta del mismo modo; valida los avisos del webhook)
+//     BOLD_CELULARES_PRUEBA (solo en modo pruebas: celulares que pueden pagar con Bold, separados por coma)
+//   Webhook de Bold (Panel de Bold > Integraciones > Webhooks): https://<este worker>/bold/webhook
+//
+// v3.0:
+//  - Pagos con Bold: el cliente paga en la pantalla de Bold (Nequi, PSE, Bancolombia, tarjeta) y el pago
+//    se confirma solo (webhook firmado + consulta directa a Bold). Nadie puede marcar "Pagado" desde afuera:
+//    los pedidos que llegan con captura quedan "No Pagado" hasta que el admin lo revise.
+//  - eSIM automática: inventario de eSIM (QR + número) que el admin carga; al confirmarse el pago de una
+//    eSIM (cantidad 1) se entrega sola. Si no hay, queda pagada y el admin la entrega como siempre.
+//  - Pedidos esperando pago de Bold no aparecen en Admin ni en Cuentas hasta que se pagan.
 //
 // v2.12:
 //  - IA de Cuentas: reglas exactas para las órdenes cortas (lo primero es el cliente, costo/venta, estado, pago)
@@ -169,6 +183,31 @@ let fcmAcceso = { token: "", exp: 0, proyecto: "" };
 let tablaPushLista = false;
 // Los teléfonos de la app Admin se guardan en push_tokens con este "celular" especial.
 const ADMIN_PUSH = "__admin__";
+
+// ---------- Pagos con Bold ----------
+const BOLD_API = "https://integrations.api.bold.co";
+let boldListo = false;
+async function prepararBold(env) {
+  if (boldListo) return;
+  for (const t of ["ordenes", "ordenes_esim", "ordenes_rentas"]) {
+    for (const col of ["bold_link TEXT", "bold_url TEXT", "bold_estado TEXT", "bold_pago TEXT", "bold_metodo TEXT"]) {
+      try { await env.DB.prepare("ALTER TABLE " + t + " ADD COLUMN " + col).run(); } catch (_) { /* ya existe */ }
+    }
+  }
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS esim_inventario (id INTEGER PRIMARY KEY AUTOINCREMENT,
+    operador TEXT NOT NULL, qr_url TEXT NOT NULL, numero TEXT, estado TEXT NOT NULL DEFAULT 'DISPONIBLE',
+    numero_orden TEXT, creado TEXT, entregado TEXT)`).run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_esim_inv ON esim_inventario (operador, estado)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS bold_eventos (id TEXT PRIMARY KEY, tipo TEXT, referencia TEXT, recibido TEXT)").run();
+  boldListo = true;
+}
+// "pruebas", "produccion" o "" (apagado)
+function modoBold(env) {
+  const m = String(env.BOLD_MODO || "").trim().toLowerCase();
+  if (!String(env.BOLD_LLAVE_IDENTIDAD || "").trim()) return "";
+  return m === "produccion" || m === "pruebas" ? m : "";
+}
+const opEsim = (v) => sinTildes(v).replace(/^E-?SIM\s+/, "");
 
 async function prepararTablaPush(env) {
   if (tablaPushLista) return;
@@ -671,6 +710,7 @@ export default {
         try { rows = (await env.DB.prepare("SELECT * FROM " + sv.table).all()).results || []; } catch (_) { continue; }
         for (const o of rows) {
           if (!o.numero_orden) continue;
+          if (o.bold_estado === "PENDIENTE" || o.bold_estado === "RECHAZADO") continue; // aún sin pagar en Bold
           const key = pref + ":" + o.numero_orden;
           if (eliminados.has(key)) continue;
           stmts.push(env.DB.prepare(sql).bind(
@@ -680,6 +720,201 @@ export default {
         }
       }
       for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+    }
+
+    // ---------- pagos con Bold ----------
+    const modo = modoBold(env);
+    function boldPermitido(cli) {
+      if (modo === "produccion") return true;
+      if (modo !== "pruebas" || !cli) return false;
+      const lista = String(env.BOLD_CELULARES_PRUEBA || "").split(",").map(s => s.replace(/\D/g, "")).filter(Boolean);
+      return lista.includes(str(cli.celular).replace(/\D/g, ""));
+    }
+    const boldHeaders = () => ({ "Authorization": "x-api-key " + str(env.BOLD_LLAVE_IDENTIDAD), "Content-Type": "application/json" });
+    const VOLVER = { ORD: "https://registros.zonagsm.site/", ESIM: "https://esim.zonagsm.site/", RENT: "https://rentas.zonagsm.site/" };
+
+    // Crea el link de pago de Bold del pedido. Bold devuelve al cliente a "volver" (solo páginas de zonagsm.site).
+    async function crearLinkBold(nro, precio, descripcion, volver) {
+      const pref = nro.split("-")[0];
+      let destino = VOLVER[pref] || "https://zonagsm.site/";
+      try {
+        const u = new URL(volver);
+        if (u.protocol === "https:" && (u.hostname === "zonagsm.site" || u.hostname.endsWith(".zonagsm.site"))) destino = u.origin + u.pathname;
+      } catch (_) {}
+      destino += "?pago=" + encodeURIComponent(nro);
+      const desc = descripcion.replace(/https?:\/\/\S+/g, "").slice(0, 100);
+      const r = await fetch(BOLD_API + "/online/link/v1", {
+        method: "POST", headers: boldHeaders(),
+        body: JSON.stringify({
+          amount_type: "CLOSE",
+          amount: { currency: "COP", total_amount: Math.round(precio), tip_amount: 0 },
+          reference: nro, description: desc.length >= 2 ? desc : "Pedido " + nro, callback_url: destino,
+        }),
+      });
+      const t = await r.text();
+      let d = null;
+      try { d = JSON.parse(t); } catch (_) {}
+      const p = d && (d.payload || d);
+      if (!r.ok || !p || !p.url) throw new Error("Bold " + r.status + ": " + t.slice(0, 300));
+      return { link: str(p.payment_link), url: str(p.url) };
+    }
+
+    async function consultarLinkBold(link) {
+      const r = await fetch(BOLD_API + "/online/link/v1/" + encodeURIComponent(link), { headers: boldHeaders() });
+      const t = await r.text();
+      let d = null;
+      try { d = JSON.parse(t); } catch (_) {}
+      if (!r.ok || !d) throw new Error("Bold consulta " + r.status + ": " + t.slice(0, 200));
+      return d.payload || d;
+    }
+
+    // Busca el pedido por número de orden o por el link de Bold (en las 3 secciones).
+    async function buscarOrdenBold(ref) {
+      ref = str(ref);
+      if (!ref) return null;
+      for (const [pref, sv] of Object.entries(SERVICES)) {
+        const o = await env.DB.prepare("SELECT * FROM " + sv.table + " WHERE numero_orden = ? OR bold_link = ?").bind(ref, ref).first();
+        if (o) return { pref, o };
+      }
+      return null;
+    }
+
+    function textoServicio(pref, o) {
+      return pref === "ORD" ? "NO REGISTRO " + str(o.operador)
+        : pref === "ESIM" ? "E-SIM " + opEsim(o.operador) + " x" + (o.cantidad || 1)
+        : str(o.tool) + " x" + (o.cantidad || 1);
+    }
+
+    // Entrega sola la siguiente eSIM del inventario (solo pedidos de 1 eSIM ya pagados).
+    async function entregarEsimAuto(nro) {
+      const o = await env.DB.prepare("SELECT * FROM ordenes_esim WHERE numero_orden = ?").bind(nro).first();
+      if (!o) return { entregada: false, motivo: "sin pedido" };
+      if (str(o.qr_url)) return { entregada: false, motivo: "ya entregada" };
+      if ((parseInt(o.cantidad, 10) || 1) !== 1) return { entregada: false, motivo: "cantidad" };
+      const op = opEsim(o.operador);
+      const item = await env.DB.prepare(`UPDATE esim_inventario SET estado = 'ENTREGADA', numero_orden = ?, entregado = ?
+        WHERE id = (SELECT id FROM esim_inventario WHERE operador = ? AND estado = 'DISPONIBLE' ORDER BY id LIMIT 1) RETURNING *`)
+        .bind(nro, new Date().toISOString(), op).first();
+      if (!item) return { entregada: false, motivo: "agotada", operador: op };
+      await env.DB.prepare("UPDATE ordenes_esim SET qr_url = ?, numero_esim = ?, estado = 'Exitoso' WHERE numero_orden = ?")
+        .bind(item.qr_url, item.numero || null, nro).run();
+      await env.DB.prepare("UPDATE cuentas_movimientos SET estado = 'EXITOSO' WHERE external_key = ?").bind("ESIM:" + nro).run();
+      const q = await env.DB.prepare("SELECT COUNT(*) AS n FROM esim_inventario WHERE operador = ? AND estado = 'DISPONIBLE'").bind(op).first();
+      return { entregada: true, operador: op, quedan: q ? q.n : 0 };
+    }
+
+    function enSegundoPlano(promesa) {
+      const p = promesa.catch(e => console.error("Segundo plano:", e));
+      if (ctx && ctx.waitUntil) ctx.waitUntil(p);
+    }
+
+    // Marca el pedido como pagado (una sola vez), lo anota en Cuentas, entrega la eSIM si hay y avisa.
+    async function confirmarPago(pref, nro, info) {
+      const sv = SERVICES[pref];
+      const o = await env.DB.prepare("SELECT * FROM " + sv.table + " WHERE numero_orden = ?").bind(nro).first();
+      if (!o || o.bold_estado === "APROBADO") return o;
+      if (info.sandbox && modo !== "pruebas") { console.error("Pago de prueba ignorado en producción:", nro); return o; }
+      if (num(info.total) > 0 && num(info.total) + 1 < num(o.precio)) {
+        await env.DB.prepare("UPDATE " + sv.table + " SET bold_estado = 'REVISAR' WHERE numero_orden = ?").bind(nro).run();
+        await avisoTelegram("⚠️ *Pago Bold por revisar*\n\n*Orden N°:* " + nro + "\nBold dice $" + num(info.total) + " pero el pedido es $" + num(o.precio) + ". No se entregó nada.");
+        return o;
+      }
+      const r = await env.DB.prepare("UPDATE " + sv.table + " SET pago = 'Pagado', bold_estado = 'APROBADO', bold_pago = ?, bold_metodo = ? WHERE numero_orden = ? AND COALESCE(bold_estado, '') <> 'APROBADO'")
+        .bind(str(info.pagoId) || null, str(info.metodo) || null, nro).run();
+      if (!r.meta || !r.meta.changes) return o; // otro aviso ya lo confirmó
+
+      await env.DB.prepare(`INSERT OR IGNORE INTO cuentas_movimientos
+        (id, external_key, origen, fecha, cliente, telefono, operador, detalle, costo, venta, moneda, usdt, estado, pagado)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'COP', 0, 'EN PROCESO', 'PAGADO')`).bind(
+        "CTA-" + nro, pref + ":" + nro, sv.origen, hoy(), o.nombre || "Sin nombre", o.celular || "",
+        sv.op(o), sv.det(o), num(o.precio)).run();
+      await env.DB.prepare("UPDATE cuentas_movimientos SET pagado = 'PAGADO' WHERE external_key = ?").bind(pref + ":" + nro).run();
+
+      const entrega = pref === "ESIM" ? await entregarEsimAuto(nro) : null;
+      const metodo = str(info.metodo).replace(/_/g, " ") || "Bold";
+      const servicio = textoServicio(pref, o);
+      let m = "✅ *PAGO CONFIRMADO (Bold)*\n\n*Orden N°:* " + nro + "\n*Cliente:* " + (o.nombre || "") + (Number(o.vip) ? " ⭐ VIP" : "") +
+        "\n*Cel:* " + (o.celular || "") + "\n*Servicio:* " + servicio + (o.imei ? "\n*IMEI:* " + o.imei : "") +
+        (o.sim_line ? "\n*Línea SIM:* " + o.sim_line : "") + "\n*Total:* " + o.precio + "\n*Pagó con:* " + metodo + "\n";
+      if (entrega && entrega.entregada) m += "\n📲 *eSIM entregada sola.* Quedan " + entrega.quedan + " " + entrega.operador + ".";
+      else if (entrega && entrega.motivo === "agotada") m += "\n⚠️ No hay eSIM " + entrega.operador + " en inventario: *entrégala tú*.";
+      else if (entrega && entrega.motivo === "cantidad") m += "\n⚠️ Son varias eSIM: *entrégalas tú*.";
+      else m += "\n👉 Ya está pagado: *procésalo*.";
+      enSegundoPlano((async () => {
+        await avisoTelegram(m);
+        await enviarPush(env, ADMIN_PUSH, {
+          tipo: "admin_pedido", seccion: pref, numero_orden: nro, servicio, cliente: o.nombre || "",
+          vip: "0", precio: o.precio, pago: "Pagado", comprobante: "0", bold: "1",
+          entregada: entrega && entrega.entregada ? "1" : "0",
+        });
+        if (o.celular) await enviarPush(env, o.celular, { tipo: "pedido", numero_orden: nro });
+      })());
+      return await env.DB.prepare("SELECT * FROM " + sv.table + " WHERE numero_orden = ?").bind(nro).first();
+    }
+
+    // Pregunta a Bold cómo va el link del pedido; si ya está pagado lo confirma.
+    async function revisarPagoOrden(pref, o) {
+      if (!o || o.bold_estado !== "PENDIENTE" || !o.bold_link || !modo) return o;
+      const l = await consultarLinkBold(o.bold_link);
+      const st = str(l.status).toUpperCase();
+      if (st === "PAID") {
+        return await confirmarPago(pref, o.numero_orden, { pagoId: l.transaction_id, metodo: l.payment_method, total: l.total, sandbox: !!l.is_sandbox });
+      }
+      if (st === "EXPIRED" || st === "CANCELLED") {
+        await env.DB.prepare("UPDATE " + SERVICES[pref].table + " SET bold_estado = 'RECHAZADO' WHERE numero_orden = ?").bind(o.numero_orden).run();
+        return { ...o, bold_estado: "RECHAZADO" };
+      }
+      return o;
+    }
+
+    // Por si un aviso de Bold no llegó: revisa los últimos pedidos que siguen esperando pago.
+    async function conciliarPendientes() {
+      if (!modo) return;
+      await prepararBold(env);
+      for (const [pref, sv] of Object.entries(SERVICES)) {
+        const { results } = await env.DB.prepare("SELECT * FROM " + sv.table + " WHERE bold_estado = 'PENDIENTE' ORDER BY id DESC LIMIT 5").all();
+        for (const o of results || []) {
+          try { await revisarPagoOrden(pref, o); } catch (e) { console.error("Conciliar", o.numero_orden, e && e.message); }
+        }
+      }
+    }
+
+    // Entrega eSIM pagadas que esperaban inventario (después de cargar nuevas).
+    async function entregarPendientesInventario(op) {
+      const { results } = await env.DB.prepare("SELECT numero_orden, operador, celular FROM ordenes_esim WHERE bold_estado = 'APROBADO' AND (qr_url IS NULL OR qr_url = '') ORDER BY id LIMIT 20").all();
+      let n = 0;
+      for (const o of results || []) {
+        if (opEsim(o.operador) !== op) continue;
+        const e = await entregarEsimAuto(o.numero_orden);
+        if (!e.entregada) { if (e.motivo === "agotada") break; continue; }
+        n++;
+        if (o.celular) enSegundoPlano(enviarPush(env, o.celular, { tipo: "pedido", numero_orden: o.numero_orden }));
+        enSegundoPlano(avisoTelegram("📲 *eSIM entregada sola* (estaba pagada esperando inventario)\n*Orden N°:* " + o.numero_orden));
+      }
+      return n;
+    }
+
+    // Aviso del webhook de Bold (ya validado). Se confirma preguntándole a Bold directamente.
+    async function procesarEventoBold(ev, firmaConSecreta) {
+      await prepararBold(env);
+      const d = ev && ev.data || {};
+      const tipo = str(ev && ev.type);
+      const ref = str(d.metadata && d.metadata.reference);
+      await env.DB.prepare("INSERT OR IGNORE INTO bold_eventos (id, tipo, referencia, recibido) VALUES (?, ?, ?, ?)")
+        .bind(str(ev && ev.id) || str(d.payment_id) || crypto.randomUUID(), tipo, ref, new Date().toISOString()).run();
+      if (tipo !== "SALE_APPROVED") return;
+      const hit = await buscarOrdenBold(ref);
+      if (!hit) { console.error("Bold: pago sin pedido", ref); return; }
+      const info = { pagoId: d.payment_id, metodo: d.payment_method, total: d.amount && d.amount.total, sandbox: false };
+      let ok = firmaConSecreta;
+      if (hit.o.bold_link) {
+        try {
+          const l = await consultarLinkBold(hit.o.bold_link);
+          info.sandbox = !!l.is_sandbox;
+          if (str(l.status).toUpperCase() === "PAID") { ok = true; if (l.total) info.total = l.total; }
+        } catch (e) { console.error("Bold consulta webhook:", e && e.message); }
+      }
+      if (ok) await confirmarPago(hit.pref, hit.o.numero_orden, info);
     }
 
     // ---------- crear orden (pública, solo clientes verificados) ----------
@@ -699,9 +934,17 @@ export default {
       const numeroOrden = pref + "-" + rid();
       const nombre = limpio(cli.nombre || data.nombre);
 
+      // Pago con Bold: el pedido queda esperando el pago y se confirma solo (webhook / consulta a Bold).
+      const usarBold = str(data.metodo_pago).toLowerCase() === "bold";
+      if (usarBold) {
+        if (!boldPermitido(cli)) return json({ success: false, error: "El pago en línea no está disponible ahora." }, 400);
+        await prepararBold(env);
+      }
+
       let comprobante = null;
-      if (data.comprobanteBase64) comprobante = (await subirImagen(data.comprobanteBase64)).url;
-      const pago = data.pago === "Pagado" || data.pago === "No Pagado" ? data.pago : (comprobante ? "Pagado" : "No Pagado");
+      if (!usarBold && data.comprobanteBase64) comprobante = (await subirImagen(data.comprobanteBase64)).url;
+      // Nadie se marca "Pagado" solo: con captura el admin la revisa; con Bold se confirma con Bold.
+      const pago = "No Pagado";
 
       let insert, extra;
       if (pref === "ORD") {
@@ -718,6 +961,23 @@ export default {
         extra = "*Tool:* " + str(data.tool) + (data.duracion ? " (" + str(data.duracion) + ")" : "") + "\n*Cantidad:* " + cantidad + "\n";
       }
       await insert.run();
+
+      if (usarBold) {
+        // Aún no se avisa al admin ni se anota en Cuentas: eso pasa cuando Bold confirma el pago.
+        const desc = (pref === "ORD" ? "No Registro " + str(data.operador)
+          : pref === "ESIM" ? "E-SIM " + opEsim(data.operador) + " x" + cantidad
+          : "Renta " + str(data.tool) + " x" + cantidad) + " · " + numeroOrden;
+        try {
+          const l = await crearLinkBold(numeroOrden, precio, desc, str(data.volver));
+          await env.DB.prepare("UPDATE " + sv.table + " SET bold_estado = 'PENDIENTE', bold_link = ?, bold_url = ? WHERE numero_orden = ?")
+            .bind(l.link, l.url, numeroOrden).run();
+          return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip, pago_url: l.url });
+        } catch (e) {
+          console.error("Bold link:", e && e.message);
+          await env.DB.prepare("DELETE FROM " + sv.table + " WHERE numero_orden = ?").bind(numeroOrden).run();
+          return json({ success: false, error: "No se pudo abrir el pago en línea. Intenta de nuevo en un momento." }, 502);
+        }
+      }
 
       const fila = { numero_orden: numeroOrden, imei: str(data.imei), cantidad, duracion: str(data.duracion),
                      operador: str(data.operador), tool: str(data.tool) };
@@ -952,6 +1212,31 @@ export default {
 
     // =====================================================================
     try {
+      // ------------------------ Webhook de Bold ------------------------
+      if (url.pathname.replace(/\/+$/, "") === "/bold/webhook") {
+        if (request.method !== "POST") return new Response("ok");
+        const raw = new Uint8Array(await request.arrayBuffer());
+        // Firma: HMAC-SHA256 (hex) del cuerpo en base64, con la llave secreta (en pruebas Bold firma con llave vacía).
+        let b = "";
+        for (let i = 0; i < raw.length; i += 8192) b += String.fromCharCode.apply(null, raw.subarray(i, i + 8192));
+        const cuerpo64 = btoa(b);
+        const firma = str(request.headers.get("x-bold-signature")).toLowerCase();
+        const hmac = async (llave) => {
+          const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(llave), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+          const s = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(cuerpo64)));
+          return Array.from(s, x => x.toString(16).padStart(2, "0")).join("");
+        };
+        const iguales = (a, c) => { if (a.length !== c.length) return false; let x = 0; for (let i = 0; i < a.length; i++) x |= a.charCodeAt(i) ^ c.charCodeAt(i); return x === 0; };
+        const secreta = str(env.BOLD_LLAVE_SECRETA);
+        const conSecreta = !!secreta && !!firma && iguales(firma, await hmac(secreta));
+        const deprueba = modo === "pruebas" && !!firma && iguales(firma, await hmac(""));
+        if (!conSecreta && !deprueba) return new Response("Invalid signature", { status: 400 });
+        let ev = null;
+        try { ev = JSON.parse(new TextDecoder().decode(raw)); } catch (_) { return new Response("JSON inválido", { status: 400 }); }
+        enSegundoPlano(procesarEventoBold(ev, conSecreta));
+        return new Response("ok");
+      }
+
       // ---------------------------- GET ----------------------------
       if (request.method === "GET") {
         const action = url.searchParams.get("action") || "get_orders";
@@ -959,6 +1244,32 @@ export default {
         const celular = str(url.searchParams.get("celular"));
 
         if (action === "get_rate") return json({ success: true, rate: await tasaUsdCop(), margen_usd: RENTA_MARGEN_USD });
+
+        // ¿Se puede pagar con Bold? (en modo pruebas solo los celulares de prueba)
+        if (action === "get_pagos_config") {
+          const cel = celular.replace(/\D/g, "");
+          return json({ success: true, bold: boldPermitido(cel ? { celular: cel } : null), modo: modo || "apagado" });
+        }
+
+        // La página/app pregunta cómo va el pago de su pedido (y si ya llegó la eSIM)
+        if (action === "bold_estado") {
+          if (limitado("bold:" + ip, 120, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429);
+          const cli = await clienteValido(pin, celular);
+          if (!cli) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
+          await prepararBold(env);
+          const nro = str(url.searchParams.get("numero_orden"));
+          const pref = nro.split("-")[0];
+          if (!SERVICES[pref]) return json({ success: false, error: "Pedido no encontrado." }, 404);
+          let o = await env.DB.prepare("SELECT * FROM " + SERVICES[pref].table + " WHERE numero_orden = ? AND celular = ?").bind(nro, cli.celular).first();
+          if (!o) return json({ success: false, error: "Pedido no encontrado." }, 404);
+          try { o = await revisarPagoOrden(pref, o); } catch (e) { console.error("bold_estado:", e && e.message); }
+          return json({ success: true, orden: {
+            numero_orden: o.numero_orden, precio: o.precio, pago: o.pago, estado: o.estado,
+            bold_estado: o.bold_estado || "", bold_url: o.bold_estado === "PENDIENTE" ? o.bold_url || "" : "",
+            bold_metodo: o.bold_metodo || "", operador: o.operador || "", cantidad: o.cantidad || 1,
+            qr_url: o.qr_url || "", numero_esim: o.numero_esim || "", credenciales: o.credenciales || "",
+          } });
+        }
 
         const porCliente = { get_client_orders: "ordenes", get_client_esim_orders: "ordenes_esim", get_client_rental_orders: "ordenes_rentas" };
         if (porCliente[action]) {
@@ -973,10 +1284,23 @@ export default {
         if (!esAdmin(null)) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
 
         if (action === "admin_check") return json({ success: true });
-        if (action === "get_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes ORDER BY id DESC").all()).results });
+        // Pedidos que aún esperan el pago de Bold (o lo abandonaron) no se muestran al admin.
+        const SIN_BOLD_PENDIENTE = " WHERE COALESCE(bold_estado, '') NOT IN ('PENDIENTE', 'RECHAZADO') ORDER BY id DESC";
+        if (["get_orders", "get_esim_orders", "get_rental_orders"].includes(action)) { await prepararBold(env); enSegundoPlano(conciliarPendientes()); }
+        if (action === "get_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes" + SIN_BOLD_PENDIENTE).all()).results });
         if (action === "get_clients") return json({ success: true, clientes: (await env.DB.prepare("SELECT * FROM clientes ORDER BY id DESC").all()).results });
-        if (action === "get_esim_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes_esim ORDER BY id DESC").all()).results });
-        if (action === "get_rental_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes_rentas ORDER BY id DESC").all()).results || [] });
+        if (action === "get_esim_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes_esim" + SIN_BOLD_PENDIENTE).all()).results });
+        if (action === "get_rental_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes_rentas" + SIN_BOLD_PENDIENTE).all()).results || [] });
+        if (action === "get_esim_inventario") {
+          await prepararBold(env);
+          const { results: disp } = await env.DB.prepare("SELECT id, operador, numero, qr_url, creado FROM esim_inventario WHERE estado = 'DISPONIBLE' ORDER BY id").all();
+          const { results: ent } = await env.DB.prepare("SELECT id, operador, numero, numero_orden, entregado FROM esim_inventario WHERE estado = 'ENTREGADA' ORDER BY entregado DESC LIMIT 30").all();
+          const conteo = {};
+          for (const op of Object.keys(PRECIOS_ESIM)) conteo[op] = 0;
+          for (const x of disp || []) conteo[x.operador] = (conteo[x.operador] || 0) + 1;
+          const { results: espera } = await env.DB.prepare("SELECT numero_orden, operador, cantidad, nombre FROM ordenes_esim WHERE bold_estado = 'APROBADO' AND (qr_url IS NULL OR qr_url = '') ORDER BY id").all();
+          return json({ success: true, conteo, disponibles: disp || [], entregadas: ent || [], esperando: espera || [], modo: modo || "apagado" });
+        }
         if (action === "get_cuentas_data") {
           await prepararCuentas(env);
           await sincronizarCuentas();
@@ -1038,6 +1362,31 @@ export default {
         if (!esAdmin(data)) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
 
         if (ADMIN_ACTIONS[action]) return await accionAdmin(action, data);
+
+        // Inventario de eSIM para la entrega automática
+        if (action === "add_esim_inventario") {
+          await prepararBold(env);
+          const op = opEsim(data.operador);
+          if (!(op in PRECIOS_ESIM)) return json({ success: false, error: "Operador no reconocido." }, 400);
+          let qr = null;
+          if (data.qrBase64) {
+            const s = await subirImagen(data.qrBase64);
+            if (!s.url) return json({ success: false, error: s.error || "No se pudo subir el QR." }, 502);
+            qr = s.url;
+          } else qr = /^https:\/\//.test(str(data.qr_url)) ? str(data.qr_url) : null;
+          if (!qr) return json({ success: false, error: "Falta la foto del QR." }, 400);
+          const numero = limpio(data.numero) || null;
+          await env.DB.prepare("INSERT INTO esim_inventario (operador, qr_url, numero, estado, creado) VALUES (?, ?, ?, 'DISPONIBLE', ?)")
+            .bind(op, qr, numero, new Date().toISOString()).run();
+          const entregadas = await entregarPendientesInventario(op);
+          const q = await env.DB.prepare("SELECT COUNT(*) AS n FROM esim_inventario WHERE operador = ? AND estado = 'DISPONIBLE'").bind(op).first();
+          return json({ success: true, operador: op, disponibles: q ? q.n : 0, entregadas_pendientes: entregadas });
+        }
+        if (action === "delete_esim_inventario") {
+          await prepararBold(env);
+          const r = await env.DB.prepare("DELETE FROM esim_inventario WHERE id = ? AND estado = 'DISPONIBLE'").bind(parseInt(data.id, 10) || 0).run();
+          return json({ success: !!(r.meta && r.meta.changes), error: r.meta && r.meta.changes ? undefined : "No se encontró (o ya se entregó)." });
+        }
 
         // La app Admin guarda aquí su "dirección" de notificaciones para enterarse de cada pedido nuevo
         if (action === "register_admin_push" || action === "unregister_admin_push") {

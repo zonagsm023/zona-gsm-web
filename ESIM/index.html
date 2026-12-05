@@ -401,7 +401,7 @@
         <button type="button" class="esim-close" onclick="closeEsimBox()" aria-label="Cerrar">&times;</button>
       </div>
 
-      <form onsubmit="sendEsimOrder(event)">
+      <form id="esimForm" onsubmit="sendEsimOrder(event)">
         <!-- Cliente verificado: solo nombre + corona VIP (sesión de 5 h) -->
         <div id="zgVerifiedCard" class="verified-card" style="display: none;">
           <div class="verified-info">
@@ -431,7 +431,7 @@
           <input id="esimQtyField" class="esim-qty-input" type="number" min="1" step="1" value="1" oninput="updateEsimTotalPill()" required />
         </div>
 
-        <div class="pay-box">
+        <div class="pay-box" id="esimPayBox">
           <div class="pay-box-title">💳 Canales de Pago (Toca para copiar o ver QR):</div>
           <div class="pay-btns">
             <button type="button" class="pay-chip-btn" data-copy="3226108075" data-label="Nequi" onclick="copyFromAttr(this)">Nequi: 3226108075 (Victor Ruiz)</button>
@@ -449,7 +449,7 @@
           </div>
         </div>
 
-        <div class="input-group">
+        <div class="input-group" id="esimReceiptGroup">
           <label>Subir Comprobante de Pago:</label>
           <label id="esimReceiptDropzone" for="esimReceiptInput" class="receipt-dropzone">
             <span class="receipt-btn-pill">📷 Elegir foto</span>
@@ -577,6 +577,7 @@
 
   <div id="toast" class="toast">Copiado</div>
 
+  <script src="https://zonagsm.site/js/bold-pago.js"></script>
   <script>
     const WORKER_URL = "https://telegram-zonagsm.zonagsm023.workers.dev";
     const PIN_SESSION_KEY = "zg_esim_pin_session_v1";
@@ -676,6 +677,27 @@
       document.getElementById("zgVerifiedBadge").style.display = Number(isVip) === 1 ? "flex" : "none";
       document.getElementById("zgVerifiedCard").style.display = "flex";
       document.getElementById("zgIdentityInputs").style.display = "none";
+      zgbAjustar();
+    }
+
+    /* --- PAGO EN LÍNEA CON BOLD (js/bold-pago.js) --- */
+    function esimTotalActual() {
+      const qty = Math.max(1, parseInt(document.getElementById("esimQtyField").value, 10) || 1);
+      const total = currentEsimUnitPrice * qty;
+      return esSesionVip() ? Math.round(total * 0.95) : total;
+    }
+    function zgbOpciones() {
+      return {
+        form: document.getElementById("esimForm"), submitBtn: document.getElementById("esimSubmitBtn"),
+        ocultar: [document.getElementById("esimPayBox"), document.getElementById("esimReceiptGroup")],
+        esim: true, total: esimTotalActual,
+      };
+    }
+    async function zgbAjustar() {
+      if (!window.ZGBold) return;
+      const s = obtenerSesionPinActiva();
+      const ok = await ZGBold.disponible(currentCelular || (s && s.celular) || "");
+      if (ok) ZGBold.prepararFormulario(zgbOpciones()); else ZGBold.restaurarFormulario(zgbOpciones());
     }
 
     function ocultarTarjetaCliente() {
@@ -721,6 +743,8 @@
     }
 
     window.addEventListener("DOMContentLoaded", () => {
+      // Volvió de pagar en Bold: muestra "Confirmando tu pago" hasta que se confirme
+      if (window.ZGBold) ZGBold.revisarRetorno({ textoHistorial: "Consultar mis E-SIM y QR", alVerHistorial: (nro) => openEsimClientPanel(nro) });
       cargarClientesDesdeNube();
       const sesion = obtenerSesionPinActiva();
       if (sesion) {
@@ -747,6 +771,7 @@
       } else {
         pill.textContent = "Total: " + formatCOP(total);
       }
+      if (window.ZGBold) ZGBold.actualizarBoton(zgbOpciones());
     }
 
     function openPayQrModal(type) {
@@ -1079,6 +1104,7 @@
 
       updateEsimTotalPill();
       ocultarTarjetaCliente();
+      zgbAjustar();
       document.getElementById("esimOverlay").classList.add("open");
       if (sesionActiva) {
         // Sesión abierta: mostrar de una vez el usuario y revalidar en la nube por detrás
@@ -1131,6 +1157,16 @@
         const totalLista = currentEsimUnitPrice * qty;
         const totalFinal = Number(cliente.is_vip) === 1 ? Math.round(totalLista * 0.95) : totalLista;
         const totalFormatted = formatCOP(totalFinal);
+
+        // Pago en línea con Bold: crea el pedido y lleva a la pantalla de pago
+        if (window.ZGBold && ZGBold.activo(document.getElementById("esimForm"))) {
+          btn.textContent = "Abriendo el pago...";
+          await ZGBold.pagar({
+            action: "create_esim_order", nombre: cliente.nombre, celular: cliente.celular, pin: currentPin,
+            operador: currentEsimName, cantidad: qty, precio: totalFormatted,
+          });
+          return;
+        }
         btn.textContent = "Enviando...";
 
         const res = await fetch(WORKER_URL, {
@@ -1385,6 +1421,7 @@
             <div class="client-order-details">
               <div><strong>Operador:</strong> ${escapeHtml(o.operador)} (${escapeHtml(o.cantidad || 1)} und)</div>
               <div><strong>Total:</strong> ${escapeHtml(o.precio)}</div>
+              ${window.ZGBold ? ZGBold.extraHistorial(o) : ""}
               ${o.numero_esim ? `<div><strong>Número QR:</strong> <span style="font-family:monospace; font-weight:800; color:#065f46;">${escapeHtml(o.numero_esim)}</span></div>` : ""}
               ${linkManual && !esQrGuardado(linkManual) ? `<div><strong>Enlace:</strong> <span style="font-family:monospace; font-size:11.5px; color:#0f172a; word-break:break-all;">${escapeHtml(linkManual)}</span></div>` : ""}
               ${entregaLista ? `<div class="esim-ready-tag">📲 E-SIM lista — Toca para abrir QR, enlace y número</div>` : `<div style="font-size:11px; color:#64748b; margin-top:4px;">Toca para ver detalle de la orden</div>`}
