@@ -1,7 +1,7 @@
 {
-  "version": "1.5.0",
-  "notas": "La app se actualiza sola: cuando haya una versión nueva te avisa y la instala sin Play Store",
-  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/app-v1.5.0/zona-gsm.apk",
-  "bytes": 73681222,
-  "fecha": "2026-12-04T22:09:01Z"
+  "version": "1.6.0",
+  "notas": "Paga con Bold (tarjeta, PSE, Nequi o Bancolombia) sin enviar comprobante: el pago se confirma solo y la eSIM llega al instante",
+  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/app-v1.6.0/zona-gsm.apk",
+  "bytes": 73763258,
+  "fecha": "2026-12-05T16:29:04Z"
 }
