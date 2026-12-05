@@ -9,7 +9,7 @@
  */
 (function () {
   "use strict";
-  var PIXEL_ID = ""; // ← número del píxel de Meta (Administrador de eventos). Vacío = sin píxel.
+  var PIXEL_ID = "1696193255205505"; // ← número del píxel de Meta (Administrador de eventos). Vacío = sin píxel.
 
   var DIAS = 30;
   var dominio = /(^|\.)zonagsm\.site$/.test(location.hostname) ? "; domain=.zonagsm.site" : "";
