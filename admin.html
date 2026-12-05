@@ -201,6 +201,18 @@
       <button class="tab-btn" id="tab-rentals-btn" onclick="showTab('rentals')">Órdenes Rentas</button>
       <button class="tab-btn" id="tab-clients-btn" onclick="showTab('clients')">Clientes</button>
       <button class="tab-btn" id="tab-inventario-btn" onclick="showTab('inventario')">Inventario E-SIM</button>
+      <button class="tab-btn" id="tab-publicidad-btn" onclick="showTab('publicidad')">Publicidad</button>
+    </div>
+
+    <!-- Publicidad: de qué anuncio o link llegó cada cliente y cada venta -->
+    <div id="view-publicidad" class="hidden">
+      <div style="background:#fff;border:1px solid #cbd5e1;padding:15px;display:flex;flex-direction:column;gap:12px;">
+        <div style="font-weight:800;font-size:15px;">¿De dónde vienen las ventas?</div>
+        <div style="font-size:12.5px;color:#475569;line-height:1.5;">Cada anuncio lleva su link con <b>?ref=</b> (ej. <code>https://registros.zonagsm.site/?ref=fb-imei</code>). Aquí ves cuántos clientes nuevos, pedidos y ventas pagadas trajo cada uno. Solo cuenta a quienes entraron por un link con ref.</div>
+        <div class="table-container"><table><thead><tr><th>FUENTE</th><th>CLIENTES NUEVOS</th><th>PEDIDOS</th><th>PAGADOS</th><th>VENTAS PAGADAS</th></tr></thead>
+          <tbody id="pubTabla"><tr><td colspan="5" style="text-align:center;padding:16px;">Cargando...</td></tr></tbody></table></div>
+        <button type="button" class="btn-refresh" style="max-width:200px;" onclick="cargarPublicidad()">Actualizar</button>
+      </div>
     </div>
 
     <!-- Inventario de eSIM: se entregan solas cuando Bold confirma el pago -->
@@ -728,6 +740,25 @@
       document.getElementById('tab-inventario-btn').classList.toggle('active', tabName === 'inventario');
       document.getElementById('view-inventario').classList.toggle('hidden', tabName !== 'inventario');
       if (tabName === 'inventario') cargarInventario();
+      document.getElementById('tab-publicidad-btn').classList.toggle('active', tabName === 'publicidad');
+      document.getElementById('view-publicidad').classList.toggle('hidden', tabName !== 'publicidad');
+      if (tabName === 'publicidad') cargarPublicidad();
+    }
+
+    // ---- Publicidad (fuente de cada cliente y pedido) ----
+    async function cargarPublicidad() {
+      const tb = document.getElementById('pubTabla');
+      try {
+        const d = await adminGet('get_fuentes');
+        if (!d.success) throw new Error(d.error || 'Actualiza el Worker a la v3.2');
+        const filas = d.fuentes || [];
+        tb.innerHTML = filas.length ? filas.map(f =>
+          `<tr><td style="font-weight:800;">${esc(f.fuente)}</td><td>${f.clientes}</td><td>${f.pedidos}</td><td>${f.pagados}</td>
+           <td style="font-weight:800;color:#15803d;">$${Number(f.ventas || 0).toLocaleString('es-CO')}</td></tr>`).join('')
+          : '<tr><td colspan="5" style="text-align:center;padding:16px;color:#64748b;">Todavía no hay clientes ni pedidos que llegaran por un anuncio.</td></tr>';
+      } catch (e) {
+        tb.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:16px;color:#dc2626;">${esc(e.message || 'No se pudo cargar')}</td></tr>`;
+      }
     }
 
     // ---- Inventario de eSIM ----

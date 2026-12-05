@@ -1,4 +1,4 @@
-// Zona GSM — Worker v3.1 (seguro)
+// Zona GSM — Worker v3.2 (seguro)
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY / NVIDIA_API_KEY / GROQ_API_KEY (secretos, opcionales: IA de Cuentas)
@@ -10,6 +10,10 @@
 //     BOLD_LLAVE_SECRETA (secreto: llave secreta del mismo modo; valida los avisos del webhook)
 //     BOLD_CELULARES_PRUEBA (solo en modo pruebas: celulares que pueden pagar con Bold, separados por coma)
 //   Webhook de Bold (Panel de Bold > Integraciones > Webhooks): https://<este worker>/bold/webhook
+//
+// v3.2:
+//  - Medición de publicidad: cada cliente y cada pedido guardan "fuente" (de qué anuncio o link llegó, ej. fb-imei).
+//    Sale en los avisos de Telegram y en get_fuentes (admin): clientes, pedidos, pagados y ventas por fuente.
 //
 // v3.1:
 //  - Precios por cómo paga el cliente (tabla DESCUENTOS). Cliente normal: precio completo y solo paga en línea.
@@ -152,6 +156,10 @@ async function prepararClientes(env) {
   if (clientesListos) return;
   for (const col of ["pago_despues INTEGER DEFAULT 0", "vip_bloqueado INTEGER DEFAULT 0", "vip_desde TEXT"]) {
     try { await env.DB.prepare("ALTER TABLE clientes ADD COLUMN " + col).run(); } catch (_) { /* ya existe */ }
+  }
+  // v3.2: de dónde llegó cada cliente y cada pedido (publicidad)
+  for (const t of ["clientes", "ordenes", "ordenes_esim", "ordenes_rentas"]) {
+    try { await env.DB.prepare("ALTER TABLE " + t + " ADD COLUMN fuente TEXT").run(); } catch (_) { /* ya existe */ }
   }
   clientesListos = true;
 }
@@ -640,6 +648,8 @@ export default {
       return Number.isFinite(n) ? n : 0;
     };
     const str = (v) => String(v == null ? "" : v).trim();
+    // Fuente de publicidad: solo letras, números, guion y guion bajo (máx. 40)
+    const fuenteDe = (v) => str(v).toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40);
     const limpio = (v) => str(v).replace(/[<>"`\\]/g, "").slice(0, 120);
     const hoy = () => new Date().toISOString().slice(0, 10);
     const rid = () => Math.random().toString(36).slice(2, 6).toUpperCase();
@@ -932,7 +942,7 @@ export default {
       const servicio = textoServicio(pref, o);
       let m = "✅ *PAGO CONFIRMADO (Bold)*\n\n*Orden N°:* " + nro + "\n*Cliente:* " + (o.nombre || "") + (Number(o.vip) ? " ⭐ VIP" : "") +
         "\n*Cel:* " + (o.celular || "") + "\n*Servicio:* " + servicio + (o.imei ? "\n*IMEI:* " + o.imei : "") +
-        (o.sim_line ? "\n*Línea SIM:* " + o.sim_line : "") + "\n*Total:* " + o.precio + "\n*Pagó con:* " + metodo + "\n";
+        (o.sim_line ? "\n*Línea SIM:* " + o.sim_line : "") + "\n*Total:* " + o.precio + "\n*Pagó con:* " + metodo + "\n" + (o.fuente ? "*Vino de:* " + o.fuente + "\n" : "");
       if (entrega && entrega.entregada) m += "\n📲 *eSIM entregada sola.* Quedan " + entrega.quedan + " " + entrega.operador + ".";
       else if (entrega && entrega.motivo === "agotada") m += "\n⚠️ No hay eSIM " + entrega.operador + " en inventario: *entrégala tú*.";
       else if (entrega && entrega.motivo === "cantidad") m += "\n⚠️ Son varias eSIM: *entrégalas tú*.";
@@ -1065,6 +1075,8 @@ export default {
         extra = "*Tool:* " + str(data.tool) + (data.duracion ? " (" + str(data.duracion) + ")" : "") + "\n*Cantidad:* " + cantidad + "\n";
       }
       await insert.run();
+      const fuente = fuenteDe(data.fuente);
+      if (fuente) await env.DB.prepare("UPDATE " + sv.table + " SET fuente = ? WHERE numero_orden = ?").bind(fuente, numeroOrden).run();
 
       if (usarBold) {
         // Aún no se avisa al admin ni se anota en Cuentas: eso pasa cuando Bold confirma el pago.
@@ -1094,7 +1106,7 @@ export default {
       let m = "🚨 *NUEVA SOLICITUD (" + sv.origen + ")* 🚨\n\n*Orden N°:* " + numeroOrden +
         "\n*Cliente:* " + nombre + (esVip ? " ⭐ VIP" : "") + "\n*Cel:* " + cli.celular + "\n" + extra +
         "*Total:* " + precio + (descuento ? " (-" + descuento + "%)" : "") + "\n*Pago:* " + pago +
-        (pagaDespues ? " (paga después)" : "") + "\n";
+        (pagaDespues ? " (paga después)" : "") + "\n" + (fuente ? "*Vino de:* " + fuente + "\n" : "");
       if (comprobante) m += "*Comprobante:* [Ver Foto](" + comprobante + ")";
       await avisoTelegram(m, comprobante);
 
@@ -1419,6 +1431,24 @@ export default {
           }
           return json({ success: true, clientes, vip_meta: VIP_META });
         }
+        if (action === "get_fuentes") {
+          // Publicidad: por cada fuente, clientes nuevos, pedidos, pedidos pagados y ventas pagadas
+          const res = {};
+          const fila = (f) => res[f] || (res[f] = { fuente: f, clientes: 0, pedidos: 0, pagados: 0, ventas: 0 });
+          const { results: cs } = await env.DB.prepare("SELECT fuente, COUNT(*) AS n FROM clientes WHERE COALESCE(fuente, '') <> '' GROUP BY fuente").all();
+          for (const r of cs || []) fila(r.fuente).clientes += r.n;
+          await prepararBold(env);
+          for (const sv of Object.values(SERVICES)) {
+            const { results } = await env.DB.prepare("SELECT fuente, pago, bold_estado, precio FROM " + sv.table + " WHERE COALESCE(fuente, '') <> ''").all();
+            for (const o of results || []) {
+              if (o.bold_estado === "PENDIENTE" || o.bold_estado === "RECHAZADO") continue;
+              const x = fila(o.fuente);
+              x.pedidos++;
+              if (str(o.pago).toLowerCase() === "pagado") { x.pagados++; x.ventas += num(o.precio); }
+            }
+          }
+          return json({ success: true, fuentes: Object.values(res).sort((a, b) => b.ventas - a.ventas || b.clientes - a.clientes) });
+        }
         if (action === "get_esim_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes_esim" + SIN_BOLD_PENDIENTE).all()).results });
         if (action === "get_rental_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes_rentas" + SIN_BOLD_PENDIENTE).all()).results || [] });
         if (action === "get_esim_inventario") {
@@ -1455,6 +1485,8 @@ export default {
           const existe = await env.DB.prepare("SELECT id FROM clientes WHERE pin = ? OR celular = ?").bind(pin, cel).first();
           if (existe) return json({ success: false, error: "El PIN o el celular ya están registrados." }, 400);
           await env.DB.prepare("INSERT INTO clientes (pin, celular, nombre) VALUES (?, ?, ?)").bind(pin, cel, nombre).run();
+          const fuente = fuenteDe(data.fuente);
+          if (fuente) await env.DB.prepare("UPDATE clientes SET fuente = ? WHERE celular = ?").bind(fuente, cel).run();
           return json({ success: true });
         }
         if (action === "pin_exists") {

@@ -320,6 +320,7 @@
   }
 
   function pantallaAprobado(x, o) {
+    if (window.ZGMedir) window.ZGMedir.compra(x);
     var metodo = String(x.bold_metodo || "").replace(/_/g, " ").toLowerCase();
     metodo = metodo ? " · " + metodo.charAt(0).toUpperCase() + metodo.slice(1) : "";
     var html = '<div class="zgb-verde"><div class="zgb-check">✓</div><div><div style="font-size:15px;font-weight:900;color:#065f46">Pago confirmado</div>' +
