@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Vuelve a la app — Zona GSM</title>
+  <link rel="icon" href="/logo_favicon.jpg">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    body { min-height: 100vh; background: #f1f5f9; color: #0f172a; display: flex; align-items: center; justify-content: center; padding: 24px; }
+    .card { background: #fff; border-radius: 22px; padding: 30px 24px; max-width: 380px; width: 100%; text-align: center; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08); }
+    .icono { width: 82px; height: 82px; border-radius: 50%; background: #dcfce7; color: #16a34a; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; font-size: 44px; font-weight: 800; }
+    h1 { font-size: 23px; font-weight: 800; }
+    p { color: #475569; font-size: 15px; line-height: 1.5; margin-top: 10px; }
+    .paso { background: #eff6ff; border: 1.5px solid #bfdbfe; border-radius: 14px; padding: 14px; margin-top: 18px; font-size: 14px; color: #1e3a8a; font-weight: 600; }
+    [hidden] { display: none !important; }
+    .orden { display: inline-block; margin-top: 14px; background: #f1f5f9; border-radius: 999px; padding: 6px 14px; font-weight: 800; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icono">↩</div>
+    <h1>Vuelve a la app</h1>
+    <div class="orden" id="orden" hidden></div>
+    <p>Ya saliste de la página de pago de Bold.</p>
+    <div class="paso">Cierra esta ventana (la <b>X</b> de arriba) y vuelve a la app <b>Zona GSM</b>: ahí verás si tu pago quedó aprobado y cómo sigue tu pedido.</div>
+  </div>
+  <script>
+    (function () {
+      var n = (new URLSearchParams(location.search).get("pago") || "").trim();
+      if (/^[A-Z]+-[A-Z0-9]+$/.test(n)) { var e = document.getElementById("orden"); e.textContent = "Orden " + n; e.hidden = false; }
+    })();
+  </script>
+</body>
+</html>
