@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Revisar iPhone gratis por IMEI — Zona GSM</title>
+  <meta name="description" content="Revisa un iPhone gratis con el IMEI: operador, bandas, país y fecha de compra, blacklist, Buscar mi iPhone y fraude." />
+  <link rel="canonical" href="https://zonagsm.site/IPHONE/" />
+  <link rel="icon" type="image/jpeg" href="/logo_favicon.jpg?v=4" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Revisar iPhone gratis — Zona GSM" />
+  <meta property="og:description" content="Operador, bandas, blacklist y Buscar mi iPhone con solo el IMEI." />
+  <meta property="og:url" content="https://zonagsm.site/IPHONE/" />
+  <meta property="og:image" content="https://zonagsm.site/logo_favicon.jpg?v=4" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    body { min-height: 100vh; background: linear-gradient(180deg, #eef3f8 0%, #e4ebf2 100%); display: flex; justify-content: center; align-items: flex-start; padding: 0 0 48px; color: #111827; overflow-x: hidden; }
+    .container { width: 100%; max-width: 460px; background: #f4f7fa; border-radius: 0 0 28px 28px; padding: 0 0 32px; box-shadow: 0 12px 35px rgba(15, 23, 42, 0.08); text-align: center; overflow: hidden; }
+    .cover-area { height: 155px; background: linear-gradient(135deg, #8a0f33 0%, #c81d4e 55%, #e62e62 100%); position: relative; }
+    .top-nav { position: absolute; top: 14px; left: 0; right: 0; display: flex; justify-content: center; gap: 6px; padding: 0 10px; z-index: 10; flex-wrap: wrap; }
+    .nav-pill { padding: 6px 11px; border-radius: 999px; font-size: 11px; font-weight: 700; text-decoration: none; color: #ffffff; background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.25); }
+    .nav-pill:hover { background: rgba(255, 255, 255, 0.26); }
+    .nav-pill.active { background: #ffffff; color: #8a0f33; border-color: #ffffff; }
+    .mountain-divider { position: absolute; bottom: -1px; left: 0; width: 100%; height: 36px; fill: #f4f7fa; display: block; }
+    .avatar { width: 114px; height: 114px; border-radius: 50%; margin: -68px auto 14px; background: #ffffff; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12); position: relative; z-index: 11; overflow: hidden; }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    h1 { font-size: 24px; font-weight: 800; color: #0f172a; margin-bottom: 8px; }
+    .bio { font-size: 14px; line-height: 1.45; color: #334155; max-width: 340px; margin: 0 auto 14px; padding: 0 10px; }
+    .estado { display: inline-block; border-radius: 999px; padding: 5px 14px; font-size: 12px; font-weight: 800; margin-bottom: 18px; background: #e2e8f0; color: #334155; }
+    .estado.on { background: #d1fae5; color: #065f46; } .estado.off { background: #fee2e2; color: #991b1b; }
+    .caja { background: #ffffff; border-radius: 20px; padding: 18px; margin: 0 18px 16px; border: 1px solid #eef2f6; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05); text-align: left; }
+    [hidden] { display: none !important; }
+    label { display: block; font-size: 13px; font-weight: 700; color: #334155; margin-bottom: 6px; }
+    input { width: 100%; font-size: 18px; padding: 13px 14px; border: 1.5px solid #cbd5e1; border-radius: 12px; color: #0f172a; background: #ffffff; }
+    input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #f59fb8; outline-offset: 1px; }
+    .ayuda { font-size: 12.5px; color: #475569; margin: 7px 0 14px; }
+    .boton { width: 100%; min-height: 48px; border: 0; border-radius: 14px; background: #c81d4e; color: #ffffff; font-size: 15px; font-weight: 800; cursor: pointer; }
+    .boton:hover { background: #a8173f; } .boton:disabled { background: #94a3b8; cursor: default; }
+    .mensaje { font-size: 14px; font-weight: 600; line-height: 1.45; color: #991b1b; margin-top: 12px; } .mensaje:empty { display: none; } .mensaje.espera { color: #334155; }
+    .titulo { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+    h2 { font-size: 16px; font-weight: 800; color: #0f172a; }
+    .copiar { border: 0; border-radius: 999px; background: #0f172a; color: #ffffff; font-size: 12.5px; font-weight: 800; padding: 9px 14px; cursor: pointer; white-space: nowrap; }
+    pre { font: 13px/1.55 Consolas, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; background: #f1f5f9; color: #0f172a; border-radius: 12px; padding: 13px; }
+    dl div { display: flex; justify-content: space-between; align-items: center; gap: 14px; border-top: 1px solid #e2e8f0; padding: 10px 0; font-size: 14px; }
+    dt { color: #475569; } dd { font-weight: 700; text-align: right; overflow-wrap: anywhere; color: #0f172a; }
+    dd.v, dd.r { border-radius: 999px; padding: 3px 11px; font-size: 13px; } dd.v { background: #d1fae5; color: #065f46; } dd.r { background: #fee2e2; color: #991b1b; } dd.n { color: #64748b; font-weight: 600; }
+    .firma { font-size: 13px; font-weight: 800; color: #8a0f33; border-top: 1px solid #e2e8f0; padding-top: 12px; }
+  </style>
+  <script src="https://zonagsm.site/js/medir.js?v=2"></script>
+</head>
+<body>
+  <main class="container">
+    <div class="cover-area">
+      <nav class="top-nav">
+        <a class="nav-pill" href="https://zonagsm.site/">Inicio</a>
+        <a class="nav-pill active" href="/IPHONE/" aria-current="page">Revisar iPhone</a>
+        <a class="nav-pill" href="https://pagos.zonagsm.site/">Pagos</a>
+        <a class="nav-pill" href="https://registros.zonagsm.site/">No Registros</a>
+        <a class="nav-pill" href="https://esim.zonagsm.site/">E-SIM</a>
+        <a class="nav-pill" href="https://rentas.zonagsm.site/">Renta de Tool</a>
+      </nav>
+      <svg class="mountain-divider" viewBox="0 0 1440 120" preserveAspectRatio="none" aria-hidden="true"><path d="M0,75 Q720,0 1440,75 L1440,120 L0,120 Z"></path></svg>
+    </div>
+    <div class="avatar"><img src="/logo_favicon.jpg?v=4" alt="Zona GSM" /></div>
+    <h1>Revisar iPhone gratis</h1>
+    <p class="bio">Operador, bandas, país y fecha de compra, blacklist, Buscar mi iPhone y fraude.</p>
+    <span id="estado" class="estado" role="status">Conectando...</span>
+
+    <form id="forma" class="caja" hidden>
+      <label for="imei">IMEI del iPhone</label>
+      <input id="imei" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="15 números" required />
+      <p class="ayuda">Marca *#06# en el equipo para verlo.</p>
+      <button id="enviar" class="boton">Revisar gratis</button>
+      <p id="mensaje" class="mensaje" role="alert"></p>
+    </form>
+    <div id="cerrado" class="caja" hidden><h2>Servicio OFFLINE</h2><p class="ayuda">El check gratis no está disponible en este momento. Vuelve a intentarlo más tarde.</p></div>
+
+    <div id="resultado" hidden>
+      <section class="caja"><div class="titulo"><h2>Check completo</h2><button type="button" class="copiar" data-copia="log">Copiar todo</button></div><pre id="log"></pre></section>
+      <section class="caja"><div class="titulo"><h2>Resumen</h2><button type="button" class="copiar" data-copia="resumen">Copiar resumen</button></div><dl id="resumen"></dl><p class="firma">ZonaGSM SERVER</p></section>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var API = (location.hostname === "localhost" ? "http://localhost:8787" : "https://server.zonagsm.site") + "/api/web-check";
+      var $ = function (id) { return document.getElementById(id); }, copias = {}, ocupado = false;
+      var espera = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+
+      function estado(abierto) {
+        $("estado").textContent = abierto ? "● ONLINE · GRATIS" : "● OFFLINE";
+        $("estado").className = "estado " + (abierto ? "on" : "off");
+        $("forma").hidden = !abierto; $("cerrado").hidden = abierto;
+      }
+      async function mirar() {
+        if (ocupado) return;
+        try { var d = await (await fetch(API, { cache: "no-store" })).json(); if (!ocupado) estado(d.abierto === true); } catch (e) { if (!ocupado) estado(false); }
+      }
+      function decir(t, esperando) { $("mensaje").textContent = t; $("mensaje").className = "mensaje" + (esperando ? " espera" : ""); }
+
+      function mostrar(d) {
+        copias.log = d.texto;
+        copias.resumen = d.resumen.map(function (x) { return x.nombre + ": " + x.valor; }).join("\n") + "\n\nZonaGSM SERVER";
+        $("log").textContent = d.texto;
+        $("resumen").replaceChildren.apply($("resumen"), d.resumen.map(function (x) {
+          var f = document.createElement("div"), n = document.createElement("dt"), v = document.createElement("dd");
+          n.textContent = x.nombre; v.textContent = x.valor; v.className = x.falta ? "n" : x.color; f.append(n, v); return f;
+        }));
+        $("resultado").hidden = false;
+        $("resultado").scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+
+      $("forma").addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        if (ocupado) return;
+        ocupado = true; $("enviar").disabled = true; $("resultado").hidden = true;
+        decir("Consultando. Puede tardar unos segundos.", true);
+        try {
+          var r = await (await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ imei: $("imei").value }) })).json();
+          if (!r.ok) { if (r.abierto === false) estado(false); decir(r.error); return; }
+          for (var i = 0; i < 45; i++) {
+            await espera(i ? 4000 : 1000);
+            var d;
+            try { d = await (await fetch(API + "?id=" + encodeURIComponent(r.id), { cache: "no-store" })).json(); } catch (e) { continue; }
+            if (d.estado === "EXITOSO") { decir(""); mostrar(d); return; }
+            if (d.estado === "RECHAZADO") { decir("No se encontró información de ese IMEI. Revísalo e intenta de nuevo."); return; }
+          }
+          decir("El check está demorado. Intenta de nuevo en unos minutos.");
+        } catch (e) { decir("No hay conexión con el servicio. Intenta de nuevo."); } finally { ocupado = false; $("enviar").disabled = false; }
+      });
+
+      document.addEventListener("click", async function (ev) {
+        var b = ev.target.closest("[data-copia]"); if (!b) return;
+        var antes = b.dataset.antes || (b.dataset.antes = b.textContent), bien = true;
+        try { await navigator.clipboard.writeText(copias[b.dataset.copia]); } catch (e) {
+          var t = document.createElement("textarea"); t.value = copias[b.dataset.copia]; t.style.position = "fixed"; t.style.left = "-9999px";
+          document.body.appendChild(t); t.select(); bien = document.execCommand("copy"); t.remove();
+        }
+        b.textContent = bien ? "Copiado ✓" : "No se pudo copiar";
+        setTimeout(function () { b.textContent = antes; }, 1600);
+      });
+      mirar(); setInterval(mirar, 60000);
+    })();
+  </script>
+</body>
+</html>

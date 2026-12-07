@@ -377,13 +377,6 @@
         <div class="pay-box" id="rentPayBox">
           <div class="pay-box-title">💳 Canales de Pago (Toca para copiar o ver QR):</div>
           <div class="pay-btns">
-            <button type="button" class="pay-chip-btn" data-copy="3226108075" data-label="Nequi" onclick="copyFromAttr(this)">Nequi: 3226108075 (Victor Ruiz)</button>
-            <button type="button" class="pay-qr-mini-btn" onclick="openPayQrModal('nequi')">
-              <svg width="13" height="13"><use href="#icon-qr"/></svg>
-              <span>QR Nequi</span>
-            </button>
-          </div>
-          <div class="pay-btns" style="margin-top: 6px;">
             <button type="button" class="pay-chip-btn" data-copy="@NEQUIVIC7388" data-label="Llave" onclick="copyFromAttr(this)">Llave: @NEQUIVIC7388 (Victor Ruiz)</button>
             <button type="button" class="pay-qr-mini-btn" onclick="openPayQrModal('llave')">
               <svg width="13" height="13"><use href="#icon-qr"/></svg>
@@ -430,9 +423,9 @@
         <button type="button" class="rent-close" onclick="closePayQrModal()" aria-label="Cerrar">&times;</button>
       </div>
       <div class="pay-qr-modal-img">
-        <img id="payQrModalImg" src="nequiqr.png" alt="QR de Pago" />
+        <img id="payQrModalImg" src="llaveqr.png" alt="QR de Pago" />
       </div>
-      <p id="payQrModalDesc" style="font-size: 12px; color: #475569; margin-bottom: 10px;">Victor Ruiz · Nequi 3226108075</p>
+      <p id="payQrModalDesc" style="font-size: 12px; color: #475569; margin-bottom: 10px;">Victor Ruiz · Llave @NEQUIVIC7388</p>
       <button type="button" id="payQrCopyBtn" class="rent-send-btn" onclick="copyCurrentPayQrData()">Copiar dato</button>
     </div>
   </div>
@@ -510,7 +503,6 @@
     const WORKER_URL = "https://telegram-zonagsm.zonagsm023.workers.dev";
     const PIN_SESSION_KEY = "zg_rent_pin_session_v1";
     const SESSION_DURATION_MS = 5 * 60 * 60 * 1000; // 5 horas (compartida)
-    const NEQUI_NUMBER = "3226108075";
     const NEQUI_KEY = "@NEQUIVIC7388";
 
     const MARGIN_USD = 2.50;
@@ -525,7 +517,7 @@
     let currentPin = "";
     let currentCelular = "";
     let receiptBase64 = null;
-    let currentPayQrType = "nequi";
+    let currentPayQrType = 'llave';
 
     let rentPollingInterval = null;
     let activeClientPin = "";
@@ -858,31 +850,23 @@
     function closeRentOutside(e) { if (e.target.id === "rentOverlay") closeRentBox(); }
 
     function openPayQrModal(type) {
-      currentPayQrType = type === "llave" ? "llave" : "nequi";
+      currentPayQrType = 'llave';
       const img = document.getElementById("payQrModalImg");
       const title = document.getElementById("payQrModalTitle");
       const desc = document.getElementById("payQrModalDesc");
       const copyBtn = document.getElementById("payQrCopyBtn");
 
-      if (currentPayQrType === "llave") {
-        title.textContent = "QR Llave · " + NEQUI_KEY;
-        img.src = "llaveqr.png";
-        desc.textContent = "Victor Ruiz · Llave " + NEQUI_KEY;
-        copyBtn.textContent = "Copiar " + NEQUI_KEY;
-      } else {
-        title.textContent = "QR Nequi · " + NEQUI_NUMBER;
-        img.src = "nequiqr.png";
-        desc.textContent = "Victor Ruiz · Nequi " + NEQUI_NUMBER;
-        copyBtn.textContent = "Copiar " + NEQUI_NUMBER;
-      }
+      title.textContent = "QR Llave · " + NEQUI_KEY;
+      img.src = "llaveqr.png";
+      desc.textContent = "Victor Ruiz · Llave " + NEQUI_KEY;
+      copyBtn.textContent = "Copiar " + NEQUI_KEY;
       document.getElementById("payQrOverlay").classList.add("open");
     }
 
     function closePayQrModal() { document.getElementById("payQrOverlay").classList.remove("open"); }
     function closePayQrOutside(e) { if (e.target.id === "payQrOverlay") closePayQrModal(); }
     function copyCurrentPayQrData() {
-      if (currentPayQrType === "llave") copyText(NEQUI_KEY, "Llave");
-      else copyText(NEQUI_NUMBER, "Nequi");
+      copyText(NEQUI_KEY, 'Llave');
     }
 
     async function cargarClientesDesdeNube() { /* ya no se descarga la lista de clientes */ }
