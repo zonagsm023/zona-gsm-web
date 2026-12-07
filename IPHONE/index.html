@@ -148,10 +148,16 @@
         var u = String((10 - n % 10) % 10);
         return s.length === 15 && s[14] !== u ? { mal: "Hay un número mal escrito. Revisa el IMEI." } : { imei: s.slice(0, 14) + u, digito: u };
       }
-      function verImei() {
-        var x = $("imei"), solo = x.value.replace(/\D/g, "").slice(0, 15);
-        if (x.value !== solo) x.value = solo; // al pegar se quitan espacios y guiones
+      var largo = 0, pegado = "";
+      function verImei(ev) {
+        // Se escriben 14. Si pegan los 15 (de golpe), el último se comprueba antes de quitarlo.
+        var x = $("imei"), todo = x.value.replace(/\D/g, ""), solo = todo.slice(0, 14), pego = todo.length >= 15 && largo !== 14;
+        if (ev) pegado = "";
+        if (x.value !== solo) x.value = solo;
+        largo = solo.length;
         var m = leerImei(), a = $("ayudaImei");
+        if (pego && (todo.length > 15 || todo[14] !== m.digito)) pegado = todo.length > 15 ? "Pegaste más de 15 números. Revisa el IMEI." : "El IMEI que pegaste tiene un número mal. Revísalo.";
+        if (pegado) m = { mal: pegado };
         $("cajaImei").className = "imei" + (m.imei ? " bien" : m.mal ? " mal" : "");
         $("digito").textContent = m.digito || "–";
         a.className = "ayuda" + (m.imei ? " bien" : m.mal ? " mal" : "");

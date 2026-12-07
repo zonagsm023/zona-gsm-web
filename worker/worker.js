@@ -204,8 +204,9 @@ async function alzas(env) {
   return r;
 }
 // Devuelve { precio, duracion? } calculado en el servidor, o { error }. pct = descuento en %.
-async function calcularPrecio(env, pref, data, pct, cantidad) {
+async function calcularPrecio(env, pref, data, pct, cantidad, conAlza = true) {
   const sube = (await alzas(env))[pref];
+  if (!conAlza) for (const n in sube) sube[n] = 0;
   if (pref === "ORD") {
     let op = sinTildes(data.operador).replace(/^NO REGISTRO\s+/, "");
     if (op === "EXITO") op = "MOVIL EXITO";
@@ -1124,8 +1125,11 @@ async function atender(request, env, ctx, interno) {
 
       const calc = await calcularPrecio(env, pref, data, descuento, cantidad);
       if (calc.error) return json({ success: false, error: calc.error }, 400);
-      // La app trae los precios fijos: si este subió, no se le cobra algo distinto a lo que vio.
-      if (calc.alza && !okOrigin) return json({ success: false, error: "El precio de este servicio subió. Haz el pedido en " + VOLVER[pref].replace("https://", "").replace("/", "") + " para ver el precio nuevo." }, 409);
+      // La app trae los precios fijos. Si la subida es pequeña se le respeta el precio que vio; si es grande, se le manda a la web.
+      let enApp = null;
+      if (calc.alza && !okOrigin) { const a = await calcularPrecio(env, pref, data, descuento, cantidad, false); if (a.precio >= calc.precio * 0.85) enApp = a; }
+      if (enApp) calc.precio = enApp.precio;
+      else if (calc.alza && !okOrigin) return json({ success: false, error: "El precio de este servicio subió. Haz el pedido en " + VOLVER[pref].replace("https://", "").replace("/", "") + " para ver el precio nuevo." }, 409);
       const precio = calc.precio;
       if (calc.duracion) data.duracion = calc.duracion;
       const numeroOrden = pref + "-" + rid();
