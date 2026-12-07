@@ -46,6 +46,9 @@
     dd.v, dd.r { border-radius: 999px; padding: 3px 11px; font-size: 13px; } dd.v { background: #d1fae5; color: #065f46; } dd.r { background: #fee2e2; color: #991b1b; } dd.n { color: #64748b; font-weight: 600; }
     .imei { display: grid; grid-template-columns: 1fr 54px; gap: 8px; } .imei input { font-variant-numeric: tabular-nums; min-width: 0; }
     .imei output { display: grid; place-items: center; background: #0f172a; color: #ffffff; border-radius: 12px; font-size: 20px; font-weight: 800; }
+    .imei input, .imei output { transition: border-color .2s, box-shadow .2s, background .2s; }
+    .imei.bien input { border-color: #10b981; box-shadow: 0 0 0 4px rgba(16, 185, 129, .18); outline: none; } .imei.bien output { background: #059669; }
+    .imei.mal input { border-color: #dc2626; box-shadow: 0 0 0 4px rgba(220, 38, 38, .14); outline: none; }
     .ayuda.bien { color: #065f46; font-weight: 700; } .ayuda.mal { color: #991b1b; font-weight: 700; }
     .fila { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
     .sesion { font-size: 14px; color: #334155; margin-bottom: 12px; } .sesion b { color: #0f172a; }
@@ -77,7 +80,7 @@
 
     <form id="forma" class="caja" hidden>
       <label for="imei">IMEI del iPhone</label>
-      <div class="imei"><input id="imei" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="Primeros 14 números" aria-describedby="ayudaImei" required /><output id="digito" for="imei" aria-label="Último número">–</output></div>
+      <div class="imei" id="cajaImei"><input id="imei" inputmode="numeric" autocomplete="off" placeholder="Primeros 14 números" aria-describedby="ayudaImei" required /><output id="digito" for="imei" aria-label="Último número">–</output></div>
       <p class="ayuda" id="ayudaImei" aria-live="polite">Marca *#06#. El último número se calcula solo.</p>
       <button id="enviar" class="boton">Revisar gratis</button>
       <p id="mensaje" class="mensaje" role="alert"></p>
@@ -146,7 +149,10 @@
         return s.length === 15 && s[14] !== u ? { mal: "Hay un número mal escrito. Revisa el IMEI." } : { imei: s.slice(0, 14) + u, digito: u };
       }
       function verImei() {
+        var x = $("imei"), solo = x.value.replace(/\D/g, "").slice(0, 15);
+        if (x.value !== solo) x.value = solo; // al pegar se quitan espacios y guiones
         var m = leerImei(), a = $("ayudaImei");
+        $("cajaImei").className = "imei" + (m.imei ? " bien" : m.mal ? " mal" : "");
         $("digito").textContent = m.digito || "–";
         a.className = "ayuda" + (m.imei ? " bien" : m.mal ? " mal" : "");
         a.textContent = m.imei ? "IMEI completo: " + m.imei : m.mal || (m.falta ? (m.falta === 1 ? "Falta 1 número." : "Faltan " + m.falta + " números.") : "Marca *#06#. El último número se calcula solo.");
