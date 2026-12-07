@@ -44,6 +44,9 @@
     dl div { display: flex; justify-content: space-between; align-items: center; gap: 14px; border-top: 1px solid #e2e8f0; padding: 10px 0; font-size: 14px; }
     dt { color: #475569; } dd { font-weight: 700; text-align: right; overflow-wrap: anywhere; color: #0f172a; }
     dd.v, dd.r { border-radius: 999px; padding: 3px 11px; font-size: 13px; } dd.v { background: #d1fae5; color: #065f46; } dd.r { background: #fee2e2; color: #991b1b; } dd.n { color: #64748b; font-weight: 600; }
+    .imei { display: grid; grid-template-columns: 1fr 54px; gap: 8px; } .imei input { font-variant-numeric: tabular-nums; min-width: 0; }
+    .imei output { display: grid; place-items: center; background: #0f172a; color: #ffffff; border-radius: 12px; font-size: 20px; font-weight: 800; }
+    .ayuda.bien { color: #065f46; font-weight: 700; } .ayuda.mal { color: #991b1b; font-weight: 700; }
     .fila { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
     .sesion { font-size: 14px; color: #334155; margin-bottom: 12px; } .sesion b { color: #0f172a; }
     .enlace { border: 0; background: none; color: #8a0f33; font-size: 14px; font-weight: 800; text-decoration: underline; cursor: pointer; padding: 10px 0; }
@@ -74,8 +77,8 @@
 
     <form id="forma" class="caja" hidden>
       <label for="imei">IMEI del iPhone</label>
-      <input id="imei" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="15 números" required />
-      <p class="ayuda">Marca *#06# en el equipo para verlo.</p>
+      <div class="imei"><input id="imei" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="Primeros 14 números" aria-describedby="ayudaImei" required /><output id="digito" for="imei" aria-label="Último número">–</output></div>
+      <p class="ayuda" id="ayudaImei" aria-live="polite">Marca *#06#. El último número se calcula solo.</p>
       <button id="enviar" class="boton">Revisar gratis</button>
       <p id="mensaje" class="mensaje" role="alert"></p>
     </form>
@@ -129,6 +132,27 @@
         $("resultado").hidden = false;
         $("resultado").scrollIntoView({ behavior: "smooth", block: "start" });
       }
+
+      // Último número del IMEI (Luhn) a partir de los primeros 14.
+      function leerImei() {
+        var s = $("imei").value.replace(/[\s.\-\/]/g, "");
+        if (!s) return {};
+        if (/\D/.test(s)) return { mal: "El IMEI solo lleva números." };
+        if (s.length < 14) return { falta: 14 - s.length };
+        if (s.length > 15 || /^0+$/.test(s)) return { mal: "Ese IMEI no es válido: son 15 números." };
+        var n = 0;
+        for (var i = 0; i < 14; i++) { var d = +s[i]; if (i % 2) { d *= 2; if (d > 9) d -= 9; } n += d; }
+        var u = String((10 - n % 10) % 10);
+        return s.length === 15 && s[14] !== u ? { mal: "Hay un número mal escrito. Revisa el IMEI." } : { imei: s.slice(0, 14) + u, digito: u };
+      }
+      function verImei() {
+        var m = leerImei(), a = $("ayudaImei");
+        $("digito").textContent = m.digito || "–";
+        a.className = "ayuda" + (m.imei ? " bien" : m.mal ? " mal" : "");
+        a.textContent = m.imei ? "IMEI completo: " + m.imei : m.mal || (m.falta ? (m.falta === 1 ? "Falta 1 número." : "Faltan " + m.falta + " números.") : "Marca *#06#. El último número se calcula solo.");
+        return m;
+      }
+      $("imei").addEventListener("input", verImei);
 
       // La misma sesión de No Registros, E-SIM y Rentas: cookie de 5 horas en .zonagsm.site
       var COOKIE = "zg_cliente_v2", pedido = 0;
@@ -188,10 +212,12 @@
       $("forma").addEventListener("submit", async function (ev) {
         ev.preventDefault();
         if (ocupado) return;
+        var m = verImei();
+        if (!m.imei) { decir(m.mal || "Escribe al menos los primeros 14 números del IMEI."); $("imei").focus(); return; }
         ocupado = true; $("enviar").disabled = true; $("resultado").hidden = true;
         decir("Consultando. Puede tardar hasta 2 minutos. No cierres la página.", true);
         try {
-          var s = sesion(), r = await (await enviar(s ? { imei: $("imei").value, pin: s.pin, celular: s.celular } : { imei: $("imei").value })).json();
+          var s = sesion(), r = await (await enviar(s ? { imei: m.imei, pin: s.pin, celular: s.celular } : { imei: m.imei })).json();
           if (!r.ok) { if (r.abierto === false) estado(false); decir(r.error); return; }
           for (var i = 0; i < 45; i++) {
             await espera(i ? 4000 : 1000);
@@ -214,7 +240,7 @@
         b.textContent = bien ? "Copiado ✓" : "No se pudo copiar";
         setTimeout(function () { b.textContent = antes; }, 1600);
       });
-      mirar(); setInterval(mirar, 60000);
+      verImei(); mirar(); setInterval(mirar, 60000);
       historial();
       setInterval(function () { if ($("dentro").hidden === !!sesion()) historial(); }, 30000);
     })();
