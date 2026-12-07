@@ -44,6 +44,12 @@
     dl div { display: flex; justify-content: space-between; align-items: center; gap: 14px; border-top: 1px solid #e2e8f0; padding: 10px 0; font-size: 14px; }
     dt { color: #475569; } dd { font-weight: 700; text-align: right; overflow-wrap: anywhere; color: #0f172a; }
     dd.v, dd.r { border-radius: 999px; padding: 3px 11px; font-size: 13px; } dd.v { background: #d1fae5; color: #065f46; } dd.r { background: #fee2e2; color: #991b1b; } dd.n { color: #64748b; font-weight: 600; }
+    .fila { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .sesion { font-size: 14px; color: #334155; margin-bottom: 12px; } .sesion b { color: #0f172a; }
+    .enlace { border: 0; background: none; color: #8a0f33; font-size: 14px; font-weight: 800; text-decoration: underline; cursor: pointer; padding: 10px 0; }
+    .dos { display: grid; grid-template-columns: 2fr 3fr; gap: 10px; margin: 12px 0; } .dos input { font-size: 16px; }
+    .check { display: block; width: 100%; text-align: left; border: 0; border-top: 1px solid #e2e8f0; background: none; padding: 12px 0; cursor: pointer; color: #0f172a; font-size: 14px; line-height: 1.5; }
+    .check:hover b { color: #8a0f33; } .check:disabled { cursor: default; } .check b, .check small { display: block; } .check small { font-size: 13px; color: #475569; }
     .firma { font-size: 13px; font-weight: 800; color: #8a0f33; border-top: 1px solid #e2e8f0; padding-top: 12px; }
   </style>
   <script src="https://zonagsm.site/js/medir.js?v=2"></script>
@@ -76,9 +82,24 @@
     <div id="cerrado" class="caja" hidden><h2>Servicio OFFLINE</h2><p class="ayuda">El check gratis no está disponible en este momento. Vuelve a intentarlo más tarde.</p></div>
 
     <div id="resultado" hidden>
-      <section class="caja"><div class="titulo"><h2>Check completo</h2><button type="button" class="copiar" data-copia="log">Copiar todo</button></div><pre id="log"></pre></section>
       <section class="caja"><div class="titulo"><h2>Resumen</h2><button type="button" class="copiar" data-copia="resumen">Copiar resumen</button></div><dl id="resumen"></dl><p class="firma">ZonaGSM SERVER</p></section>
+      <section class="caja"><div class="titulo"><h2>Check completo</h2><button type="button" class="copiar" data-copia="log">Copiar todo</button></div><pre id="log"></pre></section>
     </div>
+
+    <section class="caja" id="historial">
+      <h2>Mis checks</h2>
+      <form id="entrar" hidden>
+        <p class="ayuda">Entra con tu PIN de Zona GSM y tus checks quedan guardados 90 días.</p>
+        <div class="dos"><div><label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="off" required /></div><div><label for="celular">Celular</label><input id="celular" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" autocomplete="tel-national" required /></div></div>
+        <button id="entra" class="boton">Ver mis checks</button>
+        <p class="ayuda">¿No tienes PIN? <a href="https://registros.zonagsm.site/">Créalo gratis en No Registros</a>.</p>
+      </form>
+      <div id="dentro" hidden>
+        <div class="fila sesion"><span>Sesión de <b id="nombre"></b></span><button type="button" class="enlace" id="salir">Salir</button></div>
+        <div id="lista"></div>
+      </div>
+      <p id="aviso" class="mensaje" role="alert"></p>
+    </section>
   </main>
   <script>
     (function () {
@@ -109,19 +130,74 @@
         $("resultado").scrollIntoView({ behavior: "smooth", block: "start" });
       }
 
+      // La misma sesión de No Registros, E-SIM y Rentas: cookie de 5 horas en .zonagsm.site
+      var COOKIE = "zg_cliente_v2", pedido = 0;
+      function sesion() {
+        try {
+          var m = document.cookie.match(new RegExp("(?:^|; )" + COOKIE + "=([^;]*)")), s = m ? JSON.parse(decodeURIComponent(m[1])) : null;
+          return s && Number(s.expiresAt) > Date.now() && /^\d{4}$/.test(s.pin) && /^\d{10}$/.test(s.celular) ? s : null;
+        } catch (e) { return null; }
+      }
+      function guardar(s) {
+        var d = /(^|\.)zonagsm\.site$/.test(location.hostname) ? "; Domain=.zonagsm.site" : "";
+        document.cookie = COOKIE + "=" + (s ? encodeURIComponent(JSON.stringify(s)) : "") + "; Max-Age=" + (s ? Math.floor((s.expiresAt - Date.now()) / 1000) : 0) + "; Path=/" + d + (location.protocol === "https:" ? "; Secure" : "") + "; SameSite=Lax";
+      }
+      function enviar(d) { return fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) }); }
+      function pintarSesion() {
+        var s = sesion();
+        $("entrar").hidden = !!s; $("dentro").hidden = !s;
+        if (s) $("nombre").textContent = s.nombre || "Cliente"; else $("lista").replaceChildren();
+        return s;
+      }
+      function pintarChecks(l) {
+        if (!l.length) { var p = document.createElement("p"); p.className = "ayuda"; p.textContent = "Todavía no tienes checks guardados. El próximo que hagas aparece aquí."; $("lista").replaceChildren(p); return; }
+        $("lista").replaceChildren.apply($("lista"), l.map(function (x) {
+          var b = document.createElement("button"), n = document.createElement("b"), d = document.createElement("small");
+          b.type = "button"; b.className = "check"; b.disabled = x.estado !== "EXITOSO"; b.dataset.check = x.id;
+          n.textContent = x.estado === "EXITOSO" ? x.modelo || "iPhone" : x.estado === "RECHAZADO" ? "Sin información" : "En proceso";
+          d.textContent = "IMEI " + x.imei + " · " + new Date(x.creado).toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" });
+          b.append(n, d); return b;
+        }));
+      }
+      // Devuelve false si no pudo entrar. «datos» viene del formulario; sin él usa la sesión abierta.
+      async function historial(datos) {
+        var s = datos || pintarSesion(), turno = ++pedido;
+        if (!s) return false;
+        try {
+          var r = await enviar({ accion: "historial", pin: s.pin, celular: s.celular }), d = await r.json();
+          if (turno !== pedido) return false;
+          if (!d.ok) { if (r.status === 401 && !datos) { guardar(null); pintarSesion(); } $("aviso").textContent = d.error; return false; }
+          var a = sesion(), igual = a && a.pin === s.pin && a.celular === s.celular;
+          if (datos || igual) guardar({ pin: s.pin, celular: s.celular, nombre: d.cliente.nombre, is_vip: d.cliente.is_vip, expiresAt: igual ? Number(a.expiresAt) : Date.now() + 5 * 3600000 });
+          $("aviso").textContent = ""; if (pintarSesion()) pintarChecks(d.checks);
+          return true;
+        } catch (e) { if (turno === pedido) $("aviso").textContent = "No se pudo cargar tu historial. Intenta de nuevo."; return false; }
+      }
+      $("entrar").addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        $("entra").disabled = true; $("aviso").textContent = "";
+        if (await historial({ pin: $("pin").value.trim(), celular: $("celular").value.trim() })) $("entrar").reset();
+        $("entra").disabled = false;
+      });
+      $("salir").addEventListener("click", function () { pedido++; guardar(null); $("aviso").textContent = ""; pintarSesion(); });
+      $("lista").addEventListener("click", async function (ev) {
+        var b = ev.target.closest("[data-check]"); if (!b) return;
+        try { var d = await (await fetch(API + "?id=" + encodeURIComponent(b.dataset.check), { cache: "no-store" })).json(); if (d.estado !== "EXITOSO") throw 0; $("aviso").textContent = ""; mostrar(d); } catch (e) { $("aviso").textContent = "No se pudo abrir ese check. Intenta de nuevo."; }
+      });
+
       $("forma").addEventListener("submit", async function (ev) {
         ev.preventDefault();
         if (ocupado) return;
         ocupado = true; $("enviar").disabled = true; $("resultado").hidden = true;
-        decir("Consultando. Puede tardar unos segundos.", true);
+        decir("Consultando. Puede tardar hasta 2 minutos. No cierres la página.", true);
         try {
-          var r = await (await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ imei: $("imei").value }) })).json();
+          var s = sesion(), r = await (await enviar(s ? { imei: $("imei").value, pin: s.pin, celular: s.celular } : { imei: $("imei").value })).json();
           if (!r.ok) { if (r.abierto === false) estado(false); decir(r.error); return; }
           for (var i = 0; i < 45; i++) {
             await espera(i ? 4000 : 1000);
             var d;
             try { d = await (await fetch(API + "?id=" + encodeURIComponent(r.id), { cache: "no-store" })).json(); } catch (e) { continue; }
-            if (d.estado === "EXITOSO") { decir(""); mostrar(d); return; }
+            if (d.estado === "EXITOSO") { decir(""); mostrar(d); if (r.guardado) historial(); return; }
             if (d.estado === "RECHAZADO") { decir("No se encontró información de ese IMEI. Revísalo e intenta de nuevo."); return; }
           }
           decir("El check está demorado. Intenta de nuevo en unos minutos.");
@@ -139,6 +215,8 @@
         setTimeout(function () { b.textContent = antes; }, 1600);
       });
       mirar(); setInterval(mirar, 60000);
+      historial();
+      setInterval(function () { if ($("dentro").hidden === !!sesion()) historial(); }, 30000);
     })();
   </script>
 </body>
