@@ -1,7 +1,7 @@
 {
-  "version": "1.7.0",
-  "notas": "Nuevo: al completar 10 servicios pasas a VIP automáticamente con descuento al pagar de una vez. También puedes pagar con Bre-B",
-  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/app-v1.7.0/zona-gsm.apk",
-  "bytes": 73878106,
-  "fecha": "2026-12-05T19:00:56Z"
+  "version": "1.7.1",
+  "notas": "Los pagos con comprobante ahora son por Llave Bre-B o Binance",
+  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/app-v1.7.1/zona-gsm.apk",
+  "bytes": 73782800,
+  "fecha": "2026-12-07T16:02:56Z"
 }
