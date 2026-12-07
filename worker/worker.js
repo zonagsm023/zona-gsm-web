@@ -1,4 +1,5 @@
-// Zona GSM — Worker v3.2 (seguro)
+// Zona GSM — Worker v3.3 (seguro)
+import { WorkerEntrypoint } from "cloudflare:workers";
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY / NVIDIA_API_KEY / GROQ_API_KEY (secretos, opcionales: IA de Cuentas)
@@ -10,6 +11,13 @@
 //     BOLD_LLAVE_SECRETA (secreto: llave secreta del mismo modo; valida los avisos del webhook)
 //     BOLD_CELULARES_PRUEBA (solo en modo pruebas: celulares que pueden pagar con Bold, separados por coma)
 //   Webhook de Bold (Panel de Bold > Integraciones > Webhooks): https://<este worker>/bold/webhook
+//
+// v3.3:
+//  - Pedidos automáticos: al confirmarse el pago de Bold (o fiado dentro del cupo, o visto bueno del admin) el pedido
+//    entra en auto_pedidos y el Worker zona-gsm-server lo compra y lo entrega (No Registro y eSIM: Punto Digital;
+//    rentas: HeartUnlocks). El cliente ve "En Proceso"; la falta de saldo y los problemas los ve solo el admin.
+//  - Precios: si el proveedor sube un costo, el precio sube solo (get_precios lo muestra en la web); si baja, se queda igual.
+//  - Admin: get_auto, auto_enviar y auto_config. "Interno" es la puerta privada de zona-gsm-server (no sale a internet).
 //
 // v3.2:
 //  - Medición de publicidad: cada cliente y cada pedido guardan "fuente" (de qué anuncio o link llegó, ej. fb-imei).
@@ -183,8 +191,21 @@ const redondear100 = (n) => Math.round(n / 100) * 100;
 // Aplica un descuento (%) y redondea a la centena. Sin descuento deja el precio igual.
 const conDescuento = (n, pct) => pct > 0 ? redondear100(n * (100 - pct) / 100) : n;
 
+// Alzas del proveedor desde que se fijaron los precios de arriba: { ORD: {nombre: COP}, ESIM: {nombre: COP}, RENT: {nombre: USD} }
+async function alzas(env) {
+  const r = { ORD: {}, ESIM: {}, RENT: {} };
+  await prepararAuto(env);
+  for (const x of (await env.DB.prepare("SELECT k, v FROM auto_config WHERE k LIKE 'costo\\_%' ESCAPE '\\'").all()).results || []) {
+    const m = /^costo_(ORD|ESIM|RENT)_(.+)$/.exec(x.k);
+    if (!m) continue;
+    const a = JSON.parse(x.v), n = Number(m[1] === "RENT" ? a.usd : a.cop);
+    if (n > 0) r[m[1]][m[2]] = n;
+  }
+  return r;
+}
 // Devuelve { precio, duracion? } calculado en el servidor, o { error }. pct = descuento en %.
-async function calcularPrecio(pref, data, pct, cantidad) {
+async function calcularPrecio(env, pref, data, pct, cantidad) {
+  const sube = (await alzas(env))[pref];
   if (pref === "ORD") {
     let op = sinTildes(data.operador).replace(/^NO REGISTRO\s+/, "");
     if (op === "EXITO") op = "MOVIL EXITO";
@@ -192,23 +213,23 @@ async function calcularPrecio(pref, data, pct, cantidad) {
     if (!(op in PRECIOS_REGISTRO)) return { error: "Servicio no reconocido." };
     const base = PRECIOS_REGISTRO[op];
     if (!base) return { error: "Este servicio está offline." };
-    return { precio: conDescuento(base, pct) };
+    return { precio: conDescuento(base + (sube[op] || 0), pct), alza: !!sube[op] };
   }
   if (pref === "ESIM") {
     const op = sinTildes(data.operador).replace(/^E-?SIM\s+/, "");
     if (!(op in PRECIOS_ESIM)) return { error: "Operador no reconocido." };
     const unit = PRECIOS_ESIM[op];
     if (!unit) return { error: "Este operador está offline." };
-    return { precio: conDescuento(unit * cantidad, pct) };
+    return { precio: conDescuento((unit + (sube[op] || 0)) * cantidad, pct), alza: !!sube[op] };
   }
   const nombre = sinTildes(data.tool);
   const t = TOOLS_RENTA[nombre];
   if (!t) return { error: "Herramienta no reconocida." };
   if (!t[0]) return { error: "Esta herramienta está offline." };
   const rate = await tasaUsdCop();
-  let unit = redondear100(Number((t[0] + RENTA_MARGEN_USD).toFixed(2)) * rate);
+  let unit = redondear100(Number((t[0] + (sube[nombre] || 0) + RENTA_MARGEN_USD).toFixed(2)) * rate);
   unit = conDescuento(unit, pct);
-  return { precio: unit * cantidad, duracion: t[1] };
+  return { precio: unit * cantidad, duracion: t[1], alza: !!sube[nombre] };
 }
 const MAX_IMG_CHARS = 7_000_000;
 // QR de eSIM guardado directo en la base si ImgBB no responde (D1 admite filas de hasta ~2 MB).
@@ -241,6 +262,18 @@ async function prepararBold(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS bold_eventos (id TEXT PRIMARY KEY, tipo TEXT, referencia TEXT, recibido TEXT)").run();
   boldListo = true;
 }
+// ---------- Pedidos automáticos (los compra zona-gsm-server) ----------
+let autoListo = false;
+async function prepararAuto(env) {
+  if (autoListo) return;
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS auto_pedidos (numero_orden TEXT PRIMARY KEY, seccion TEXT NOT NULL, estado TEXT NOT NULL, motivo TEXT NOT NULL DEFAULT '',
+    proveedor TEXT, proveedor_id INTEGER, prov_sid TEXT, prov_ref TEXT, respuesta TEXT NOT NULL DEFAULT '', costo_usd REAL, costo_cop INTEGER, creado TEXT NOT NULL, actualizado TEXT NOT NULL)`).run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_auto_estado ON auto_pedidos (estado, creado)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_config (k TEXT PRIMARY KEY, v TEXT NOT NULL)").run();
+  autoListo = true;
+}
+const CUPO_FIADO = 50000; // COP que puede deber un cliente de confianza para que su pedido salga solo
+
 // "pruebas", "produccion" o "" (apagado)
 function modoBold(env) {
   const m = String(env.BOLD_MODO || "").trim().toLowerCase();
@@ -611,8 +644,16 @@ async function enviarPush(env, celular, datos) {
   return enviados;
 }
 
+// Puerta privada: solo entra zona-gsm-server por su conexión interna de Cloudflare.
+export class Interno extends WorkerEntrypoint {
+  fetch(request) { return atender(request, this.env, this.ctx, true); }
+}
 export default {
-  async fetch(request, env, ctx) {
+  fetch(request, env, ctx) { return atender(request, env, ctx, false); },
+};
+
+async function atender(request, env, ctx, interno) {
+  {
     const origin = request.headers.get("Origin") || "";
     const extra = String(env.ALLOWED_ORIGINS || "").split(",").map(s => s.trim()).filter(Boolean);
     let okOrigin = extra.includes(origin);
@@ -738,6 +779,35 @@ export default {
         });
         if (!r.ok) console.error("Telegram:", r.status, await r.text());
       } catch (e) { console.error("Telegram red:", e); }
+    }
+
+    // ---------- pedidos automáticos ----------
+    // Pone el pedido en la fila de compra. estado: COLA (sale solo) o APROBAR (espera al admin). Devuelve el estado, o "" si está apagado.
+    async function encolar(pref, nro, estado, motivo) {
+      await prepararAuto(env);
+      const c = await env.DB.prepare("SELECT v FROM auto_config WHERE k = ?").bind("activo_" + pref).first();
+      if (!c || c.v !== "1") return "";
+      const t = new Date().toISOString();
+      const r = await env.DB.prepare("INSERT OR IGNORE INTO auto_pedidos (numero_orden, seccion, estado, motivo, creado, actualizado) VALUES (?, ?, ?, ?, ?, ?)").bind(nro, pref, estado, motivo || "", t, t).run();
+      if (!r.meta || !r.meta.changes) return "";
+      if (estado === "COLA") await enProceso(pref, nro);
+      return estado;
+    }
+    const enProceso = (pref, nro) => env.DB.prepare("UPDATE " + SERVICES[pref].table + " SET estado = 'En Proceso' WHERE numero_orden = ? AND COALESCE(estado, 'Pendiente') = 'Pendiente'").bind(nro).run();
+    // Lo que debe el cliente, contando el pedido que acaba de hacer.
+    async function deudaDe(cel) {
+      await prepararBold(env);
+      let n = 0;
+      for (const sv of Object.values(SERVICES)) {
+        const { results } = await env.DB.prepare("SELECT precio FROM " + sv.table + " WHERE celular = ? AND LOWER(COALESCE(pago, '')) <> 'pagado' AND COALESCE(bold_estado, '') NOT IN ('PENDIENTE', 'RECHAZADO') AND UPPER(COALESCE(estado, '')) NOT IN ('RECHAZADO', 'CANCELADO')").bind(str(cel)).all();
+        for (const o of results || []) n += num(o.precio);
+      }
+      return n;
+    }
+    // El admin atendió el pedido: ya no sale solo.
+    async function quitarDeFila(nro) {
+      await prepararAuto(env);
+      await env.DB.prepare("UPDATE auto_pedidos SET estado = 'MANUAL', motivo = 'Lo atendiste tú.', actualizado = ? WHERE numero_orden = ? AND estado NOT IN ('LISTO', 'MANUAL')").bind(new Date().toISOString(), nro).run();
     }
 
     // ---------- sincronizar órdenes -> cuentas (por lotes) ----------
@@ -938,12 +1008,16 @@ export default {
 
       const entrega = pref === "ESIM" ? await entregarEsimAuto(nro) : null;
       if (entrega && entrega.entregada) revisarVipDeOrden(sv, nro);
+      // Pagado de verdad y sin eSIM en inventario: lo compra solo.
+      let auto = "";
+      if (!entrega || !entrega.entregada) try { auto = await encolar(pref, nro, "COLA"); } catch (e) { console.error("Auto:", e && e.message); }
       const metodo = str(info.metodo).replace(/_/g, " ") || "Bold";
       const servicio = textoServicio(pref, o);
       let m = "✅ *PAGO CONFIRMADO (Bold)*\n\n*Orden N°:* " + nro + "\n*Cliente:* " + (o.nombre || "") + (Number(o.vip) ? " ⭐ VIP" : "") +
         "\n*Cel:* " + (o.celular || "") + "\n*Servicio:* " + servicio + (o.imei ? "\n*IMEI:* " + o.imei : "") +
         (o.sim_line ? "\n*Línea SIM:* " + o.sim_line : "") + "\n*Total:* " + o.precio + "\n*Pagó con:* " + metodo + "\n" + (o.fuente ? "*Vino de:* " + o.fuente + "\n" : "");
       if (entrega && entrega.entregada) m += "\n📲 *eSIM entregada sola.* Quedan " + entrega.quedan + " " + entrega.operador + ".";
+      else if (auto) m += "\n🤖 Ya está pagado: *se procesa solo*.";
       else if (entrega && entrega.motivo === "agotada") m += "\n⚠️ No hay eSIM " + entrega.operador + " en inventario: *entrégala tú*.";
       else if (entrega && entrega.motivo === "cantidad") m += "\n⚠️ Son varias eSIM: *entrégalas tú*.";
       else m += "\n👉 Ya está pagado: *procésalo*.";
@@ -1048,8 +1122,10 @@ export default {
       const descuento = usarBold ? opc.ahora : opc.despues;
       const pagaDespues = !usarBold && opc.bold; // cliente de confianza que paga luego
 
-      const calc = await calcularPrecio(pref, data, descuento, cantidad);
+      const calc = await calcularPrecio(env, pref, data, descuento, cantidad);
       if (calc.error) return json({ success: false, error: calc.error }, 400);
+      // La app trae los precios fijos: si este subió, no se le cobra algo distinto a lo que vio.
+      if (calc.alza && !okOrigin) return json({ success: false, error: "El precio de este servicio subió. Haz el pedido en " + VOLVER[pref].replace("https://", "").replace("/", "") + " para ver el precio nuevo." }, 409);
       const precio = calc.precio;
       if (calc.duracion) data.duracion = calc.duracion;
       const numeroOrden = pref + "-" + rid();
@@ -1103,10 +1179,20 @@ export default {
         "CTA-" + numeroOrden, pref + ":" + numeroOrden, sv.origen, hoy(), nombre, cli.celular,
         sv.op(fila), sv.det(fila), precio, pago.toUpperCase()).run();
 
+      // Fiado dentro del cupo sale solo; fuera del cupo o con captura espera al admin.
+      let auto = "", deuda = 0;
+      try {
+        if (esConfianza(cli)) {
+          deuda = await deudaDe(cli.celular);
+          auto = await encolar(pref, numeroOrden, deuda <= CUPO_FIADO ? "COLA" : "APROBAR", deuda <= CUPO_FIADO ? "" : "Fiado: con este pedido debe $" + Math.round(deuda) + " y el cupo es $" + CUPO_FIADO + ".");
+        } else auto = await encolar(pref, numeroOrden, "APROBAR", comprobante ? "Revisa la captura del pago." : "Pedido sin pagar.");
+      } catch (e) { console.error("Auto:", e && e.message); }
+
       let m = "🚨 *NUEVA SOLICITUD (" + sv.origen + ")* 🚨\n\n*Orden N°:* " + numeroOrden +
         "\n*Cliente:* " + nombre + (esVip ? " ⭐ VIP" : "") + "\n*Cel:* " + cli.celular + "\n" + extra +
         "*Total:* " + precio + (descuento ? " (-" + descuento + "%)" : "") + "\n*Pago:* " + pago +
         (pagaDespues ? " (paga después)" : "") + "\n" + (fuente ? "*Vino de:* " + fuente + "\n" : "");
+      if (auto) m += auto === "COLA" ? "🤖 *Se procesa solo* (fiado).\n" : "✋ *Espera tu aprobación* en el Admin.\n";
       if (comprobante) m += "*Comprobante:* [Ver Foto](" + comprobante + ")";
       await avisoTelegram(m, comprobante);
 
@@ -1150,6 +1236,7 @@ export default {
       const key = pref + ":" + nro;
       if (!nro) return json({ success: false, error: "numero_orden requerido" }, 400);
 
+      if (tipo === "delete" || tipo === "deliver" || (tipo === "status" && mapEstado(data.estado) !== "EN PROCESO")) await quitarDeFila(nro);
       if (tipo === "status") {
         await env.DB.prepare("UPDATE " + sv.table + " SET estado = ? WHERE numero_orden = ?").bind(str(data.estado), nro).run();
         await env.DB.prepare("UPDATE cuentas_movimientos SET estado = ? WHERE external_key = ?").bind(mapEstado(data.estado), key).run();
@@ -1159,6 +1246,12 @@ export default {
         const p = data.pago === "Pagado" ? "Pagado" : "No Pagado";
         await env.DB.prepare("UPDATE " + sv.table + " SET pago = ? WHERE numero_orden = ?").bind(p, nro).run();
         await env.DB.prepare("UPDATE cuentas_movimientos SET pagado = ? WHERE external_key = ?").bind(p.toUpperCase(), key).run();
+        // El admin confirmó el pago: lo que esperaba aprobación sale solo.
+        if (p === "Pagado") {
+          await prepararAuto(env);
+          const a = await env.DB.prepare("UPDATE auto_pedidos SET estado = 'COLA', motivo = '', actualizado = ? WHERE numero_orden = ? AND estado = 'APROBAR'").bind(new Date().toISOString(), nro).run();
+          if (a.meta && a.meta.changes) await enProceso(pref, nro);
+        }
         return json({ success: true, numero_orden: nro, pago: p });
       }
       if (tipo === "delete") {
@@ -1363,6 +1456,10 @@ export default {
         const pin = str(url.searchParams.get("pin"));
         const celular = str(url.searchParams.get("celular"));
 
+        if (action === "get_precios") {
+          const a = await alzas(env), mas = (l, s) => Object.fromEntries(Object.entries(l).filter(([, v]) => v).map(([n, v]) => [n, v + (s[n] || 0)]));
+          return json({ success: true, ORD: mas(PRECIOS_REGISTRO, a.ORD), ESIM: mas(PRECIOS_ESIM, a.ESIM), RENT: a.RENT });
+        }
         if (action === "get_rate") return json({ success: true, rate: await tasaUsdCop(), margen_usd: RENTA_MARGEN_USD });
 
         // ¿Se puede pagar con Bold? (en modo pruebas solo los celulares de prueba)
@@ -1414,6 +1511,13 @@ export default {
         // Pedidos que aún esperan el pago de Bold (o lo abandonaron) no se muestran al admin.
         const SIN_BOLD_PENDIENTE = " WHERE COALESCE(bold_estado, '') NOT IN ('PENDIENTE', 'RECHAZADO') ORDER BY id DESC";
         if (["get_orders", "get_esim_orders", "get_rental_orders"].includes(action)) { await prepararBold(env); enSegundoPlano(conciliarPendientes()); }
+        if (action === "get_auto") {
+          await prepararAuto(env);
+          const cfg = Object.fromEntries(((await env.DB.prepare("SELECT k, v FROM auto_config").all()).results || []).map(x => [x.k, x.v]));
+          return json({ success: true, cupo: CUPO_FIADO, activo: Object.fromEntries(Object.keys(SERVICES).map(p => [p, cfg["activo_" + p] === "1"])),
+            saldos: Object.keys(cfg).filter(k => k.startsWith("saldo_")).map(k => JSON.parse(cfg[k])),
+            pedidos: (await env.DB.prepare("SELECT numero_orden, seccion, estado, motivo, proveedor, prov_ref, respuesta, costo_usd, costo_cop FROM auto_pedidos ORDER BY creado DESC LIMIT 500").all()).results || [] });
+        }
         if (action === "get_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes" + SIN_BOLD_PENDIENTE).all()).results });
         if (action === "get_clients") {
           const clientes = (await env.DB.prepare("SELECT * FROM clientes ORDER BY id DESC").all()).results || [];
@@ -1477,6 +1581,17 @@ export default {
         const data = await request.json();
         const action = str(data.action) || "create_order";
 
+        // zona-gsm-server avisa: pedido entregado, o algo que debe ver el admin
+        if (interno) {
+          if (action !== "auto_aviso") return json({ success: false, error: "Acción no válida" }, 400);
+          const nro = str(data.numero_orden), pref = nro.split("-")[0], sv = SERVICES[pref];
+          if (!sv) return json({ success: false, error: "Pedido no válido" }, 400);
+          if (data.listo) { avisarCambio(sv, nro); revisarVipDeOrden(sv, nro); }
+          // Sin signos de Markdown: el texto del proveedor podría romper el mensaje.
+          enSegundoPlano(avisoTelegram(data.listo ? "✅ *Pedido entregado solo*\n*Orden N°:* " + nro : str(data.texto).replace(/[*_`\[\]]/g, " ") + "\n*Orden N°:* " + nro + "\nEl cliente lo ve En Proceso."));
+          return json({ success: true });
+        }
+
         // públicas
         if (action === "register_client") {
           if (limitado("reg:" + ip, 5, 3600000)) return json({ success: false, error: "Demasiados intentos." }, 429);
@@ -1524,6 +1639,23 @@ export default {
         if (!esAdmin(data)) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
 
         if (ADMIN_ACTIONS[action]) return await accionAdmin(action, data);
+
+        // Enviar al proveedor lo que esperaba al admin (o intentarlo otra vez)
+        if (action === "auto_enviar") {
+          await prepararAuto(env);
+          const nro = str(data.numero_orden), pref = nro.split("-")[0];
+          if (!SERVICES[pref]) return json({ success: false, error: "Pedido no válido." }, 400);
+          const a = await env.DB.prepare("UPDATE auto_pedidos SET estado = 'COLA', motivo = '', actualizado = ? WHERE numero_orden = ? AND estado IN ('APROBAR', 'REVISAR', 'SIN_SALDO')").bind(new Date().toISOString(), nro).run();
+          if (!a.meta || !a.meta.changes) return json({ success: false, error: "Ese pedido ya salió o ya lo atendiste." }, 409);
+          await enProceso(pref, nro);
+          return json({ success: true });
+        }
+        if (action === "auto_config") {
+          if (!SERVICES[str(data.seccion)]) return json({ success: false, error: "Sección no válida." }, 400);
+          await prepararAuto(env);
+          await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES (?, ?)").bind("activo_" + str(data.seccion), data.activo ? "1" : "0").run();
+          return json({ success: true });
+        }
 
         // Inventario de eSIM para la entrega automática
         if (action === "add_esim_inventario") {
@@ -1763,5 +1895,5 @@ export default {
       console.error(e);
       return json({ success: false, error: "Error interno del servidor." }, 500);
     }
-  },
-};
+  }
+}

@@ -659,6 +659,22 @@
   <script src="https://zonagsm.site/js/bold-pago.js?v=3.2"></script>
   <script>
     const WORKER_URL = "https://telegram-zonagsm.zonagsm023.workers.dev";
+
+    // Precios del Worker: si el proveedor subió un costo, aquí se ve el precio nuevo.
+    let preciosVivos = null;
+    const preciosListos = fetch(WORKER_URL + "?action=get_precios", { cache: "no-store" }).then(r => r.json()).then(d => { if (d.success) { preciosVivos = d; pintarPrecios(); } }).catch(() => {});
+    function precioVivo(op, fijo) {
+      const n = preciosVivos && preciosVivos.ORD[String(op).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase()];
+      return n ? "$" + n.toLocaleString("es-CO") : fijo;
+    }
+    function pintarPrecios() {
+      document.querySelectorAll(".card[onclick^='openImeiBox(']").forEach(c => {
+        const op = /openImeiBox\('([^']+)'/.exec(c.getAttribute("onclick"))[1], s = c.querySelector(".op-price-sub span");
+        if (s && /\$/.test(s.textContent)) s.textContent = precioVivo(op, s.textContent) + (op === "CLARO" ? " / " + precioVivo("CLARO_LINEA", "$45.000") : "");
+      });
+      document.getElementById("claroBtnSoloImei").textContent = "IMEI + Línea (" + precioVivo("CLARO", "$15.000") + ")";
+      document.getElementById("claroBtnLineaDesactivada").textContent = "Línea desactivada (" + precioVivo("CLARO_LINEA", "$45.000") + ")";
+    }
     const PAYMENT_STATE_KEY = "zg_admin_payment_states";
     const PIN_SESSION_KEY = "zg_registros_pin_session_v1";
     const SESSION_DURATION_MS = 5 * 60 * 60 * 1000; // 5 horas (compartida)
@@ -1210,13 +1226,13 @@
       const simInput = document.getElementById('simLineField');
 
       if (claroMode === 'linea') {
-        currentPrice = '$45.000';
+        currentPrice = precioVivo('CLARO_LINEA', '$45.000');
         currentTime = '3 días';
         document.getElementById('imeiTitle').textContent = 'No Registro CLARO (Línea desactivada)';
         simWrap.classList.remove('visible');
         simInput.required = false;
       } else {
-        currentPrice = '$15.000';
+        currentPrice = precioVivo('CLARO', '$15.000');
         currentTime = '6 hrs';
         document.getElementById('imeiTitle').textContent = 'No Registro CLARO (IMEI + Línea)';
         simWrap.classList.add('visible');
@@ -1412,7 +1428,7 @@
     function openImeiBox(operatorName, logoSrc, fallbackText, bgClass, price, waitTime, isOnline) {
       if (!isOnline) { showToast('NO REGISTRO ' + operatorName + ' está OFFLINE'); return; }
       currentOperator = operatorName.toUpperCase();
-      currentPrice = price;
+      currentPrice = precioVivo(operatorName, price);
       currentTime = waitTime;
       isClaroSelected = (currentOperator === 'CLARO');
       claroMode = 'imei';

@@ -587,6 +587,17 @@
   <script src="https://zonagsm.site/js/bold-pago.js?v=3.2"></script>
   <script>
     const WORKER_URL = "https://telegram-zonagsm.zonagsm023.workers.dev";
+
+    // Precios del Worker: si el proveedor subió un costo, aquí se ve el precio nuevo.
+    let preciosVivos = null;
+    const preciosListos = fetch(WORKER_URL + "?action=get_precios", { cache: "no-store" }).then(r => r.json()).then(d => { if (d.success) { preciosVivos = d; pintarPrecios(); } }).catch(() => {});
+    const precioVivo = (op, fijo) => (preciosVivos && preciosVivos.ESIM[String(op).toUpperCase().replace(/^E-?SIM\s+/, "")]) || fijo;
+    function pintarPrecios() {
+      document.querySelectorAll(".card[onclick^='openEsimBox(']").forEach(c => {
+        const m = /openEsimBox\('([^']+)'.*?, (\d+), true\)/.exec(c.getAttribute("onclick")), s = c.querySelector(".price-note");
+        if (m && s) s.textContent = "$" + Number(precioVivo(m[1], +m[2])).toLocaleString("es-CO");
+      });
+    }
     const PIN_SESSION_KEY = "zg_esim_pin_session_v1";
     const SESSION_DURATION_MS = 5 * 60 * 60 * 1000; // 5 horas (compartida)
     const NEQUI_KEY = "@NEQUIVIC7388";
@@ -1080,7 +1091,7 @@
       }
 
       currentEsimName = opName.toUpperCase();
-      currentEsimUnitPrice = Number(unitPrice) || 0;
+      currentEsimUnitPrice = Number(precioVivo(opName, unitPrice)) || 0;
       clienteVerificado = null;
       currentCelular = "";
       receiptBase64 = null;

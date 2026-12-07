@@ -175,6 +175,11 @@
     .field-input { width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 13px; outline: none; }
 
     .hidden { display: none !important; }
+    .auto-barra { border: 1px solid #a7f3d0; background: #ecfdf5; color: #065f46; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; font-size: 14px; line-height: 1.6; }
+    .auto-barra.ojo { border-color: #fcd34d; background: #fffbeb; color: #78350f; } .auto-barra.mal { border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
+    .auto-pie { color: #334155; font-size: 13px; margin-top: 4px; } .auto-pie label { display: inline-block; margin-left: 14px; white-space: nowrap; cursor: pointer; }
+    .cell-select-wrapper:has(+ .auto-celda) { height: 34px; min-height: 34px; }
+    .auto-celda { font-size: 12px; line-height: 1.45; padding: 6px 8px; max-width: 260px; white-space: normal; overflow-wrap: anywhere; }
   </style>
 </head>
 <body>
@@ -195,6 +200,7 @@
       <button class="btn-refresh" onclick="recargarTodo()">🔄 Actualizar Datos</button>
     </div>
 
+    <div id="autoBarra" class="auto-barra" hidden></div>
     <div class="tabs">
       <button class="tab-btn active" id="tab-orders-btn" onclick="showTab('orders')">Órdenes</button>
       <button class="tab-btn" id="tab-esim-btn" onclick="showTab('esim')">Órdenes E-SIM</button>
@@ -675,8 +681,48 @@
         cargarOrdenes(true);
         cargarEsimOrdenes(true);
         cargarRentalOrdenes(true);
+        cargarAuto();
       }, 8000);
     }
+
+    // ---- Pedidos automáticos (los compra zona-gsm-server) ----
+    let autoDatos = { pedidos: [], saldos: [], activo: {} }, autoMapa = {}, autoTexto = '';
+    const AUTO = { COLA: ['🤖 Por salir', '#2563eb'], ENVIANDO: ['🤖 Enviando', '#2563eb'], EN_PROCESO: ['🤖 En el proveedor', '#2563eb'], LISTO: ['🤖 Entregado solo', '#047857'],
+      SIN_SALDO: ['💰 Falta saldo', '#b91c1c'], REVISAR: ['⚠ Revisar', '#b91c1c'], APROBAR: ['✋ Espera tu aprobación', '#b45309'], MANUAL: ['A mano', '#64748b'] };
+    function celdaAuto(o) {
+      const a = autoMapa[o.numero_orden];
+      if (!a) return '';
+      const e = AUTO[a.estado] || [a.estado, '#64748b'], venta = Number(String(o.precio || '').replace(/[^\d.,]/g, '').replace(/^(\d{1,3})((?:\.\d{3})+)$/, (x) => x.replace(/\./g, ''))) || 0;
+      const gana = a.costo_cop && !['APROBAR', 'SIN_SALDO', 'MANUAL'].includes(a.estado) ? `<br>Costo $${Math.round(a.costo_cop).toLocaleString('es-CO')} · Ganas $${Math.round(venta - a.costo_cop).toLocaleString('es-CO')}` : '';
+      const boton = ['APROBAR', 'REVISAR', 'SIN_SALDO'].includes(a.estado) ? `<br><button type="button" class="btn-mini btn-deliver" data-n="${esc(o.numero_orden)}" onclick="autoEnviar(this.dataset.n)">${a.estado === 'APROBAR' ? 'Aprobar y enviar' : 'Enviar otra vez'}</button>` : '';
+      return `<div class="auto-celda" style="color:${e[1]}"><b>${esc(e[0])}</b>${a.proveedor ? ' · ' + esc(a.proveedor) + (a.prov_ref ? ' ' + esc(a.prov_ref) : '') : ''}${a.motivo ? '<br>' + esc(a.motivo) : ''}${a.estado === 'REVISAR' && a.respuesta ? '<br><span style="color:#334155">Respondió: ' + esc(a.respuesta) + '</span>' : ''}${gana}${boton}</div>`;
+    }
+    function pintarAuto() {
+      const b = document.getElementById('autoBarra'), p = autoDatos.pedidos, n = (e) => p.filter(x => x.estado === e).length;
+      const bajos = autoDatos.saldos.filter(s => s.saldo < s.minimo), sin = n('SIN_SALDO'), rev = n('REVISAR'), apr = n('APROBAR');
+      const avisos = [...(sin ? [`💰 <b>${sin} pedido${sin > 1 ? 's' : ''} esperando saldo.</b> Recarga y salen solos.`] : []), ...bajos.map(s => `💰 <b>Falta saldo en ${esc(s.nombre)}:</b> quedan ${s.saldo.toFixed(2)} USD.`),
+        ...(rev ? [`⚠ <b>${rev} por revisar.</b>`] : []), ...(apr ? [`✋ <b>${apr} esperando tu aprobación.</b>`] : [])];
+      b.hidden = false;
+      b.className = 'auto-barra' + (sin || bajos.length || rev ? ' mal' : apr ? ' ojo' : '');
+      b.innerHTML = `<div>${avisos.length ? avisos.join('<br>') : '🤖 Pedidos automáticos al día.'}</div><div class="auto-pie">${autoDatos.saldos.map(s => esc(s.nombre) + ': <b>' + s.saldo.toFixed(2) + ' USD</b>').join(' · ')}
+        ${[['ORD', 'No Registro'], ['ESIM', 'eSIM'], ['RENT', 'Rentas']].map(([k, t]) => `<label><input type="checkbox" data-s="${k}" ${autoDatos.activo[k] ? 'checked' : ''} onchange="autoConfig(this)"> ${t} automático</label>`).join('')}</div>`;
+    }
+    async function cargarAuto() {
+      try {
+        const d = await adminGet('get_auto');
+        if (!d.success) return;
+        const t = JSON.stringify(d);
+        if (t === autoTexto) return;
+        autoTexto = t; autoDatos = d; autoMapa = Object.fromEntries(d.pedidos.map(x => [x.numero_orden, x]));
+        pintarAuto(); renderOrdenes(ordenesCache); renderEsimOrdenes(esimCache); renderRentalOrdenes(rentalsCache);
+      } catch (e) { /* se intenta otra vez */ }
+    }
+    async function autoEnviar(n) {
+      const a = autoMapa[n] || {};
+      if (!confirm((a.estado === 'REVISAR' ? a.motivo + '\n\n¿Seguro que quieres enviar otra vez ' : '¿Enviar al proveedor ') + n + '? Se descuenta de tu saldo.')) return;
+      await enviarAccion({ action: 'auto_enviar', numero_orden: n }, cargarAuto);
+    }
+    async function autoConfig(c) { autoTexto = ''; await enviarAccion({ action: 'auto_config', seccion: c.dataset.s, activo: c.checked }, cargarAuto); }
 
     // ---- Autenticación real (la clave vive en el Worker: ADMIN_TOKEN) ----
     function adminToken() { return localStorage.getItem('zg_admin_token') || ''; }
@@ -827,6 +873,7 @@
 
     async function recargarTodo() {
       await Promise.all([cargarClientes(), cargarOrdenes(false), cargarEsimOrdenes(false), cargarRentalOrdenes(false)]);
+      await cargarAuto();
     }
 
     function poblarFiltroClientes() {
@@ -1035,6 +1082,7 @@
             <div class="cell-select-wrapper ${obtenerClaseEstadoSelect(estadoActual)}">
               <select class="estado-select" data-n="${n}" onchange="cambiarEstado(this.dataset.n, this.value)">${selectOptions}</select>
             </div>
+            ${celdaAuto(o)}
           </td>
           <td>
             <div class="row-actions-group">
@@ -1116,6 +1164,7 @@
             <div class="cell-select-wrapper ${obtenerClaseEstadoSelect(estadoActual)}">
               <select class="estado-select" data-n="${n}" onchange="cambiarEstadoEsim(this.dataset.n, this.value)">${selectOptions}</select>
             </div>
+            ${celdaAuto(o)}
           </td>
           <td>${qrInfo}</td>
           <td>
@@ -1196,6 +1245,7 @@
             <div class="cell-select-wrapper ${obtenerClaseEstadoSelect(estadoActual)}">
               <select class="estado-select" data-n="${n}" onchange="cambiarEstadoRent(this.dataset.n, this.value)">${selectOptions}</select>
             </div>
+            ${celdaAuto(o)}
           </td>
           <td>${accesoInfo}</td>
           <td>
