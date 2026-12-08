@@ -84,6 +84,7 @@
       <p class="ayuda" id="ayudaImei" aria-live="polite">Marca *#06#. El último número se calcula solo.</p>
       <button id="enviar" class="boton">Revisar gratis</button>
       <p id="mensaje" class="mensaje" role="alert"></p>
+      <p class="ayuda">Guardamos el IMEI, el resultado y tu país y ciudad aproximados.</p>
     </form>
     <div id="cerrado" class="caja" hidden><h2>Servicio OFFLINE</h2><p class="ayuda">El check gratis no está disponible en este momento. Vuelve a intentarlo más tarde.</p></div>
 
@@ -95,7 +96,7 @@
     <section class="caja" id="historial">
       <h2>Mis checks</h2>
       <form id="entrar" hidden>
-        <p class="ayuda">Entra con tu PIN de Zona GSM y tus checks quedan guardados 90 días.</p>
+        <p class="ayuda">Entra con tu PIN de Zona GSM y tus checks quedan guardados en tu historial.</p>
         <div class="dos"><div><label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="off" required /></div><div><label for="celular">Celular</label><input id="celular" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" autocomplete="tel-national" required /></div></div>
         <button id="entra" class="boton">Ver mis checks</button>
         <p class="ayuda">¿No tienes PIN? <a href="https://registros.zonagsm.site/">Créalo gratis en No Registros</a>.</p>

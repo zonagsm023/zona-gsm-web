@@ -208,6 +208,23 @@
       <button class="tab-btn" id="tab-clients-btn" onclick="showTab('clients')">Clientes</button>
       <button class="tab-btn" id="tab-inventario-btn" onclick="showTab('inventario')">Inventario E-SIM</button>
       <button class="tab-btn" id="tab-publicidad-btn" onclick="showTab('publicidad')">Publicidad</button>
+      <button class="tab-btn" id="tab-checks-btn" onclick="showTab('checks')">Checks iPhone</button>
+    </div>
+
+    <!-- Checks gratis de iPhone (zonagsm.site/IPHONE): se guardan en el server hasta que el dueño los elimine -->
+    <div id="view-checks" class="hidden">
+      <div class="filter-bar" id="chkTotales" style="font-size:13px;gap:18px;">Cargando...</div>
+      <div class="filter-bar">
+        <div class="filter-group"><label for="chkTipo">Mostrar:</label>
+          <select id="chkTipo" class="filter-select" onchange="cargarChecks()"><option value="">Todos</option><option value="con">Registrados</option><option value="sin">Sin registrar</option></select></div>
+        <input id="chkBuscar" class="search-input" inputmode="numeric" placeholder="IMEI o celular" aria-label="Buscar por IMEI o celular" onkeydown="if (event.key === 'Enter') cargarChecks()">
+        <button type="button" class="btn-clear" onclick="cargarChecks()">Buscar</button>
+        <button type="button" class="btn-clear" id="chkBorrar" style="color:#dc2626;" onclick="borrarChecks(false)" disabled>Eliminar marcados</button>
+        <button type="button" class="btn-clear" id="chkBorrarTodo" style="color:#dc2626;" onclick="borrarChecks(true)" disabled>Eliminar todos</button>
+      </div>
+      <div class="table-container"><table style="min-width:980px;"><thead><tr><th><input type="checkbox" id="chkTodos" aria-label="Marcar los que se ven" onchange="marcarChecks(this.checked)"></th><th>FECHA</th><th>QUIÉN</th><th>PAÍS Y CIUDAD</th><th>IMEI</th><th>MODELO</th><th>RESULTADO</th></tr></thead>
+        <tbody id="chkTabla"></tbody></table></div>
+      <button type="button" class="btn-refresh" id="chkMas" style="margin-top:10px;" onclick="cargarChecks(true)" hidden>Ver más</button>
     </div>
 
     <!-- Publicidad: de qué anuncio o link llegó cada cliente y cada venta -->
@@ -789,6 +806,72 @@
       document.getElementById('tab-publicidad-btn').classList.toggle('active', tabName === 'publicidad');
       document.getElementById('view-publicidad').classList.toggle('hidden', tabName !== 'publicidad');
       if (tabName === 'publicidad') cargarPublicidad();
+      document.getElementById('tab-checks-btn').classList.toggle('active', tabName === 'checks');
+      document.getElementById('view-checks').classList.toggle('hidden', tabName !== 'checks');
+      if (tabName === 'checks') cargarChecks();
+    }
+
+    // ---- Checks gratis de iPhone ----
+    const CHECKS_URL = (location.hostname === 'localhost' ? 'http://localhost:8787' : 'https://server.zonagsm.site') + '/api/web-check';
+    let checks = [], checksHasta = 0, checksTotal = 0, checksTurno = 0;
+    const paisNombre = (p) => { if (!p || p === 'XX') return ''; if (p === 'T1') return 'Red Tor'; try { return new Intl.DisplayNames(['es'], { type: 'region' }).of(p); } catch (e) { return p; } };
+    async function pedirChecks(cuerpo) {
+      const r = await fetch(CHECKS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: adminToken(), ...cuerpo }) });
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || 'No se pudo cargar');
+      return d;
+    }
+    async function cargarChecks(mas) {
+      const turno = ++checksTurno, tb = document.getElementById('chkTabla');
+      try {
+        const [d] = await Promise.all([pedirChecks({ accion: 'admin_lista', tipo: document.getElementById('chkTipo').value, q: document.getElementById('chkBuscar').value, antes: mas && checks.length ? checks[checks.length - 1].creado : 0 }),
+          clientesCache.length ? null : cargarClientes()]);
+        if (turno !== checksTurno) return;
+        const marcados = mas ? idsMarcados() : [];
+        checks = mas ? checks.concat(d.checks) : d.checks;
+        if (!mas) checksHasta = d.hasta;
+        checksTotal = d.totales.todos;
+        const t = d.totales, n = (x, k) => `<span>${x}: <b>${t[k]}</b> <span style="color:#64748b;">(${t[k + '_reg']} registrados)</span></span>`;
+        document.getElementById('chkTotales').innerHTML = `<b style="color:${d.abierto ? '#15803d' : '#dc2626'}">${d.abierto ? 'ONLINE' : 'OFFLINE'}</b>` + n('Hoy', 'hoy') + n('7 días', 'd7') + n('30 días', 'd30') + n('Guardados', 'todos');
+        document.getElementById('chkMas').hidden = !d.mas;
+        pintarChecks(marcados);
+      } catch (e) {
+        if (turno !== checksTurno) return;
+        if (mas) alert(e.message);
+        else { checks = []; pintarChecks([]); tb.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:16px;color:#dc2626;">${esc(e.message)}</td></tr>`; }
+      }
+    }
+    function pintarChecks(marcados) {
+      const est = { EXITOSO: ['Exitoso', '#15803d'], RECHAZADO: ['Rechazado', '#dc2626'], EN_PROCESO: ['En proceso', '#b45309'] };
+      document.getElementById('chkTabla').innerHTML = checks.map((x, i) => {
+        const c = x.celular && clientesCache.find(y => String(y.celular) === x.celular), e = est[x.estado] || [x.estado, '#475569'];
+        const quien = x.celular ? `<b>${esc(c ? c.nombre : 'Registrado')}</b>${c && Number(c.is_vip) === 1 ? ' ⭐ VIP' : ''}<br><a href="https://wa.me/57${esc(x.celular)}" target="_blank" rel="noopener" style="color:#15803d;font-weight:700;">WhatsApp ${esc(x.celular)}</a>` : '<span style="color:#64748b;">Sin registrar</span>';
+        return `<tr><td><input type="checkbox" class="chk-uno" value="${esc(x.id)}" aria-label="Marcar" ${marcados.includes(x.id) ? 'checked' : ''} onchange="contarMarcados()"></td>
+          <td>${esc(new Date(x.creado).toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'short' }))}</td><td>${quien}</td>
+          <td>${esc([paisNombre(x.pais), x.ciudad].filter(Boolean).join(', ') || 'Sin dato')}</td>
+          <td>${esc(x.imei)}${x.veces > 1 ? `<br><span style="color:#b45309;font-weight:700;">Revisado ${x.veces} veces</span>` : ''}</td><td>${esc(x.modelo || '-')}</td>
+          <td><b style="color:${e[1]}">${esc(e[0])}</b>${x.texto ? ` <button type="button" class="btn-clear" onclick="verCheck(${i})">Ver</button>` : ''}</td></tr>
+          <tr id="chkTexto${i}" hidden><td colspan="7"><pre style="white-space:pre-wrap;text-align:left;margin:0;padding:8px;font-size:12px;">${esc(x.texto)}</pre></td></tr>`;
+      }).join('') || '<tr><td colspan="7" style="text-align:center;padding:16px;color:#64748b;">No hay checks para mostrar.</td></tr>';
+      contarMarcados();
+    }
+    function verCheck(i) { const f = document.getElementById('chkTexto' + i); f.hidden = !f.hidden; }
+    function idsMarcados() { return [...document.querySelectorAll('.chk-uno:checked')].map(x => x.value); }
+    function marcarChecks(si) { document.querySelectorAll('.chk-uno').forEach(x => { x.checked = si; }); contarMarcados(); }
+    function contarMarcados() {
+      const n = idsMarcados().length, b = document.getElementById('chkBorrar');
+      b.disabled = !n; b.textContent = 'Eliminar marcados' + (n ? ' (' + n + ')' : '');
+      document.getElementById('chkTodos').checked = n > 0 && n === checks.length;
+      document.getElementById('chkBorrarTodo').disabled = !checksHasta || !checksTotal;
+    }
+    async function borrarChecks(todos) {
+      const ids = idsMarcados();
+      if (!confirm((todos ? '¿Eliminar TODOS los checks guardados (' + checksTotal + '), aunque no se vean en este filtro?' : '¿Eliminar ' + ids.length + (ids.length === 1 ? ' check?' : ' checks?')) + '\n\nTambién se borran del historial del cliente y no se pueden recuperar.')) return;
+      try {
+        if (todos) await pedirChecks({ accion: 'admin_borrar', todos: true, hasta: checksHasta });
+        else for (let i = 0; i < ids.length; i += 1000) await pedirChecks({ accion: 'admin_borrar', ids: ids.slice(i, i + 1000) });
+      } catch (e) { alert(e.message); }
+      cargarChecks();
     }
 
     // ---- Publicidad (fuente de cada cliente y pedido) ----
