@@ -576,8 +576,9 @@
 
     // Si el proveedor subió un costo, la herramienta toma el precio nuevo.
     fetch(WORKER_URL + '?action=get_precios', { cache: 'no-store' }).then(r => r.json()).then(d => {
-      if (!d.success || !Object.keys(d.RENT).length) return;
-      TOOLS_CATALOG.forEach(t => { const s = d.RENT[String(t.name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim()]; if (s && t.baseUsd) t.baseUsd += s; });
+      if (!d.success) return;
+      const off = (d.off && d.off.RENT) || [];
+      TOOLS_CATALOG.forEach(t => { const n = String(t.name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim(), s = d.RENT[n]; if (s && t.baseUsd) t.baseUsd += s; if (off.includes(n)) t.online = false; });
       renderToolsCatalog();
     }).catch(() => {});
 

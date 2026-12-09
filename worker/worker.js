@@ -1,4 +1,4 @@
-// Zona GSM — Worker v3.4 (seguro)
+// Zona GSM — Worker v3.5 (seguro)
 import { WorkerEntrypoint } from "cloudflare:workers";
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
@@ -11,6 +11,10 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 //     BOLD_LLAVE_SECRETA (secreto: llave secreta del mismo modo; valida los avisos del webhook)
 //     BOLD_CELULARES_PRUEBA (solo en modo pruebas: celulares que pueden pagar con Bold, separados por coma)
 //   Webhook de Bold (Panel de Bold > Integraciones > Webhooks): https://<este worker>/bold/webhook
+//
+// v3.5:
+//  - Rentas (rentas_modo): AUTO sigue a la API de HeartUnlocks (zona-gsm-server deja su estado en rent_api cada 5 minutos) y
+//    apaga solo las herramientas que dependen de ella; ONLINE las deja abiertas aunque la API falle; OFFLINE las cierra todas.
 //
 // v3.4:
 //  - El admin pone cada No Registro y cada eSIM ONLINE u OFFLINE (servicio_online; se guarda en auto_config como off_ORD_TIGO).
@@ -207,12 +211,13 @@ async function alzas(env) {
   }
   return r;
 }
-// Servicios que el admin puso OFFLINE: { ORD: ["TIGO"], ESIM: ["CLARO"] }. CLARO incluye la línea desactivada.
+// Servicios OFFLINE (los que puso el admin y las rentas sin API): { ORD: ["TIGO"], ESIM: ["CLARO"] }. CLARO incluye la línea desactivada.
 const conPrecio = (l) => Object.keys(l).filter(n => l[n] && n !== "CLARO_LINEA");
 async function apagados(env) {
   await prepararAuto(env);
-  const l = new Set(((await env.DB.prepare("SELECT k FROM auto_config WHERE k >= 'off_' AND k < 'off`'").all()).results || []).map(x => x.k));
-  return { ORD: conPrecio(PRECIOS_REGISTRO).filter(n => l.has("off_ORD_" + n)), ESIM: conPrecio(PRECIOS_ESIM).filter(n => l.has("off_ESIM_" + n)) };
+  const l = new Map(((await env.DB.prepare("SELECT k, v FROM auto_config WHERE (k >= 'off_' AND k < 'off`') OR k IN ('rent_modo', 'rent_api')").all()).results || []).map(x => [x.k, x.v]));
+  const modo = l.get("rent_modo") || "AUTO", api = JSON.parse(l.get("rent_api") || "null"), tools = Object.keys(TOOLS_RENTA).filter(n => TOOLS_RENTA[n][0]);
+  return { rentas: { modo, api: api && { caido: api.caido, t: api.t } }, RENT: modo === "OFFLINE" ? tools : modo === "AUTO" && api && api.caido ? tools.filter(n => api.tools.includes(n)) : [], ORD: conPrecio(PRECIOS_REGISTRO).filter(n => l.has("off_ORD_" + n)), ESIM: conPrecio(PRECIOS_ESIM).filter(n => l.has("off_ESIM_" + n)) };
 }
 // Devuelve { precio, duracion? } calculado en el servidor, o { error }. pct = descuento en %.
 async function calcularPrecio(env, pref, data, pct, cantidad, conAlza = true) {
@@ -237,7 +242,7 @@ async function calcularPrecio(env, pref, data, pct, cantidad, conAlza = true) {
   const nombre = sinTildes(data.tool);
   const t = TOOLS_RENTA[nombre];
   if (!t) return { error: "Herramienta no reconocida." };
-  if (!t[0]) return { error: "Esta herramienta está offline." };
+  if (!t[0] || (await apagados(env)).RENT.includes(nombre)) return { error: "Esta renta está offline por ahora. Intenta más tarde." };
   const rate = await tasaUsdCop();
   let unit = redondear100(Number((t[0] + (sube[nombre] || 0) + RENTA_MARGEN_USD).toFixed(2)) * rate);
   unit = conDescuento(unit, pct);
@@ -1473,7 +1478,7 @@ async function atender(request, env, ctx, interno) {
 
         if (action === "get_precios") {
           const a = await alzas(env), mas = (l, s) => Object.fromEntries(Object.entries(l).filter(([, v]) => v).map(([n, v]) => [n, v + (s[n] || 0)]));
-          return json({ success: true, ORD: mas(PRECIOS_REGISTRO, a.ORD), ESIM: mas(PRECIOS_ESIM, a.ESIM), RENT: a.RENT, off: await apagados(env) });
+          return json({ success: true, ORD: mas(PRECIOS_REGISTRO, a.ORD), ESIM: mas(PRECIOS_ESIM, a.ESIM), RENT: a.RENT, off: (({ rentas, ...off }) => off)(await apagados(env)) });
         }
         if (action === "get_rate") return json({ success: true, rate: await tasaUsdCop(), margen_usd: RENTA_MARGEN_USD });
 
@@ -1663,6 +1668,12 @@ async function atender(request, env, ctx, interno) {
           const a = await env.DB.prepare("UPDATE auto_pedidos SET estado = 'COLA', motivo = '', actualizado = ? WHERE numero_orden = ? AND estado IN ('APROBAR', 'REVISAR', 'SIN_SALDO')").bind(new Date().toISOString(), nro).run();
           if (!a.meta || !a.meta.changes) return json({ success: false, error: "Ese pedido ya salió o ya lo atendiste." }, 409);
           await enProceso(pref, nro);
+          return json({ success: true });
+        }
+        if (action === "rentas_modo") {
+          if (!["AUTO", "ONLINE", "OFFLINE"].includes(data.modo)) return json({ success: false, error: "Modo no válido." }, 400);
+          await prepararAuto(env);
+          await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES ('rent_modo', ?)").bind(data.modo).run();
           return json({ success: true });
         }
         if (action === "servicio_online") {

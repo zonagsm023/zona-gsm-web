@@ -830,8 +830,17 @@
       document.getElementById('onLista').innerHTML = [['ESIM', 'E-SIM'], ['ORD', 'No Registro']].map(([s, t]) => `<div style="font-weight:800;font-size:15px;margin:14px 0 8px;">${t}</div><div style="display:flex;gap:10px;flex-wrap:wrap;">${onDatos.servicios[s].map(n => {
         const off = onDatos.off[s].includes(n);
         return `<button type="button" aria-pressed="${!off}" data-s="${s}" data-n="${esc(n)}" onclick="cambiarOnline(this)" style="min-width:150px;padding:12px 14px;border-radius:10px;cursor:pointer;text-align:left;font-size:13px;font-weight:800;color:#0f172a;border:1px solid ${off ? '#fca5a5' : '#86efac'};background:${off ? '#fef2f2' : '#f0fdf4'};">${esc(n)}<br><span style="color:${off ? '#dc2626' : '#15803d'};">${off ? 'OFFLINE' : 'ONLINE'}</span></button>`;
-      }).join('')}</div>`).join('');
+      }).join('')}</div>`).join('') + pintarRentas();
     }
+    function pintarRentas() {
+      const r = onDatos.off.rentas, n = onDatos.off.RENT.length, a = r.api;
+      const hora = a ? new Date(a.t).toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'short' }) : '';
+      const modos = [['AUTO', 'Automático', 'Sigue a la API'], ['ONLINE', 'Siempre ONLINE', 'Si falla, las entregas tú'], ['OFFLINE', 'Todas OFFLINE', 'Nadie puede rentar']];
+      return `<div style="font-weight:800;font-size:15px;margin:18px 0 8px;">Rentas</div>
+        <div style="font-size:13px;margin-bottom:8px;">API de HeartUnlocks: ${a ? `<b style="color:${a.caido ? '#dc2626' : '#15803d'}">${a.caido ? 'NO ESTÁ ACTIVA' : 'ACTIVA'}</b> <span style="color:#64748b;">(revisada ${esc(hora)})</span>` : 'sin revisar todavía'} · <b>${n ? n + ' rentas OFFLINE' : 'Todas las rentas ONLINE'}</b></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">${modos.map(([m, t, x]) => `<button type="button" aria-pressed="${r.modo === m}" onclick="cambiarRentas('${m}')" style="min-width:170px;padding:12px 14px;border-radius:10px;cursor:pointer;text-align:left;font-size:13px;font-weight:800;color:${r.modo === m ? '#fff' : '#0f172a'};border:1px solid ${r.modo === m ? '#0f172a' : '#cbd5e1'};background:${r.modo === m ? '#0f172a' : '#fff'};">${t}<br><span style="font-weight:600;opacity:.75;">${x}</span></button>`).join('')}</div>`;
+    }
+    function cambiarRentas(modo) { return enviarAccion({ action: 'rentas_modo', modo }, cargarOnline); }
     async function cargarOnline() {
       try {
         const d = await adminGet('get_auto');
