@@ -1,4 +1,4 @@
-// Zona GSM — Worker v3.7 (seguro)
+// Zona GSM — Worker v3.8 (seguro)
 import { WorkerEntrypoint } from "cloudflare:workers";
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
@@ -18,7 +18,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 //     WOMPI_CELULARES_PRUEBA (solo en modo pruebas: celulares que pagan con Wompi, separados por coma)
 //   URL de eventos de Wompi (comercios.wompi.co > Desarrolladores): https://<este worker>/wompi/webhook
 //
-// v3.7:
+// v3.8:
 //  - eSIM: el inventario va primero también en el fiado, al marcar «Pagado» y con «Enviar al proveedor». Antes solo lo miraba
 //    el pago por Bold/Wompi, y un fiado de eSIM Claro se compró en Punto Digital con una Claro en inventario (ESIM-OAAG).
 //
