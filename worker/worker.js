@@ -1,4 +1,4 @@
-// Zona GSM — Worker v3.6 (seguro)
+// Zona GSM — Worker v3.7 (seguro)
 import { WorkerEntrypoint } from "cloudflare:workers";
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
@@ -17,6 +17,10 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 //     WOMPI_LLAVE_PRIVADA, WOMPI_SECRETO_EVENTOS, WOMPI_SECRETO_INTEGRIDAD (secretos, del mismo ambiente)
 //     WOMPI_CELULARES_PRUEBA (solo en modo pruebas: celulares que pagan con Wompi, separados por coma)
 //   URL de eventos de Wompi (comercios.wompi.co > Desarrolladores): https://<este worker>/wompi/webhook
+//
+// v3.7:
+//  - eSIM: el inventario va primero también en el fiado, al marcar «Pagado» y con «Enviar al proveedor». Antes solo lo miraba
+//    el pago por Bold/Wompi, y un fiado de eSIM Claro se compró en Punto Digital con una Claro en inventario (ESIM-OAAG).
 //
 // v3.6:
 //  - Cada renta también se pone ONLINE u OFFLINE una por una (off_RENT_<nombre>: 1 = apagada, 0 = encendida). Las que no van por la
@@ -840,6 +844,22 @@ async function atender(request, env, ctx, interno) {
       if (estado === "COLA") await enProceso(pref, nro);
       return estado;
     }
+    // eSIM de 1 que va a salir sola: si hay del mismo operador en inventario se entrega esa y no se compra. true si la entregó.
+    async function esimDelInventario(pref, nro, como) {
+      if (pref !== "ESIM") return false;
+      const e = await entregarEsimAuto(nro);
+      if (!e.entregada) return false;
+      await prepararAuto(env);
+      await env.DB.prepare("UPDATE auto_pedidos SET estado = 'LISTO', motivo = 'Entregada del inventario.', actualizado = ? WHERE numero_orden = ? AND estado NOT IN ('LISTO', 'MANUAL')").bind(new Date().toISOString(), nro).run();
+      revisarVipDeOrden(SERVICES.ESIM, nro);
+      const o = await env.DB.prepare("SELECT celular FROM ordenes_esim WHERE numero_orden = ?").bind(nro).first();
+      enSegundoPlano((async () => {
+        await avisoTelegram("📲 *eSIM entregada del inventario* (" + como + ")\n*Orden N°:* " + nro + "\nQuedan " + e.quedan + " " + e.operador + ".");
+        if (o && o.celular) await enviarPush(env, o.celular, { tipo: "pedido", numero_orden: nro });
+      })());
+      return true;
+    }
+    const autoActivo = async (pref) => { await prepararAuto(env); const c = await env.DB.prepare("SELECT v FROM auto_config WHERE k = ?").bind("activo_" + pref).first(); return !!c && c.v === "1"; };
     const enProceso = (pref, nro) => env.DB.prepare("UPDATE " + SERVICES[pref].table + " SET estado = 'En Proceso' WHERE numero_orden = ? AND COALESCE(estado, 'Pendiente') = 'Pendiente'").bind(nro).run();
     // Lo que debe el cliente, contando el pedido que acaba de hacer.
     async function deudaDe(cel) {
@@ -1295,7 +1315,8 @@ async function atender(request, env, ctx, interno) {
       try {
         if (esConfianza(cli)) {
           deuda = await deudaDe(cli.celular);
-          auto = await encolar(pref, numeroOrden, deuda <= CUPO_FIADO ? "COLA" : "APROBAR", deuda <= CUPO_FIADO ? "" : "Fiado: con este pedido debe $" + Math.round(deuda) + " y el cupo es $" + CUPO_FIADO + ".");
+          if (deuda <= CUPO_FIADO && await autoActivo(pref) && await esimDelInventario(pref, numeroOrden, "fiado")) auto = "INVENTARIO";
+          else auto = await encolar(pref, numeroOrden, deuda <= CUPO_FIADO ? "COLA" : "APROBAR", deuda <= CUPO_FIADO ? "" : "Fiado: con este pedido debe $" + Math.round(deuda) + " y el cupo es $" + CUPO_FIADO + ".");
         } else auto = await encolar(pref, numeroOrden, "APROBAR", comprobante ? "Revisa la captura del pago." : "Pedido sin pagar.");
       } catch (e) { console.error("Auto:", e && e.message); }
 
@@ -1303,7 +1324,7 @@ async function atender(request, env, ctx, interno) {
         "\n*Cliente:* " + nombre + (esVip ? " ⭐ VIP" : "") + "\n*Cel:* " + cli.celular + "\n" + extra +
         "*Total:* " + precio + (descuento ? " (-" + descuento + "%)" : "") + "\n*Pago:* " + pago +
         (pagaDespues ? " (paga después)" : "") + "\n" + (fuente ? "*Vino de:* " + fuente + "\n" : "");
-      if (auto) m += auto === "COLA" ? "🤖 *Se procesa solo* (fiado).\n" : "✋ *Espera tu aprobación* en el Admin.\n";
+      if (auto) m += auto === "INVENTARIO" ? "📲 *eSIM entregada del inventario* (fiado).\n" : auto === "COLA" ? "🤖 *Se procesa solo* (fiado).\n" : "✋ *Espera tu aprobación* en el Admin.\n";
       if (comprobante) m += "*Comprobante:* [Ver Foto](" + comprobante + ")";
       await avisoTelegram(m, comprobante);
 
@@ -1360,6 +1381,8 @@ async function atender(request, env, ctx, interno) {
         // El admin confirmó el pago: lo que esperaba aprobación sale solo.
         if (p === "Pagado") {
           await prepararAuto(env);
+          const espera = await env.DB.prepare("SELECT 1 FROM auto_pedidos WHERE numero_orden = ? AND estado = 'APROBAR'").bind(nro).first();
+          if (espera && await esimDelInventario(pref, nro, "lo marcaste Pagado")) return json({ success: true, numero_orden: nro, pago: p, inventario: true });
           const a = await env.DB.prepare("UPDATE auto_pedidos SET estado = 'COLA', motivo = '', actualizado = ? WHERE numero_orden = ? AND estado = 'APROBAR'").bind(new Date().toISOString(), nro).run();
           if (a.meta && a.meta.changes) await enProceso(pref, nro);
         }
@@ -1778,6 +1801,8 @@ async function atender(request, env, ctx, interno) {
           await prepararAuto(env);
           const nro = str(data.numero_orden), pref = nro.split("-")[0];
           if (!SERVICES[pref]) return json({ success: false, error: "Pedido no válido." }, 400);
+          const espera = await env.DB.prepare("SELECT 1 FROM auto_pedidos WHERE numero_orden = ? AND estado IN ('APROBAR', 'REVISAR', 'SIN_SALDO')").bind(nro).first();
+          if (espera && await esimDelInventario(pref, nro, "Enviar al proveedor")) return json({ success: true, inventario: true });
           const a = await env.DB.prepare("UPDATE auto_pedidos SET estado = 'COLA', motivo = '', actualizado = ? WHERE numero_orden = ? AND estado IN ('APROBAR', 'REVISAR', 'SIN_SALDO')").bind(new Date().toISOString(), nro).run();
           if (!a.meta || !a.meta.changes) return json({ success: false, error: "Ese pedido ya salió o ya lo atendiste." }, 409);
           await enProceso(pref, nro);
