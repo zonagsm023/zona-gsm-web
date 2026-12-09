@@ -1,5 +1,5 @@
-/* Zona GSM — pago en línea con Bold (compartido por eSIM, No Registros y Rentas).
- * El pedido se crea en el Worker, el cliente paga en la pantalla de Bold y al volver
+/* Zona GSM — pago en línea con Wompi (compartido por eSIM, No Registros y Rentas).
+ * El pedido se crea en el Worker, el cliente paga en la pantalla de Wompi y al volver
  * esta página pregunta al Worker hasta que el pago queda confirmado (y la eSIM entregada). */
 (function () {
   "use strict";
@@ -85,7 +85,7 @@
       o.submitBtn.parentNode.insertBefore(caja, o.submitBtn);
       var pie = document.createElement("div");
       pie.className = "zgb-pie";
-      pie.textContent = "Pago procesado por Bold";
+      pie.textContent = "Pago seguro con Wompi (Bancolombia)";
       o.submitBtn.parentNode.insertBefore(pie, o.submitBtn.nextSibling);
       o.submitBtn.addEventListener("click", function () { delete o.form.dataset.zgbDespues; });
     }
@@ -271,9 +271,9 @@
     mostrar('<div class="zgb-card zgb-c" style="padding:0;box-shadow:none;gap:14px">' +
       '<div class="zgb-spin"></div><div class="zgb-h">Confirmando tu pago…</div>' +
       '<span class="zgb-nro">' + esc(nro) + "</span>" +
-      '<div class="zgb-p">Bold nos está avisando que tu pago llegó. Normalmente son unos segundos. No cierres esta página.</div>' +
-      '<div class="zgb-pasos"><div class="zgb-ok">✓ Pedido creado</div><div class="zgb-ok">✓ Pago hecho en Bold</div>' +
-      '<div class="zgb-ya">● Confirmando con Bold</div><div class="zgb-no">○ ' + esc(paso) + "</div></div></div>");
+      '<div class="zgb-p">Estamos confirmando que tu pago llegó. Normalmente son unos segundos. No cierres esta página.</div>' +
+      '<div class="zgb-pasos"><div class="zgb-ok">✓ Pedido creado</div><div class="zgb-ok">✓ Pago hecho</div>' +
+      '<div class="zgb-ya">● Confirmando el pago</div><div class="zgb-no">○ ' + esc(paso) + "</div></div></div>");
   }
 
   function revisarRetorno(o) {
@@ -282,7 +282,8 @@
     var nro = (params.get("pago") || "").trim();
     if (!/^[A-Z]+-[A-Z0-9]+$/.test(nro)) return;
     params.delete("pago");
-    ["bold-order-id", "bold-tx-status"].forEach(function (k) { params.delete(k); });
+    var tx = (params.get("id") || "").trim().slice(0, 80);
+    ["id", "env", "bold-order-id", "bold-tx-status"].forEach(function (k) { params.delete(k); });
     var resto = params.toString();
     try { history.replaceState(null, "", location.pathname + (resto ? "?" + resto : "") + location.hash); } catch (e) {}
 
@@ -300,7 +301,7 @@
     var inicio = Date.now(), intentos = 0;
     function preguntar() {
       intentos++;
-      fetch(WORKER + "?action=bold_estado&pin=" + ses.pin + "&celular=" + ses.celular + "&numero_orden=" + encodeURIComponent(nro))
+      fetch(WORKER + "?action=bold_estado&pin=" + ses.pin + "&celular=" + ses.celular + "&numero_orden=" + encodeURIComponent(nro) + (tx ? "&id=" + encodeURIComponent(tx) : ""))
         .then(function (r) { return r.json(); })
         .then(function (d) {
           if (!d || !d.success) throw new Error((d && d.error) || "sin respuesta");
@@ -373,7 +374,7 @@
       (o.bold_url ? ' · <a href="' + esc(o.bold_url) + '" onclick="event.stopPropagation()">Pagar ahora</a>' : "") + "</div>";
     if (e === "RECHAZADO") return '<div class="zgb-hist zgb-hist-no">El pago en línea no se completó. Haz el pedido de nuevo.</div>';
     if (e === "REVISAR") return '<div class="zgb-hist zgb-hist-no">Estamos revisando tu pago.</div>';
-    if (e === "APROBADO") return '<div class="zgb-hist zgb-hist-ok">✓ Pago confirmado por Bold</div>';
+    if (e === "APROBADO") return '<div class="zgb-hist zgb-hist-ok">✓ Pago confirmado</div>';
     return "";
   }
 

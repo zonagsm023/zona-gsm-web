@@ -247,7 +247,7 @@
       </div>
     </div>
 
-    <!-- Inventario de eSIM: se entregan solas cuando Bold confirma el pago -->
+    <!-- Inventario de eSIM: se entregan solas cuando se confirma el pago en línea -->
     <div id="view-inventario" class="hidden">
       <div style="background:#fff;border:1px solid #cbd5e1;padding:15px;display:flex;flex-direction:column;gap:14px;">
         <div id="invModo" style="font-size:12px;color:#475569;"></div>
@@ -262,7 +262,7 @@
           <div class="field-group"><label style="font-size:12px;font-weight:700;">Foto del QR</label>
             <input id="invQr" class="field-input" type="file" accept="image/*"></div>
           <button type="button" id="invGuardarBtn" class="btn-refresh" onclick="guardarEsimInventario()">Guardar en inventario</button>
-          <div style="font-size:11.5px;color:#64748b;margin-top:8px;">Cuando un cliente paga una eSIM de 1 unidad con Bold, se le entrega la más antigua de su operador.</div>
+          <div style="font-size:11.5px;color:#64748b;margin-top:8px;">Cuando un cliente paga en línea una eSIM de 1 unidad, se le entrega la más antigua de su operador.</div>
         </div>
 
         <div id="invEsperando"></div>
@@ -675,9 +675,9 @@
     function celdaComprobante(o) {
       if (o.bold_estado === 'APROBADO') {
         const m = String(o.bold_metodo || '').replace(/_/g, ' ');
-        return '<span style="color:#047857;font-weight:800;">✓ Bold' + (m ? ' · ' + esc(m) : '') + '</span>';
+        return '<span style="color:#047857;font-weight:800;">✓ ' + (String(o.bold_pago || '').startsWith('W-') ? 'Wompi' : 'Bold') + (m ? ' · ' + esc(m) : '') + '</span>';
       }
-      if (o.bold_estado === 'REVISAR') return '<span style="color:#b91c1c;font-weight:800;">⚠ Bold: revisar valor</span>';
+      if (o.bold_estado === 'REVISAR') return '<span style="color:#b91c1c;font-weight:800;">⚠ Pago en línea: revisar valor</span>';
       return linkFoto(o.comprobante_url, 'Ver foto', '#2563eb') || '<span style="color:#94a3b8;">Sin foto</span>';
     }
 
@@ -945,8 +945,9 @@
       try {
         const d = await adminGet('get_esim_inventario');
         if (!d.success) throw new Error(d.error);
-        const modos = { produccion: '🟢 Pagos con Bold activos (cobro real).', pruebas: '🟡 Bold en modo pruebas (solo celulares de prueba).', apagado: '⚪ Pagos con Bold apagados: los clientes pagan con captura como antes.' };
-        document.getElementById('invModo').textContent = modos[d.modo] || '';
+        const modos = { produccion: 'activo (cobro real)', pruebas: 'en pruebas (solo celulares de prueba)', apagado: 'apagado' };
+        document.getElementById('invModo').textContent = '💳 Wompi: ' + (modos[d.wompi] || 'apagado') + ' · Bold: ' + (modos[d.bold] || 'apagado') +
+          (d.modo === 'apagado' ? '. Sin pago en línea: los clientes pagan con captura como antes.' : '.');
         document.getElementById('invConteo').innerHTML = Object.entries(d.conteo || {}).map(([op, n]) =>
           `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;min-width:120px;">
              <div style="font-weight:800;">E-SIM ${esc(op)}</div>

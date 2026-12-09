@@ -11,6 +11,12 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 //     BOLD_LLAVE_SECRETA (secreto: llave secreta del mismo modo; valida los avisos del webhook)
 //     BOLD_CELULARES_PRUEBA (solo en modo pruebas: celulares que pueden pagar con Bold, separados por coma)
 //   Webhook de Bold (Panel de Bold > Integraciones > Webhooks): https://<este worker>/bold/webhook
+//   Pagos con Wompi (reemplaza a Bold; si los dos están, el cliente que puede usar Wompi paga con Wompi):
+//     WOMPI_MODO = "pruebas" (sandbox) o "produccion"
+//     WOMPI_LLAVE_PUBLICA (pub_test_... o pub_prod_...)
+//     WOMPI_LLAVE_PRIVADA, WOMPI_SECRETO_EVENTOS, WOMPI_SECRETO_INTEGRIDAD (secretos, del mismo ambiente)
+//     WOMPI_CELULARES_PRUEBA (solo en modo pruebas: celulares que pagan con Wompi, separados por coma)
+//   URL de eventos de Wompi (comercios.wompi.co > Desarrolladores): https://<este worker>/wompi/webhook
 //
 // v3.6:
 //  - Cada renta también se pone ONLINE u OFFLINE una por una (off_RENT_<nombre>: 1 = apagada, 0 = encendida). Las que no van por la
@@ -298,6 +304,22 @@ async function prepararAuto(env) {
   autoListo = true;
 }
 const CUPO_FIADO = 50000; // COP que puede deber un cliente de confianza para que su pedido salga solo
+
+// ---------- Pagos con Wompi ----------
+// "pruebas" (sandbox), "produccion" o "" (apagado: faltan llaves)
+function modoWompi(env) {
+  const m = String(env.WOMPI_MODO || "").trim().toLowerCase();
+  if (!["WOMPI_LLAVE_PUBLICA", "WOMPI_LLAVE_PRIVADA", "WOMPI_SECRETO_INTEGRIDAD"].every(k => String(env[k] || "").trim())) return "";
+  return m === "produccion" || m === "pruebas" ? m : "";
+}
+const wompiApi = (env) => modoWompi(env) === "produccion" ? "https://production.wompi.co/v1" : "https://sandbox.wompi.co/v1";
+const WOMPI_CHECKOUT = "https://checkout.wompi.co/p/";
+const esWompi = (o) => String((o && o.bold_url) || "").startsWith(WOMPI_CHECKOUT);
+async function sha256hex(t) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)));
+  return Array.from(h, x => x.toString(16).padStart(2, "0")).join("");
+}
+function igualesTxt(a, b) { a = String(a).toLowerCase(); b = String(b).toLowerCase(); if (a.length !== b.length) return false; let x = 0; for (let i = 0; i < a.length; i++) x |= a.charCodeAt(i) ^ b.charCodeAt(i); return x === 0; }
 
 // "pruebas", "produccion" o "" (apagado)
 function modoBold(env) {
@@ -861,12 +883,17 @@ async function atender(request, env, ctx, interno) {
     }
 
     // ---------- pagos con Bold ----------
-    const modo = modoBold(env);
+    const modoB = modoBold(env), modoW = modoWompi(env);
+    const modo = modoW === "produccion" || !modoB ? modoW : modoB;
+    const enLista = (v, cli) => String(v || "").split(",").map(s => s.replace(/\D/g, "")).filter(Boolean).includes(str(cli.celular).replace(/\D/g, ""));
+    function wompiPermitido(cli) {
+      if (modoW === "produccion") return true;
+      return modoW === "pruebas" && !!cli && enLista(env.WOMPI_CELULARES_PRUEBA, cli);
+    }
+    // ¿Puede pagar en línea? (con Wompi o, mientras exista, con Bold)
     function boldPermitido(cli) {
-      if (modo === "produccion") return true;
-      if (modo !== "pruebas" || !cli) return false;
-      const lista = String(env.BOLD_CELULARES_PRUEBA || "").split(",").map(s => s.replace(/\D/g, "")).filter(Boolean);
-      return lista.includes(str(cli.celular).replace(/\D/g, ""));
+      if (wompiPermitido(cli) || modoB === "produccion") return true;
+      return modoB === "pruebas" && !!cli && enLista(env.BOLD_CELULARES_PRUEBA, cli);
     }
     // Cómo puede pagar este cliente y con qué descuento (%).
     //   ahora:   descuento pagando en línea (null si no hay pago en línea para él)
@@ -960,6 +987,53 @@ async function atender(request, env, ctx, interno) {
       return { link: str(p.payment_link), url: str(p.url) };
     }
 
+    // Pago de Wompi: el cliente va al checkout firmado (referencia única por intento) y vuelve con ?id=<transacción>.
+    async function crearPagoWompi(nro, precio, volver, cli) {
+      const pref = nro.split("-")[0];
+      let destino = VOLVER[pref] || "https://zonagsm.site/";
+      try {
+        const u = new URL(volver);
+        if (u.protocol === "https:" && (u.hostname === "zonagsm.site" || u.hostname.endsWith(".zonagsm.site"))) destino = u.origin + u.pathname;
+      } catch (_) {}
+      destino += "?pago=" + encodeURIComponent(nro);
+      const ref = nro + "-" + Date.now().toString(36).toUpperCase();
+      const centavos = String(Math.round(precio) * 100);
+      const vence = new Date(Date.now() + 2 * 3600000).toISOString();
+      const firma = await sha256hex(ref + centavos + "COP" + vence + str(env.WOMPI_SECRETO_INTEGRIDAD));
+      const p = new URLSearchParams({ "public-key": str(env.WOMPI_LLAVE_PUBLICA), currency: "COP", "amount-in-cents": centavos, reference: ref,
+        "signature:integrity": firma, "redirect-url": destino, "expiration-time": vence });
+      const cel = str(cli && cli.celular).replace(/\D/g, "");
+      if (cel.length === 10) { p.set("customer-data:phone-number", cel); p.set("customer-data:phone-number-prefix", "+57"); }
+      const nom = str(cli && cli.nombre);
+      if (nom.length >= 3) p.set("customer-data:full-name", nom.slice(0, 60));
+      return { link: ref, url: WOMPI_CHECKOUT + "?" + p.toString() };
+    }
+    async function wompiGet(ruta) {
+      const r = await fetch(wompiApi(env) + ruta, { headers: { Authorization: "Bearer " + str(env.WOMPI_LLAVE_PRIVADA) } });
+      const t = await r.text();
+      let d = null;
+      try { d = JSON.parse(t); } catch (_) {}
+      if (!r.ok || !d) throw new Error("Wompi " + r.status + ": " + t.slice(0, 200));
+      return d.data;
+    }
+    // Solo vale lo que Wompi responde cuando le preguntamos: la transacción debe ser de esta referencia y estar APPROVED.
+    async function revisarWompi(pref, o, txId) {
+      const ref = str(o.bold_link);
+      let txs = [];
+      if (txId) try { const t = await wompiGet("/transactions/" + encodeURIComponent(txId)); if (t && t.reference === ref) txs.push(t); } catch (e) { console.error("Wompi id:", e && e.message); }
+      if (!txs.some(t => t.status === "APPROVED")) try { const l = await wompiGet("/transactions?reference=" + encodeURIComponent(ref)); if (Array.isArray(l)) txs.push(...l.filter(t => t && t.reference === ref)); } catch (e) { console.error("Wompi ref:", e && e.message); }
+      const ok = txs.find(t => t.status === "APPROVED");
+      if (ok) return await confirmarPago(pref, o.numero_orden, { pagoId: "W-" + ok.id, metodo: ok.payment_method_type, total: num(ok.amount_in_cents) / 100, sandbox: modoW !== "produccion", pasarela: "Wompi" });
+      // Se venció el checkout (2 horas) y no hay pagos en curso: el pedido queda como no pagado.
+      let vence = 0;
+      try { vence = Date.parse(new URL(o.bold_url).searchParams.get("expiration-time")) || 0; } catch (_) {}
+      if (vence && Date.now() > vence + 20 * 60000 && !txs.some(t => t.status === "PENDING")) {
+        await env.DB.prepare("UPDATE " + SERVICES[pref].table + " SET bold_estado = 'RECHAZADO' WHERE numero_orden = ? AND bold_estado = 'PENDIENTE'").bind(o.numero_orden).run();
+        return { ...o, bold_estado: "RECHAZADO" };
+      }
+      return o;
+    }
+
     async function consultarLinkBold(link) {
       const r = await fetch(BOLD_API + "/online/link/v1/" + encodeURIComponent(link), { headers: boldHeaders() });
       const t = await r.text();
@@ -1014,10 +1088,10 @@ async function atender(request, env, ctx, interno) {
       const sv = SERVICES[pref];
       const o = await env.DB.prepare("SELECT * FROM " + sv.table + " WHERE numero_orden = ?").bind(nro).first();
       if (!o || o.bold_estado === "APROBADO") return o;
-      if (info.sandbox && modo !== "pruebas") { console.error("Pago de prueba ignorado en producción:", nro); return o; }
+      if (info.sandbox && (info.pasarela === "Wompi" ? modoW : modoB) !== "pruebas") { console.error("Pago de prueba ignorado en producción:", nro); return o; }
       if (num(info.total) > 0 && num(info.total) + 1 < num(o.precio)) {
         await env.DB.prepare("UPDATE " + sv.table + " SET bold_estado = 'REVISAR' WHERE numero_orden = ?").bind(nro).run();
-        await avisoTelegram("⚠️ *Pago Bold por revisar*\n\n*Orden N°:* " + nro + "\nBold dice $" + num(info.total) + " pero el pedido es $" + num(o.precio) + ". No se entregó nada.");
+        await avisoTelegram("⚠️ *Pago " + (info.pasarela || "Bold") + " por revisar*\n\n*Orden N°:* " + nro + "\n" + (info.pasarela || "Bold") + " dice $" + num(info.total) + " pero el pedido es $" + num(o.precio) + ". No se entregó nada.");
         return o;
       }
       const r = await env.DB.prepare("UPDATE " + sv.table + " SET pago = 'Pagado', bold_estado = 'APROBADO', bold_pago = ?, bold_metodo = ? WHERE numero_orden = ? AND COALESCE(bold_estado, '') <> 'APROBADO'")
@@ -1036,9 +1110,9 @@ async function atender(request, env, ctx, interno) {
       // Pagado de verdad y sin eSIM en inventario: lo compra solo.
       let auto = "";
       if (!entrega || !entrega.entregada) try { auto = await encolar(pref, nro, "COLA"); } catch (e) { console.error("Auto:", e && e.message); }
-      const metodo = str(info.metodo).replace(/_/g, " ") || "Bold";
+      const metodo = str(info.metodo).replace(/_/g, " ") || (info.pasarela || "Bold");
       const servicio = textoServicio(pref, o);
-      let m = "✅ *PAGO CONFIRMADO (Bold)*\n\n*Orden N°:* " + nro + "\n*Cliente:* " + (o.nombre || "") + (Number(o.vip) ? " ⭐ VIP" : "") +
+      let m = "✅ *PAGO CONFIRMADO (" + (info.pasarela || "Bold") + ")*\n\n*Orden N°:* " + nro + "\n*Cliente:* " + (o.nombre || "") + (Number(o.vip) ? " ⭐ VIP" : "") +
         "\n*Cel:* " + (o.celular || "") + "\n*Servicio:* " + servicio + (o.imei ? "\n*IMEI:* " + o.imei : "") +
         (o.sim_line ? "\n*Línea SIM:* " + o.sim_line : "") + "\n*Total:* " + o.precio + "\n*Pagó con:* " + metodo + "\n" + (o.fuente ? "*Vino de:* " + o.fuente + "\n" : "");
       if (entrega && entrega.entregada) m += "\n📲 *eSIM entregada sola.* Quedan " + entrega.quedan + " " + entrega.operador + ".";
@@ -1059,8 +1133,10 @@ async function atender(request, env, ctx, interno) {
     }
 
     // Pregunta a Bold cómo va el link del pedido; si ya está pagado lo confirma.
-    async function revisarPagoOrden(pref, o) {
-      if (!o || o.bold_estado !== "PENDIENTE" || !o.bold_link || !modo) return o;
+    async function revisarPagoOrden(pref, o, txId) {
+      if (!o || o.bold_estado !== "PENDIENTE" || !o.bold_link) return o;
+      if (esWompi(o)) return modoW ? await revisarWompi(pref, o, txId) : o;
+      if (!modoB) return o;
       const l = await consultarLinkBold(o.bold_link);
       const st = str(l.status).toUpperCase();
       if (st === "PAID") {
@@ -1075,7 +1151,7 @@ async function atender(request, env, ctx, interno) {
 
     // Por si un aviso de Bold no llegó: revisa los últimos pedidos que siguen esperando pago.
     async function conciliarPendientes() {
-      if (!modo) return;
+      if (!modoW && !modoB) return;
       await prepararBold(env);
       for (const [pref, sv] of Object.entries(SERVICES)) {
         const { results } = await env.DB.prepare("SELECT * FROM " + sv.table + " WHERE bold_estado = 'PENDIENTE' ORDER BY id DESC LIMIT 5").all();
@@ -1188,12 +1264,12 @@ async function atender(request, env, ctx, interno) {
           : pref === "ESIM" ? "E-SIM " + opEsim(data.operador) + " x" + cantidad
           : "Renta " + str(data.tool) + " x" + cantidad) + " · " + numeroOrden;
         try {
-          const l = await crearLinkBold(numeroOrden, precio, desc, str(data.volver));
+          const l = wompiPermitido(cli) ? await crearPagoWompi(numeroOrden, precio, str(data.volver), cli) : await crearLinkBold(numeroOrden, precio, desc, str(data.volver));
           await env.DB.prepare("UPDATE " + sv.table + " SET bold_estado = 'PENDIENTE', bold_link = ?, bold_url = ? WHERE numero_orden = ?")
             .bind(l.link, l.url, numeroOrden).run();
           return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip, descuento, pago_url: l.url });
         } catch (e) {
-          console.error("Bold link:", e && e.message);
+          console.error("Pago en línea:", e && e.message);
           await env.DB.prepare("DELETE FROM " + sv.table + " WHERE numero_orden = ?").bind(numeroOrden).run();
           return json({ success: false, error: "No se pudo abrir el pago en línea. Intenta de nuevo en un momento." }, 502);
         }
@@ -1453,6 +1529,28 @@ async function atender(request, env, ctx, interno) {
 
     // =====================================================================
     try {
+      // ------------------------ Eventos de Wompi ------------------------
+      // checksum = SHA256(valores de signature.properties + timestamp + secreto de eventos). Después se le pregunta a Wompi.
+      if (url.pathname.replace(/\/+$/, "") === "/wompi/webhook") {
+        if (request.method !== "POST") return new Response("ok");
+        let ev = null;
+        try { ev = await request.json(); } catch (_) { return new Response("JSON inválido", { status: 400 }); }
+        const sig = (ev && ev.signature) || {}, secreto = str(env.WOMPI_SECRETO_EVENTOS);
+        const valores = (Array.isArray(sig.properties) ? sig.properties : []).map(p => String(p).split(".").reduce((a, k) => (a == null ? a : a[k]), ev.data)).map(v => (v == null ? "" : String(v))).join("");
+        if (!secreto || !sig.checksum || !igualesTxt(sig.checksum, await sha256hex(valores + String(ev.timestamp) + secreto))) return new Response("Invalid signature", { status: 400 });
+        const tx = ev.data && ev.data.transaction;
+        enSegundoPlano((async () => {
+          await prepararBold(env);
+          await env.DB.prepare("INSERT OR IGNORE INTO bold_eventos (id, tipo, referencia, recibido) VALUES (?, ?, ?, ?)")
+            .bind("W-" + str(tx && tx.id) + "-" + str(tx && tx.status), "WOMPI " + str(ev.event), str(tx && tx.reference), new Date().toISOString()).run();
+          if (!tx || tx.status !== "APPROVED" || !modoW || (ev.environment === "test") !== (modoW === "pruebas")) return;
+          const hit = await buscarOrdenBold(tx.reference);
+          if (!hit || !esWompi(hit.o)) { console.error("Wompi: pago sin pedido", tx.reference); return; }
+          await revisarWompi(hit.pref, hit.o, tx.id);
+        })());
+        return new Response("ok");
+      }
+
       // ------------------------ Webhook de Bold ------------------------
       if (url.pathname.replace(/\/+$/, "") === "/bold/webhook") {
         if (request.method !== "POST") return new Response("ok");
@@ -1515,7 +1613,7 @@ async function atender(request, env, ctx, interno) {
           if (!SERVICES[pref]) return json({ success: false, error: "Pedido no encontrado." }, 404);
           let o = await env.DB.prepare("SELECT * FROM " + SERVICES[pref].table + " WHERE numero_orden = ? AND celular = ?").bind(nro, cli.celular).first();
           if (!o) return json({ success: false, error: "Pedido no encontrado." }, 404);
-          try { o = await revisarPagoOrden(pref, o); } catch (e) { console.error("bold_estado:", e && e.message); }
+          try { o = await revisarPagoOrden(pref, o, str(url.searchParams.get("id")).slice(0, 80)); } catch (e) { console.error("bold_estado:", e && e.message); }
           return json({ success: true, orden: {
             numero_orden: o.numero_orden, precio: o.precio, pago: o.pago, estado: o.estado,
             bold_estado: o.bold_estado || "", bold_url: o.bold_estado === "PENDIENTE" ? o.bold_url || "" : "",
@@ -1591,7 +1689,7 @@ async function atender(request, env, ctx, interno) {
           for (const op of Object.keys(PRECIOS_ESIM)) conteo[op] = 0;
           for (const x of disp || []) conteo[x.operador] = (conteo[x.operador] || 0) + 1;
           const { results: espera } = await env.DB.prepare("SELECT numero_orden, operador, cantidad, nombre FROM ordenes_esim WHERE bold_estado = 'APROBADO' AND (qr_url IS NULL OR qr_url = '') ORDER BY id").all();
-          return json({ success: true, conteo, disponibles: disp || [], entregadas: ent || [], esperando: espera || [], modo: modo || "apagado" });
+          return json({ success: true, conteo, disponibles: disp || [], entregadas: ent || [], esperando: espera || [], modo: modo || "apagado", wompi: modoW || "apagado", bold: modoB || "apagado" });
         }
         if (action === "get_cuentas_data") {
           await prepararCuentas(env);
