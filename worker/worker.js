@@ -1087,8 +1087,15 @@ async function atender(request, env, ctx, interno) {
     async function confirmarPago(pref, nro, info) {
       const sv = SERVICES[pref];
       const o = await env.DB.prepare("SELECT * FROM " + sv.table + " WHERE numero_orden = ?").bind(nro).first();
-      if (!o || o.bold_estado === "APROBADO") return o;
+      if (!o || o.bold_estado === "APROBADO" || o.bold_estado === "PRUEBA") return o;
       if (info.sandbox && (info.pasarela === "Wompi" ? modoW : modoB) !== "pruebas") { console.error("Pago de prueba ignorado en producción:", nro); return o; }
+      // Pago de mentira (modo pruebas): no se anota en Cuentas, no se entrega inventario ni se le compra al proveedor.
+      if (info.sandbox) {
+        const p = await env.DB.prepare("UPDATE " + sv.table + " SET pago = 'Prueba', estado = 'Cancelado', bold_estado = 'PRUEBA', bold_pago = ?, bold_metodo = ? WHERE numero_orden = ? AND COALESCE(bold_estado, '') NOT IN ('APROBADO', 'PRUEBA')")
+          .bind(str(info.pagoId) || null, str(info.metodo) || null, nro).run();
+        if (p.meta && p.meta.changes) enSegundoPlano(avisoTelegram("🧪 *Pago de PRUEBA aprobado* (" + (info.pasarela || "Bold") + ")\n*Orden N°:* " + nro + "\nEs plata de mentira: no se entregó ni se le compró nada al proveedor."));
+        return await env.DB.prepare("SELECT * FROM " + sv.table + " WHERE numero_orden = ?").bind(nro).first();
+      }
       if (num(info.total) > 0 && num(info.total) + 1 < num(o.precio)) {
         await env.DB.prepare("UPDATE " + sv.table + " SET bold_estado = 'REVISAR' WHERE numero_orden = ?").bind(nro).run();
         await avisoTelegram("⚠️ *Pago " + (info.pasarela || "Bold") + " por revisar*\n\n*Orden N°:* " + nro + "\n" + (info.pasarela || "Bold") + " dice $" + num(info.total) + " pero el pedido es $" + num(o.precio) + ". No se entregó nada.");
