@@ -592,10 +592,20 @@
     let preciosVivos = null;
     const preciosListos = fetch(WORKER_URL + "?action=get_precios", { cache: "no-store" }).then(r => r.json()).then(d => { if (d.success) { preciosVivos = d; pintarPrecios(); } }).catch(() => {});
     const precioVivo = (op, fijo) => (preciosVivos && preciosVivos.ESIM[String(op).toUpperCase().replace(/^E-?SIM\s+/, "")]) || fijo;
+    const estaOff = (op) => !!(preciosVivos && preciosVivos.off && preciosVivos.off.ESIM.includes(String(op).toUpperCase().replace(/^E-?SIM\s+/, "")));
+    // El dueño lo puso OFFLINE desde el admin.
+    function ponerOffline(c) {
+      c.classList.add("is-offline");
+      const p = c.querySelector(".online-pill"), n = c.querySelector(".service-note"), b = c.querySelector(".action-btn");
+      if (p) { p.className = "offline-pill"; p.innerHTML = '<span class="offline-dot"></span>Offline'; }
+      if (n) n.textContent = "Servicio temporalmente offline";
+      if (b) b.classList.add("offline-wa");
+    }
     function pintarPrecios() {
       document.querySelectorAll(".card[onclick^='openEsimBox(']").forEach(c => {
         const m = /openEsimBox\('([^']+)'.*?, (\d+), true\)/.exec(c.getAttribute("onclick")), s = c.querySelector(".price-note");
         if (m && s) s.textContent = "$" + Number(precioVivo(m[1], +m[2])).toLocaleString("es-CO");
+        if (m && estaOff(m[1])) ponerOffline(c);
       });
     }
     const PIN_SESSION_KEY = "zg_esim_pin_session_v1";
@@ -1085,7 +1095,7 @@
     }
 
     function openEsimBox(opName, logoSrc, fallbackText, bgClass, unitPrice, isOnline) {
-      if (!isOnline) {
+      if (!isOnline || estaOff(opName)) {
         showToast(opName + " está OFFLINE");
         return;
       }

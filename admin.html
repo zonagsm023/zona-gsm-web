@@ -208,7 +208,16 @@
       <button class="tab-btn" id="tab-clients-btn" onclick="showTab('clients')">Clientes</button>
       <button class="tab-btn" id="tab-inventario-btn" onclick="showTab('inventario')">Inventario E-SIM</button>
       <button class="tab-btn" id="tab-publicidad-btn" onclick="showTab('publicidad')">Publicidad</button>
+      <button class="tab-btn" id="tab-online-btn" onclick="showTab('online')">Online / Offline</button>
       <button class="tab-btn" id="tab-checks-btn" onclick="showTab('checks')">Checks iPhone</button>
+    </div>
+
+    <!-- Poner cada servicio ONLINE u OFFLINE -->
+    <div id="view-online" class="hidden">
+      <div style="background:#fff;border:1px solid #cbd5e1;padding:15px;">
+        <div style="font-size:13px;color:#475569;line-height:1.5;margin-bottom:12px;">Toca un servicio para cambiarlo. En OFFLINE nadie lo puede pedir, ni en la web ni en la app. Los pedidos que ya entraron siguen igual.</div>
+        <div id="onLista">Cargando...</div>
+      </div>
     </div>
 
     <!-- Checks gratis de iPhone (zonagsm.site/IPHONE): se guardan en el server hasta que el dueño los elimine -->
@@ -806,9 +815,34 @@
       document.getElementById('tab-publicidad-btn').classList.toggle('active', tabName === 'publicidad');
       document.getElementById('view-publicidad').classList.toggle('hidden', tabName !== 'publicidad');
       if (tabName === 'publicidad') cargarPublicidad();
+      document.getElementById('tab-online-btn').classList.toggle('active', tabName === 'online');
+      document.getElementById('view-online').classList.toggle('hidden', tabName !== 'online');
+      if (tabName === 'online') cargarOnline();
       document.getElementById('tab-checks-btn').classList.toggle('active', tabName === 'checks');
       document.getElementById('view-checks').classList.toggle('hidden', tabName !== 'checks');
       if (tabName === 'checks') cargarChecks();
+    }
+
+    // ---- Online / Offline ----
+    let onDatos = null;
+    function pintarOnline() {
+      if (!onDatos) return;
+      document.getElementById('onLista').innerHTML = [['ESIM', 'E-SIM'], ['ORD', 'No Registro']].map(([s, t]) => `<div style="font-weight:800;font-size:15px;margin:14px 0 8px;">${t}</div><div style="display:flex;gap:10px;flex-wrap:wrap;">${onDatos.servicios[s].map(n => {
+        const off = onDatos.off[s].includes(n);
+        return `<button type="button" aria-pressed="${!off}" data-s="${s}" data-n="${esc(n)}" onclick="cambiarOnline(this)" style="min-width:150px;padding:12px 14px;border-radius:10px;cursor:pointer;text-align:left;font-size:13px;font-weight:800;color:#0f172a;border:1px solid ${off ? '#fca5a5' : '#86efac'};background:${off ? '#fef2f2' : '#f0fdf4'};">${esc(n)}<br><span style="color:${off ? '#dc2626' : '#15803d'};">${off ? 'OFFLINE' : 'ONLINE'}</span></button>`;
+      }).join('')}</div>`).join('');
+    }
+    async function cargarOnline() {
+      try {
+        const d = await adminGet('get_auto');
+        if (!d.success || !d.off) throw new Error(d.error || 'No se pudo cargar');
+        onDatos = d; pintarOnline();
+      } catch (e) { onDatos = null; document.getElementById('onLista').textContent = e.message; }
+    }
+    async function cambiarOnline(b) {
+      const online = b.getAttribute('aria-pressed') !== 'true';
+      b.disabled = true; b.style.opacity = '.5';
+      await enviarAccion({ action: 'servicio_online', seccion: b.dataset.s, servicio: b.dataset.n, online }, cargarOnline);
     }
 
     // ---- Checks gratis de iPhone ----

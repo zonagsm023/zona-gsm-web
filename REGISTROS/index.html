@@ -667,10 +667,20 @@
       const n = preciosVivos && preciosVivos.ORD[String(op).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase()];
       return n ? "$" + n.toLocaleString("es-CO") : fijo;
     }
+    const estaOff = (op) => !!(preciosVivos && preciosVivos.off && preciosVivos.off.ORD.includes(String(op).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase()));
+    // El dueño lo puso OFFLINE desde el admin.
+    function ponerOffline(c) {
+      c.classList.add("is-offline");
+      const p = c.querySelector(".online-pill"), n = c.querySelector(".op-hint"), b = c.querySelector(".action-btn");
+      if (p) { p.className = "offline-pill"; p.innerHTML = '<span class="offline-dot"></span>Offline'; }
+      if (n) n.textContent = "Servicio temporalmente offline";
+      if (b) b.classList.add("offline-wa");
+    }
     function pintarPrecios() {
       document.querySelectorAll(".card[onclick^='openImeiBox(']").forEach(c => {
         const op = /openImeiBox\('([^']+)'/.exec(c.getAttribute("onclick"))[1], s = c.querySelector(".op-price-sub span");
         if (s && /\$/.test(s.textContent)) s.textContent = precioVivo(op, s.textContent) + (op === "CLARO" ? " / " + precioVivo("CLARO_LINEA", "$45.000") : "");
+        if (estaOff(op)) ponerOffline(c);
       });
       document.getElementById("claroBtnSoloImei").textContent = "IMEI + Línea (" + precioVivo("CLARO", "$15.000") + ")";
       document.getElementById("claroBtnLineaDesactivada").textContent = "Línea desactivada (" + precioVivo("CLARO_LINEA", "$45.000") + ")";
@@ -1426,7 +1436,7 @@
     }
 
     function openImeiBox(operatorName, logoSrc, fallbackText, bgClass, price, waitTime, isOnline) {
-      if (!isOnline) { showToast('NO REGISTRO ' + operatorName + ' está OFFLINE'); return; }
+      if (!isOnline || estaOff(operatorName)) { showToast('NO REGISTRO ' + operatorName + ' está OFFLINE'); return; }
       currentOperator = operatorName.toUpperCase();
       currentPrice = precioVivo(operatorName, price);
       currentTime = waitTime;

@@ -1,4 +1,4 @@
-// Zona GSM — Worker v3.3 (seguro)
+// Zona GSM — Worker v3.4 (seguro)
 import { WorkerEntrypoint } from "cloudflare:workers";
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
@@ -11,6 +11,10 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 //     BOLD_LLAVE_SECRETA (secreto: llave secreta del mismo modo; valida los avisos del webhook)
 //     BOLD_CELULARES_PRUEBA (solo en modo pruebas: celulares que pueden pagar con Bold, separados por coma)
 //   Webhook de Bold (Panel de Bold > Integraciones > Webhooks): https://<este worker>/bold/webhook
+//
+// v3.4:
+//  - El admin pone cada No Registro y cada eSIM ONLINE u OFFLINE (servicio_online; se guarda en auto_config como off_ORD_TIGO).
+//    OFFLINE no recibe pedidos nuevos ni desde la app. Los pedidos que ya existen siguen igual.
 //
 // v3.3:
 //  - Pedidos automáticos: al confirmarse el pago de Bold (o fiado dentro del cupo, o visto bueno del admin) el pedido
@@ -203,6 +207,13 @@ async function alzas(env) {
   }
   return r;
 }
+// Servicios que el admin puso OFFLINE: { ORD: ["TIGO"], ESIM: ["CLARO"] }. CLARO incluye la línea desactivada.
+const conPrecio = (l) => Object.keys(l).filter(n => l[n] && n !== "CLARO_LINEA");
+async function apagados(env) {
+  await prepararAuto(env);
+  const l = new Set(((await env.DB.prepare("SELECT k FROM auto_config WHERE k >= 'off_' AND k < 'off`'").all()).results || []).map(x => x.k));
+  return { ORD: conPrecio(PRECIOS_REGISTRO).filter(n => l.has("off_ORD_" + n)), ESIM: conPrecio(PRECIOS_ESIM).filter(n => l.has("off_ESIM_" + n)) };
+}
 // Devuelve { precio, duracion? } calculado en el servidor, o { error }. pct = descuento en %.
 async function calcularPrecio(env, pref, data, pct, cantidad, conAlza = true) {
   const sube = (await alzas(env))[pref];
@@ -213,14 +224,14 @@ async function calcularPrecio(env, pref, data, pct, cantidad, conAlza = true) {
     if (op === "CLARO" && !String(data.simLine || "").trim()) op = "CLARO_LINEA";
     if (!(op in PRECIOS_REGISTRO)) return { error: "Servicio no reconocido." };
     const base = PRECIOS_REGISTRO[op];
-    if (!base) return { error: "Este servicio está offline." };
+    if (!base || (await apagados(env)).ORD.includes(op === "CLARO_LINEA" ? "CLARO" : op)) return { error: "Este servicio está offline por ahora. Intenta más tarde." };
     return { precio: conDescuento(base + (sube[op] || 0), pct), alza: !!sube[op] };
   }
   if (pref === "ESIM") {
     const op = sinTildes(data.operador).replace(/^E-?SIM\s+/, "");
     if (!(op in PRECIOS_ESIM)) return { error: "Operador no reconocido." };
     const unit = PRECIOS_ESIM[op];
-    if (!unit) return { error: "Este operador está offline." };
+    if (!unit || (await apagados(env)).ESIM.includes(op)) return { error: "Esta eSIM está offline por ahora. Intenta más tarde." };
     return { precio: conDescuento((unit + (sube[op] || 0)) * cantidad, pct), alza: !!sube[op] };
   }
   const nombre = sinTildes(data.tool);
@@ -1462,7 +1473,7 @@ async function atender(request, env, ctx, interno) {
 
         if (action === "get_precios") {
           const a = await alzas(env), mas = (l, s) => Object.fromEntries(Object.entries(l).filter(([, v]) => v).map(([n, v]) => [n, v + (s[n] || 0)]));
-          return json({ success: true, ORD: mas(PRECIOS_REGISTRO, a.ORD), ESIM: mas(PRECIOS_ESIM, a.ESIM), RENT: a.RENT });
+          return json({ success: true, ORD: mas(PRECIOS_REGISTRO, a.ORD), ESIM: mas(PRECIOS_ESIM, a.ESIM), RENT: a.RENT, off: await apagados(env) });
         }
         if (action === "get_rate") return json({ success: true, rate: await tasaUsdCop(), margen_usd: RENTA_MARGEN_USD });
 
@@ -1518,7 +1529,7 @@ async function atender(request, env, ctx, interno) {
         if (action === "get_auto") {
           await prepararAuto(env);
           const cfg = Object.fromEntries(((await env.DB.prepare("SELECT k, v FROM auto_config").all()).results || []).map(x => [x.k, x.v]));
-          return json({ success: true, cupo: CUPO_FIADO, activo: Object.fromEntries(Object.keys(SERVICES).map(p => [p, cfg["activo_" + p] === "1"])),
+          return json({ success: true, servicios: { ORD: conPrecio(PRECIOS_REGISTRO), ESIM: conPrecio(PRECIOS_ESIM) }, off: await apagados(env), cupo: CUPO_FIADO, activo: Object.fromEntries(Object.keys(SERVICES).map(p => [p, cfg["activo_" + p] === "1"])),
             saldos: Object.keys(cfg).filter(k => k.startsWith("saldo_")).map(k => JSON.parse(cfg[k])),
             pedidos: (await env.DB.prepare("SELECT numero_orden, seccion, estado, motivo, proveedor, prov_ref, respuesta, costo_usd, costo_cop FROM auto_pedidos ORDER BY creado DESC LIMIT 500").all()).results || [] });
         }
@@ -1652,6 +1663,15 @@ async function atender(request, env, ctx, interno) {
           const a = await env.DB.prepare("UPDATE auto_pedidos SET estado = 'COLA', motivo = '', actualizado = ? WHERE numero_orden = ? AND estado IN ('APROBAR', 'REVISAR', 'SIN_SALDO')").bind(new Date().toISOString(), nro).run();
           if (!a.meta || !a.meta.changes) return json({ success: false, error: "Ese pedido ya salió o ya lo atendiste." }, 409);
           await enProceso(pref, nro);
+          return json({ success: true });
+        }
+        if (action === "servicio_online") {
+          const sec = str(data.seccion), n = str(data.servicio), lista = sec === "ORD" ? PRECIOS_REGISTRO : sec === "ESIM" ? PRECIOS_ESIM : {};
+          if (!conPrecio(lista).includes(n) || typeof data.online !== "boolean") return json({ success: false, error: "Servicio no válido." }, 400);
+          await prepararAuto(env);
+          const k = "off_" + sec + "_" + n;
+          if (data.online) await env.DB.prepare("DELETE FROM auto_config WHERE k = ?").bind(k).run();
+          else await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES (?, '1')").bind(k).run();
           return json({ success: true });
         }
         if (action === "auto_config") {
