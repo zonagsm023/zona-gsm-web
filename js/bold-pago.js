@@ -241,7 +241,16 @@
     ".zgb-check{width:36px;height:36px;border-radius:50%;background:#059669;color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:900;flex-shrink:0}" +
     ".zgb-qr{width:220px;max-width:100%;align-self:center;border-radius:12px;border:1px solid #e2e8f0;background:#fff}" +
     ".zgb-num{background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:9px 11px;display:flex;align-items:center;justify-content:space-between;gap:8px}" +
-    ".zgb-num b{font-family:monospace;font-size:14px;color:#065f46;word-break:break-all}.zgb-num button{border:0;border-radius:8px;background:#059669;color:#fff;font-size:11px;font-weight:800;padding:7px 10px;cursor:pointer}";
+    ".zgb-num b{font-family:monospace;font-size:14px;color:#065f46;word-break:break-all}.zgb-num button{border:0;border-radius:8px;background:#059669;color:#fff;font-size:11px;font-weight:800;padding:7px 10px;cursor:pointer}" +
+    // Barra verde con un brillo blanco que la recorre mientras se genera el pedido
+    ".zgb-barra{position:relative;height:14px;border-radius:999px;background:#bbf7d0;overflow:hidden}" +
+    ".zgb-barra i{position:absolute;top:0;bottom:0;left:0;border-radius:999px;background:linear-gradient(90deg,#059669,#10b981);transition:width .8s ease;overflow:hidden}" +
+    ".zgb-barra i::after{content:'';position:absolute;top:0;bottom:0;width:45%;left:-45%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.85),transparent);animation:zgbBrillo 1.4s ease-in-out infinite}" +
+    "@keyframes zgbBrillo{to{left:110%}}" +
+    ".zgb-pct{display:flex;justify-content:space-between;font-size:11.5px;font-weight:800;color:#047857;margin-top:-6px}" +
+    ".zgb-cred{background:#0f172a;color:#e2e8f0;border-radius:12px;padding:11px;font-family:monospace;font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-all;text-align:left}" +
+    ".zgb-ya::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#c81d4e;margin-right:6px;animation:zgbLate 1s infinite}" +
+    "@keyframes zgbLate{50%{opacity:.25}}";
 
   function ponerCss() {
     if (document.getElementById("zgb-css")) return;
@@ -273,7 +282,7 @@
       '<span class="zgb-nro">' + esc(nro) + "</span>" +
       '<div class="zgb-p">Estamos confirmando que tu pago llegó. Normalmente son unos segundos. No cierres esta página.</div>' +
       '<div class="zgb-pasos"><div class="zgb-ok">✓ Pedido creado</div><div class="zgb-ok">✓ Pago hecho</div>' +
-      '<div class="zgb-ya">● Confirmando el pago</div><div class="zgb-no">○ ' + esc(paso) + "</div></div></div>");
+      '<div class="zgb-ya">Confirmando el pago</div><div class="zgb-no">○ ' + esc(paso) + "</div></div></div>");
   }
 
   function revisarRetorno(o) {
@@ -306,7 +315,7 @@
         .then(function (d) {
           if (!d || !d.success) throw new Error((d && d.error) || "sin respuesta");
           var x = d.orden;
-          if (x.bold_estado === "APROBADO" || x.pago === "Pagado") return pantallaAprobado(x, o);
+          if (x.bold_estado === "APROBADO" || x.pago === "Pagado") return pantallaAprobado(x, o, ses);
           if (x.bold_estado === "RECHAZADO") return pantallaRechazado(x, o);
           if (x.bold_estado === "REVISAR") return pantallaRevisar(x, o);
           seguir(x);
@@ -320,42 +329,102 @@
     setTimeout(preguntar, 1500);
   }
 
-  function pantallaAprobado(x, o) {
-    if (window.ZGMedir) window.ZGMedir.compra(x);
+  function listo(x) {
+    var p = x.numero_orden.split("-")[0];
+    if (p === "ESIM") return !!x.qr_url;
+    if (p === "RENT") return !!x.credenciales;
+    return /^(exitoso|completado|entregado)$/i.test(x.estado || "");
+  }
+  function cabecera(x, titulo) {
     var metodo = String(x.bold_metodo || "").replace(/_/g, " ").toLowerCase();
     metodo = metodo ? " · " + metodo.charAt(0).toUpperCase() + metodo.slice(1) : "";
-    var html = '<div class="zgb-verde"><div class="zgb-check">✓</div><div><div style="font-size:15px;font-weight:900;color:#065f46">Pago confirmado</div>' +
+    return '<div class="zgb-verde"><div class="zgb-check">✓</div><div><div style="font-size:15px;font-weight:900;color:#065f46">' + esc(titulo) + "</div>" +
       '<div style="font-size:11.5px;color:#047857">' + cop(x.precio) + esc(metodo) + " · " + esc(x.numero_orden) + "</div></div></div>";
-    var esEsim = x.numero_orden.indexOf("ESIM-") === 0;
-    if (esEsim && x.qr_url) {
-      html += '<div class="zgb-h" style="text-align:center;font-size:15px">Tu ' + esc(x.operador || "eSIM") + "</div>" +
-        '<img class="zgb-qr" alt="Código QR de tu eSIM" src="' + esc(x.qr_url) + '">';
-      if (x.numero_esim) html += '<div class="zgb-num"><b>' + esc(x.numero_esim) + '</b><button type="button" data-zgb-copiar>Copiar</button></div>';
-      html += '<a class="zgb-btn" href="' + esc(x.qr_url) + '" target="_blank" rel="noopener">⬇ Abrir QR para guardarlo</a>';
-    } else if (esEsim) {
-      html += '<div class="zgb-p">Tu pago ya está confirmado. Estamos preparando tu eSIM: te aparece en <b>' + esc(o.textoHistorial || "Mis pedidos") + "</b> en unos minutos.</div>";
+  }
+  function barra(v) { return '<div class="zgb-barra"><i style="width:' + v + '%"></i></div>'; }
+  var botonesFin = '<button class="zgb-btn zgb-btn2" data-zgb-cerrar="historial">Ver mis pedidos</button>' +
+    '<button class="zgb-btn zgb-btn2" data-zgb-cerrar="listo">Listo</button>';
+
+  // Pedido entregado: QR y número (eSIM), usuario y clave (renta) o registro listo.
+  function pantallaEntregado(x, o) {
+    var p = x.numero_orden.split("-")[0], html;
+    if (p === "ESIM") {
+      html = cabecera(x, "¡Tu eSIM está lista!") + barra(100) +
+        '<div class="zgb-h" style="text-align:center;font-size:15px">Tu ' + esc(x.operador || "eSIM") + "</div>" +
+        '<img class="zgb-qr" alt="Código QR de tu eSIM" src="' + esc(x.qr_url) + '">' +
+        (x.numero_esim ? '<div class="zgb-num"><b>' + esc(x.numero_esim) + '</b><button type="button" data-zgb-copiar="' + esc(x.numero_esim) + '">Copiar</button></div>' : "") +
+        '<a class="zgb-btn" href="' + esc(x.qr_url) + '" target="_blank" rel="noopener">⬇ Guardar QR</a>';
+    } else if (p === "RENT") {
+      html = cabecera(x, "¡Tu " + (x.tool || "renta") + " está activa!") + barra(100) +
+        '<div class="zgb-cred">' + esc(x.credenciales) + "</div>" +
+        '<button type="button" class="zgb-btn" data-zgb-copiar="' + esc(x.credenciales) + '">Copiar usuario y clave</button>';
     } else {
-      html += '<div class="zgb-p">Tu pago ya está confirmado y tu pedido pasó a proceso. Te avisamos cuando esté listo; puedes verlo en <b>' +
-        esc(o.textoHistorial || "Mis pedidos") + "</b>.</div>";
+      html = cabecera(x, "¡Tu registro está listo!") + barra(100) +
+        '<div class="zgb-p">El operador ya registró tu IMEI. Reinicia el celular y listo.</div>';
     }
-    html += '<button class="zgb-btn zgb-btn2" data-zgb-cerrar="historial">Ver mis pedidos</button>' +
-      '<button class="zgb-btn zgb-btn2" data-zgb-cerrar="listo">Listo</button>';
-    var ov = mostrar(html, function (que) { if (que === "historial" && o.alVerHistorial) o.alVerHistorial(x.numero_orden); });
-    var cp = ov.querySelector("[data-zgb-copiar]");
-    if (cp) cp.addEventListener("click", function () {
-      var t = x.numero_esim;
-      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { cp.textContent = "Copiado"; })
-        .catch(function () { window.prompt("Copia el número:", t); });
+    var ov = mostrar(html + botonesFin, function (que) { if (que === "historial" && o.alVerHistorial) o.alVerHistorial(x.numero_orden); });
+    Array.prototype.forEach.call(ov.querySelectorAll("[data-zgb-copiar]"), function (b) {
+      b.addEventListener("click", function () {
+        var t = b.getAttribute("data-zgb-copiar"), antes = b.textContent;
+        (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { b.textContent = "Copiado"; setTimeout(function () { b.textContent = antes; }, 1500); })
+          .catch(function () { window.prompt("Copia:", t); });
+      });
     });
+  }
+
+  // Pago confirmado y el pedido generándose: barra verde que avanza sola y se pregunta cada pocos segundos.
+  function pantallaAprobado(x, o, ses) {
+    if (window.ZGMedir) window.ZGMedir.compra(x);
+    if (listo(x)) return pantallaEntregado(x, o);
+    var p = x.numero_orden.split("-")[0], reg = p === "ORD", inicio = Date.now(), tardo = false;
+    var titulo = p === "ESIM" ? "Generando tu " + (x.operador || "eSIM") + "…" : p === "RENT" ? "Activando tu " + (x.tool || "renta") + "…" : "Registrando tu IMEI" + (x.operador ? " en " + x.operador : "") + "…";
+    var haciendo = p === "ESIM" ? "Generando tu eSIM" : p === "RENT" ? "Creando tu acceso" : "El operador está registrando el IMEI";
+    var final = p === "ESIM" ? "Te mostramos el QR y el número" : p === "RENT" ? "Te mostramos usuario y clave" : "Registro listo";
+    var texto = reg ? "El registro puede tardar <b>desde minutos hasta 24 horas</b>, según el operador. Puedes cerrar esta página: te avisamos cuando esté y lo ves en <b>" + esc(o.textoHistorial || "Mis pedidos") + "</b>."
+      : "Normalmente tarda <b>1 a 5 minutos</b>. No cierres esta página: " + (p === "ESIM" ? "el QR" : "tu usuario y clave") + " aparece" + (p === "ESIM" ? "" : "n") + " aquí solo.";
+    var ov = mostrar(cabecera(x, "Pago confirmado") + '<div class="zgb-h" data-zgb-tit>' + esc(titulo) + "</div>" + barra(8) +
+      '<div class="zgb-pct"><span data-zgb-que>Pedido enviado</span><span data-zgb-pct>8 %</span></div>' +
+      '<div class="zgb-pasos"><div class="zgb-ok">✓ Pago confirmado</div><div class="zgb-ok">✓ Pedido enviado</div><div class="zgb-ya">' + esc(haciendo) + '</div><div class="zgb-no">○ ' + esc(final) + "</div></div>" +
+      '<div class="zgb-p" data-zgb-txt>' + texto + "</div>" + (reg ? '<button class="zgb-btn zgb-btn2" data-zgb-cerrar="historial">Ver mis pedidos</button>' : ""),
+      function (que) { parar = true; if (que === "historial" && o.alVerHistorial) o.alVerHistorial(x.numero_orden); });
+    var parar = false, barraEl = ov.querySelector(".zgb-barra i"), pctEl = ov.querySelector("[data-zgb-pct]"), queEl = ov.querySelector("[data-zgb-que]");
+    // La barra se acerca a 95 % sin llegar: a los 2 minutos va por la mitad (registros: más lento).
+    var paso = setInterval(function () {
+      if (parar || !document.getElementById("zgb-ov")) { clearInterval(paso); return; }
+      var seg = (Date.now() - inicio) / 1000, v = Math.round(8 + 87 * (1 - Math.exp(-seg / (reg ? 900 : 170))));
+      barraEl.style.width = v + "%";
+      pctEl.textContent = reg ? "En proceso" : v + " %";
+      queEl.textContent = p === "ESIM" ? (v < 30 ? "Pidiendo tu eSIM" : v < 70 ? "Preparando el QR" : "Casi lista") : p === "RENT" ? (v < 40 ? "Pidiendo el usuario y la clave" : "Casi lista") : "Enviado al operador";
+      if (!reg && !tardo && seg > 600) {
+        tardo = true;
+        ov.querySelector("[data-zgb-txt]").innerHTML = "Está tardando más de lo normal. Ya le avisamos a Zona GSM: te llega a <b>" + esc(o.textoHistorial || "Mis pedidos") + "</b> y por WhatsApp. Puedes cerrar esta página.";
+        ov.querySelector(".zgb-card").insertAdjacentHTML("beforeend", '<button class="zgb-btn zgb-btn2" data-zgb-cerrar2>Ver mis pedidos</button>');
+        ov.querySelector("[data-zgb-cerrar2]").addEventListener("click", function () { parar = true; cerrar(); if (o.alVerHistorial) o.alVerHistorial(x.numero_orden); });
+      }
+    }, 1000);
+    function preguntar() {
+      if (parar || !document.getElementById("zgb-ov") || !ses) return;
+      fetch(WORKER + "?action=bold_estado&pin=" + ses.pin + "&celular=" + ses.celular + "&numero_orden=" + encodeURIComponent(x.numero_orden))
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (parar) return;
+          var y = d && d.success && d.orden;
+          if (y && listo(y)) { parar = true; barraEl.style.width = "100%"; setTimeout(function () { pantallaEntregado(y, o); }, 700); return; }
+          if (y && /^(rechazado|cancelado)$/i.test(y.estado || "")) { parar = true; return pantallaRevisar(y, o, true); }
+          setTimeout(preguntar, reg ? 20000 : 5000);
+        })
+        .catch(function () { setTimeout(preguntar, 8000); });
+    }
+    setTimeout(preguntar, reg ? 10000 : 4000);
   }
   function pantallaRechazado(x, o) {
     mostrar('<div class="zgb-h">El pago no se completó</div><span class="zgb-nro">' + esc(x.numero_orden) + "</span>" +
       '<div class="zgb-p">El enlace de pago venció o se canceló y no se cobró nada. Si quieres, haz el pedido otra vez.</div>' +
       '<button class="zgb-btn" data-zgb-cerrar="listo">Entendido</button>');
   }
-  function pantallaRevisar(x, o) {
-    mostrar('<div class="zgb-h">Estamos revisando tu pago</div><span class="zgb-nro">' + esc(x.numero_orden) + "</span>" +
-      '<div class="zgb-p">El valor pagado no coincide con el del pedido. Ya le avisamos a Zona GSM; te escribimos por WhatsApp.</div>' +
+  function pantallaRevisar(x, o, pedido) {
+    mostrar('<div class="zgb-h">' + (pedido ? "Tu pedido necesita revisión" : "Estamos revisando tu pago") + '</div><span class="zgb-nro">' + esc(x.numero_orden) + "</span>" +
+      '<div class="zgb-p">' + (pedido ? "Hubo un problema al generar tu pedido. Ya le avisamos a Zona GSM y te escribimos por WhatsApp para entregarlo o devolverte el dinero." : "El valor pagado no coincide con el del pedido. Ya le avisamos a Zona GSM; te escribimos por WhatsApp.") + '</div>' +
       '<button class="zgb-btn" data-zgb-cerrar="listo">Entendido</button>');
   }
   function pantallaSinConfirmar(nro, x, o) {

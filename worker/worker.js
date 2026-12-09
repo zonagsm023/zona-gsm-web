@@ -1170,7 +1170,7 @@ async function atender(request, env, ctx, interno) {
 
     // Entrega eSIM pagadas que esperaban inventario (después de cargar nuevas).
     async function entregarPendientesInventario(op) {
-      const { results } = await env.DB.prepare("SELECT numero_orden, operador, celular FROM ordenes_esim WHERE bold_estado = 'APROBADO' AND (qr_url IS NULL OR qr_url = '') ORDER BY id LIMIT 20").all();
+      const { results } = await env.DB.prepare("SELECT numero_orden, operador, celular FROM ordenes_esim WHERE bold_estado = 'APROBADO' AND (qr_url IS NULL OR qr_url = '') AND UPPER(COALESCE(estado, '')) NOT IN ('RECHAZADO', 'CANCELADO', 'EXITOSO', 'COMPLETADO', 'ENTREGADO') ORDER BY id LIMIT 20").all();
       let n = 0;
       for (const o of results || []) {
         if (opEsim(o.operador) !== op) continue;
@@ -1624,7 +1624,7 @@ async function atender(request, env, ctx, interno) {
           return json({ success: true, orden: {
             numero_orden: o.numero_orden, precio: o.precio, pago: o.pago, estado: o.estado,
             bold_estado: o.bold_estado || "", bold_url: o.bold_estado === "PENDIENTE" ? o.bold_url || "" : "",
-            bold_metodo: o.bold_metodo || "", operador: o.operador || "", cantidad: o.cantidad || 1,
+            bold_metodo: o.bold_metodo || "", operador: o.operador || "", cantidad: o.cantidad || 1, tool: o.tool || "", tiempo: o.tiempo || "",
             qr_url: o.qr_url || "", numero_esim: o.numero_esim || "", credenciales: o.credenciales || "",
           } });
         }
@@ -1695,7 +1695,7 @@ async function atender(request, env, ctx, interno) {
           const conteo = {};
           for (const op of Object.keys(PRECIOS_ESIM)) conteo[op] = 0;
           for (const x of disp || []) conteo[x.operador] = (conteo[x.operador] || 0) + 1;
-          const { results: espera } = await env.DB.prepare("SELECT numero_orden, operador, cantidad, nombre FROM ordenes_esim WHERE bold_estado = 'APROBADO' AND (qr_url IS NULL OR qr_url = '') ORDER BY id").all();
+          const { results: espera } = await env.DB.prepare("SELECT numero_orden, operador, cantidad, nombre FROM ordenes_esim WHERE bold_estado = 'APROBADO' AND (qr_url IS NULL OR qr_url = '') AND UPPER(COALESCE(estado, '')) NOT IN ('RECHAZADO', 'CANCELADO', 'EXITOSO', 'COMPLETADO', 'ENTREGADO') ORDER BY id").all();
           return json({ success: true, conteo, disponibles: disp || [], entregadas: ent || [], esperando: espera || [], modo: modo || "apagado", wompi: modoW || "apagado", bold: modoB || "apagado" });
         }
         if (action === "get_cuentas_data") {
