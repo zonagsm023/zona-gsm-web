@@ -38,7 +38,8 @@
     .boton { width: 100%; min-height: 48px; border: 0; border-radius: 14px; background: #c81d4e; color: #ffffff; font-size: 15px; font-weight: 800; cursor: pointer; }
     .boton:hover { background: #a8173f; } .boton:disabled { background: #94a3b8; cursor: default; }
     .mensaje { font-size: 14px; font-weight: 600; line-height: 1.45; color: #991b1b; margin-top: 12px; } .mensaje:empty { display: none; } .mensaje.espera { color: #334155; }
-    .escanear { width: 100%; min-height: 46px; margin-bottom: 10px; border: 1.5px solid #0b0f19; border-radius: 14px; background: #ffffff; color: #0b0f19; font-size: 14px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; } .escanear:hover { background: #f1f5f9; }
+    .escanear { min-height: 52px; padding: 4px 2px; border: 1.5px solid #c81d4e; border-radius: 12px; background: #ffffff; color: #c81d4e; font-size: 10.5px; font-weight: 800; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; line-height: 1; } .escanear:hover { background: #fdf2f5; }
+    .escanear[aria-expanded="true"] { background: #c81d4e; color: #ffffff; }
     .lector { margin-bottom: 12px; } #camara { border-radius: 14px; overflow: hidden; background: #0b0f19; } .lector label { display: inline-block; padding: 10px 0; color: #a8173f; text-decoration: underline; cursor: pointer; margin: 0; }
     .avance { margin-top: 16px; } .avance .fila { font-size: 14px; font-weight: 800; color: #0f172a; margin-bottom: 8px; } .avance .fila span:last-child { font-variant-numeric: tabular-nums; color: #475569; }
     .riel { height: 12px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
@@ -53,7 +54,7 @@
     dl div { display: flex; justify-content: space-between; align-items: center; gap: 14px; border-top: 1px solid #e2e8f0; padding: 10px 0; font-size: 14px; }
     dt { color: #475569; } dd { font-weight: 700; text-align: right; overflow-wrap: anywhere; color: #0f172a; }
     dd.v, dd.r { border-radius: 999px; padding: 3px 11px; font-size: 13px; } dd.v { background: #d1fae5; color: #065f46; } dd.r { background: #fee2e2; color: #991b1b; } dd.n { color: #64748b; font-weight: 600; }
-    .imei { display: grid; grid-template-columns: 1fr 54px; gap: 8px; } .imei input { font-variant-numeric: tabular-nums; min-width: 0; }
+    .imei { display: grid; grid-template-columns: 1fr 54px 64px; gap: 8px; } .imei input { font-variant-numeric: tabular-nums; min-width: 0; }
     .imei output { display: grid; place-items: center; background: #0f172a; color: #ffffff; border-radius: 12px; font-size: 20px; font-weight: 800; }
     .imei input, .imei output { transition: border-color .2s, box-shadow .2s, background .2s; }
     .imei.bien input { border-color: #10b981; box-shadow: 0 0 0 4px rgba(16, 185, 129, .18); outline: none; } .imei.bien output { background: #059669; }
@@ -89,9 +90,8 @@
 
     <form id="forma" class="caja" hidden>
       <label for="imei">IMEI del iPhone</label>
-      <div class="imei" id="cajaImei"><input id="imei" inputmode="numeric" autocomplete="off" placeholder="Primeros 14 números" aria-describedby="ayudaImei" required /><output id="digito" for="imei" aria-label="Último número">–</output></div>
+      <div class="imei" id="cajaImei"><input id="imei" inputmode="numeric" autocomplete="off" placeholder="Primeros 14 números" aria-describedby="ayudaImei" required /><output id="digito" for="imei" aria-label="Último número">–</output><button type="button" id="escanear" class="escanear" aria-expanded="false" aria-controls="lector" aria-label="Escanear el código de barras del IMEI"><svg width="22" height="18" viewBox="0 0 20 16" fill="currentColor" aria-hidden="true"><path d="M0 0h2v16H0zM4 0h1v16H4zM7 0h3v16H7zM12 0h1v16h-1zM15 0h2v16h-2zM19 0h1v16h-1z" /></svg><span id="escanearTexto">Escanear</span></button></div>
       <p class="ayuda" id="ayudaImei" aria-live="polite">Marca *#06#. El último número se calcula solo.</p>
-      <button type="button" id="escanear" class="escanear" aria-expanded="false" aria-controls="lector"><svg width="20" height="16" viewBox="0 0 20 16" fill="currentColor" aria-hidden="true"><path d="M0 0h2v16H0zM4 0h1v16H4zM7 0h3v16H7zM12 0h1v16h-1zM15 0h2v16h-2zM19 0h1v16h-1z" /></svg><span id="escanearTexto">Escanear código de barras</span></button>
       <div id="lector" class="lector" hidden><div id="camara"></div><p id="lectorMsg" class="ayuda" role="status"></p><label for="foto">O sube una foto del código</label><input id="foto" type="file" accept="image/*" hidden /></div>
       <button id="enviar" class="boton">Revisar gratis</button>
       <div id="avance" class="avance" hidden><div class="fila"><span id="paso" role="status"></span><span id="pct" aria-hidden="true"></span></div><div class="riel" aria-hidden="true"><i id="barra"></i></div></div>
@@ -214,14 +214,14 @@
       }
       async function cerrarLector() {
         var l = lector; lector = null; turnoLector++;
-        $("lector").hidden = true; $("escanear").setAttribute("aria-expanded", "false"); $("escanearTexto").textContent = "Escanear código de barras";
+        $("lector").hidden = true; $("escanear").setAttribute("aria-expanded", "false"); $("escanearTexto").textContent = "Escanear";
         if (l) try { await l.stop(); } catch (e) {}
       }
       $("escanear").addEventListener("click", async function () {
         if (!$("lector").hidden) return cerrarLector();
         if (ocupado) return;
         var turno = ++turnoLector, l;
-        $("lector").hidden = false; $("escanear").setAttribute("aria-expanded", "true"); $("escanearTexto").textContent = "Cerrar cámara"; $("lectorMsg").textContent = "Abriendo la cámara...";
+        $("lector").hidden = false; $("escanear").setAttribute("aria-expanded", "true"); $("escanearTexto").textContent = "Cerrar"; $("lectorMsg").textContent = "Abriendo la cámara...";
         try {
           await libreria();
           if (turno !== turnoLector) return;
