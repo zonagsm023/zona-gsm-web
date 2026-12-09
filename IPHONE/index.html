@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Revisar iPhone gratis por IMEI — Zona GSM</title>
   <meta name="description" content="Revisa un iPhone gratis con el IMEI: operador, bandas, país y fecha de compra, blacklist, Buscar mi iPhone y fraude." />
-  <link rel="canonical" href="https://zonagsm.site/IPHONE/" />
+  <link rel="canonical" href="https://check.zonagsm.site/" />
   <link rel="icon" type="image/jpeg" href="/logo_favicon.jpg?v=4" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Revisar iPhone gratis — Zona GSM" />
   <meta property="og:description" content="Operador, bandas, blacklist y Buscar mi iPhone con solo el IMEI." />
-  <meta property="og:url" content="https://zonagsm.site/IPHONE/" />
+  <meta property="og:url" content="https://check.zonagsm.site/" />
   <meta property="og:image" content="https://zonagsm.site/logo_favicon.jpg?v=4" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
@@ -21,6 +21,7 @@
     .nav-pill { padding: 6px 11px; border-radius: 999px; font-size: 11px; font-weight: 700; text-decoration: none; color: #ffffff; background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.25); }
     .nav-pill:hover { background: rgba(255, 255, 255, 0.26); }
     .nav-pill.active { background: #ffffff; color: #8a0f33; border-color: #ffffff; }
+    .nav-pill.iphone-pill { background: #0b0f19; color: #ffffff; border-color: #0b0f19; } .nav-pill.iphone-pill:hover { background: #1e293b; }
     .mountain-divider { position: absolute; bottom: -1px; left: 0; width: 100%; height: 36px; fill: #f4f7fa; display: block; }
     .avatar { width: 114px; height: 114px; border-radius: 50%; margin: -68px auto 14px; background: #ffffff; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12); position: relative; z-index: 11; overflow: hidden; }
     .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -37,6 +38,14 @@
     .boton { width: 100%; min-height: 48px; border: 0; border-radius: 14px; background: #c81d4e; color: #ffffff; font-size: 15px; font-weight: 800; cursor: pointer; }
     .boton:hover { background: #a8173f; } .boton:disabled { background: #94a3b8; cursor: default; }
     .mensaje { font-size: 14px; font-weight: 600; line-height: 1.45; color: #991b1b; margin-top: 12px; } .mensaje:empty { display: none; } .mensaje.espera { color: #334155; }
+    .escanear { width: 100%; min-height: 46px; margin-bottom: 10px; border: 1.5px solid #0b0f19; border-radius: 14px; background: #ffffff; color: #0b0f19; font-size: 14px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; } .escanear:hover { background: #f1f5f9; }
+    .lector { margin-bottom: 12px; } #camara { border-radius: 14px; overflow: hidden; background: #0b0f19; } .lector label { display: inline-block; padding: 10px 0; color: #a8173f; text-decoration: underline; cursor: pointer; margin: 0; }
+    .avance { margin-top: 16px; } .avance .fila { font-size: 14px; font-weight: 800; color: #0f172a; margin-bottom: 8px; } .avance .fila span:last-child { font-variant-numeric: tabular-nums; color: #475569; }
+    .riel { height: 12px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+    .riel i { display: block; height: 100%; width: 0; border-radius: 999px; background: #c81d4e linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, .45) 50%, transparent 65%) 0 0 / 200px 100%; transition: width .9s linear, background-color .3s; animation: andar 1.2s linear infinite; }
+    @keyframes andar { to { background-position: 200px 0; } }
+    .avance.listo .riel i { background: #059669; transition-duration: .4s; animation: none; } .avance.listo .fila, .avance.listo .fila span:last-child { color: #065f46; }
+    @media (prefers-reduced-motion: reduce) { .riel i { animation: none; } }
     .titulo { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
     h2 { font-size: 16px; font-weight: 800; color: #0f172a; }
     .copiar { border: 0; border-radius: 999px; background: #0f172a; color: #ffffff; font-size: 12.5px; font-weight: 800; padding: 9px 14px; cursor: pointer; white-space: nowrap; }
@@ -65,11 +74,11 @@
     <div class="cover-area">
       <nav class="top-nav">
         <a class="nav-pill" href="https://zonagsm.site/">Inicio</a>
-        <a class="nav-pill active" href="/IPHONE/" aria-current="page">Revisar iPhone</a>
         <a class="nav-pill" href="https://pagos.zonagsm.site/">Pagos</a>
         <a class="nav-pill" href="https://registros.zonagsm.site/">No Registros</a>
         <a class="nav-pill" href="https://esim.zonagsm.site/">E-SIM</a>
         <a class="nav-pill" href="https://rentas.zonagsm.site/">Renta de Tool</a>
+        <a class="nav-pill iphone-pill" href="https://check.zonagsm.site/" aria-current="page">iPhone</a>
       </nav>
       <svg class="mountain-divider" viewBox="0 0 1440 120" preserveAspectRatio="none" aria-hidden="true"><path d="M0,75 Q720,0 1440,75 L1440,120 L0,120 Z"></path></svg>
     </div>
@@ -82,7 +91,10 @@
       <label for="imei">IMEI del iPhone</label>
       <div class="imei" id="cajaImei"><input id="imei" inputmode="numeric" autocomplete="off" placeholder="Primeros 14 números" aria-describedby="ayudaImei" required /><output id="digito" for="imei" aria-label="Último número">–</output></div>
       <p class="ayuda" id="ayudaImei" aria-live="polite">Marca *#06#. El último número se calcula solo.</p>
+      <button type="button" id="escanear" class="escanear" aria-expanded="false" aria-controls="lector"><svg width="20" height="16" viewBox="0 0 20 16" fill="currentColor" aria-hidden="true"><path d="M0 0h2v16H0zM4 0h1v16H4zM7 0h3v16H7zM12 0h1v16h-1zM15 0h2v16h-2zM19 0h1v16h-1z" /></svg><span id="escanearTexto">Escanear código de barras</span></button>
+      <div id="lector" class="lector" hidden><div id="camara"></div><p id="lectorMsg" class="ayuda" role="status"></p><label for="foto">O sube una foto del código</label><input id="foto" type="file" accept="image/*" hidden /></div>
       <button id="enviar" class="boton">Revisar gratis</button>
+      <div id="avance" class="avance" hidden><div class="fila"><span id="paso" role="status"></span><span id="pct" aria-hidden="true"></span></div><div class="riel" aria-hidden="true"><i id="barra"></i></div></div>
       <p id="mensaje" class="mensaje" role="alert"></p>
       <p class="ayuda">Guardamos el IMEI, el resultado y tu país y ciudad aproximados.</p>
     </form>
@@ -125,6 +137,19 @@
       }
       function decir(t, esperando) { $("mensaje").textContent = t; $("mensaje").className = "mensaje" + (esperando ? " espera" : ""); }
 
+      // El proveedor no dice cuánto falta: la barra avanza según lo que suele tardar y solo llega a 100 con el resultado.
+      var reloj = 0;
+      function avance(como) {
+        clearInterval(reloj);
+        $("avance").hidden = !como; $("avance").className = "avance" + (como === "listo" ? " listo" : "");
+        var poner = function (n) { $("barra").style.width = n + "%"; $("pct").textContent = n + " %"; };
+        if (!como) return poner(0);
+        $("paso").textContent = como === "listo" ? "Completado ✓" : "Revisando el iPhone...";
+        if (como === "listo") return poner(100);
+        var t = Date.now(), paso = function () { poner(Math.round(3 + 92 * (1 - Math.exp(-(Date.now() - t) / 45000)))); };
+        paso(); reloj = setInterval(paso, 900);
+      }
+
       function mostrar(d) {
         copias.log = d.texto;
         copias.resumen = d.resumen.map(function (x) { return x.nombre + ": " + x.valor; }).join("\n") + "\n\nZonaGSM SERVER";
@@ -165,7 +190,60 @@
         a.textContent = m.imei ? "IMEI completo: " + m.imei : m.mal || (m.falta ? (m.falta === 1 ? "Falta 1 número." : "Faltan " + m.falta + " números.") : "Marca *#06#. El último número se calcula solo.");
         return m;
       }
-      $("imei").addEventListener("input", verImei);
+      $("imei").addEventListener("input", function (ev) { if (!ocupado) avance(); verImei(ev); });
+
+      // Lector: la librería se baja solo cuando tocan el botón. La caja trae varios códigos (EID, serial, UPC): solo sirve el IMEI.
+      var lector = null, turnoLector = 0, AYUDA = "Apunta al código que dice IMEI: en la caja o marcando *#06#.";
+      function libreria() {
+        return window.Html5Qrcode ? Promise.resolve() : new Promise(function (si, no) {
+          var s = document.createElement("script");
+          s.src = "https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"; s.crossOrigin = "anonymous";
+          s.integrity = "sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+";
+          s.onload = si; s.onerror = function () { s.remove(); no(); }; document.head.appendChild(s);
+        });
+      }
+      function nuevoLector() {
+        var F = Html5QrcodeSupportedFormats;
+        return new Html5Qrcode("camara", { verbose: false, formatsToSupport: [F.CODE_128, F.CODE_39, F.CODE_93, F.ITF, F.QR_CODE, F.DATA_MATRIX] });
+      }
+      function usarCodigo(t) {
+        var antes = $("imei").value, l = String(t).split(/\D+/).filter(function (n) { return /^\d{15}$/.test(n) || /^(35|01)\d{12}$/.test(n); });
+        for (var i = 0; i < l.length; i++) { $("imei").value = l[i]; if (leerImei().imei) { largo = 0; avance(); decir(""); verImei(true); return true; } }
+        $("imei").value = antes; $("lectorMsg").textContent = "Ese código no es el IMEI. " + AYUDA;
+        return false;
+      }
+      async function cerrarLector() {
+        var l = lector; lector = null; turnoLector++;
+        $("lector").hidden = true; $("escanear").setAttribute("aria-expanded", "false"); $("escanearTexto").textContent = "Escanear código de barras";
+        if (l) try { await l.stop(); } catch (e) {}
+      }
+      $("escanear").addEventListener("click", async function () {
+        if (!$("lector").hidden) return cerrarLector();
+        if (ocupado) return;
+        var turno = ++turnoLector, l;
+        $("lector").hidden = false; $("escanear").setAttribute("aria-expanded", "true"); $("escanearTexto").textContent = "Cerrar cámara"; $("lectorMsg").textContent = "Abriendo la cámara...";
+        try {
+          await libreria();
+          if (turno !== turnoLector) return;
+          l = nuevoLector();
+          await l.start({ facingMode: "environment" }, { fps: 12, qrbox: function (w, h) { return { width: Math.max(50, Math.floor(w * .9)), height: Math.max(50, Math.floor(Math.min(h * .6, 130))) }; } }, function (t) { if (turno === turnoLector && usarCodigo(t)) cerrarLector(); }, function () {});
+          // Cerraron mientras la cámara abría.
+          if (turno !== turnoLector) { try { await l.stop(); } catch (e) {} return; }
+          lector = l; $("lectorMsg").textContent = AYUDA;
+        } catch (e) { if (turno === turnoLector) $("lectorMsg").textContent = "No se pudo abrir la cámara. Da el permiso o sube una foto del código."; }
+      });
+      $("foto").addEventListener("change", async function () {
+        var f = this.files[0]; this.value = "";
+        if (!f) return;
+        var turno = ++turnoLector, l = lector; lector = null;
+        $("lectorMsg").textContent = "Leyendo la foto...";
+        try {
+          if (l) try { await l.stop(); } catch (e) {}
+          await libreria();
+          var t = await nuevoLector().scanFile(f, false);
+          if (turno === turnoLector && usarCodigo(t)) cerrarLector();
+        } catch (e) { if (turno === turnoLector) $("lectorMsg").textContent = "No se pudo leer. Toma la foto de cerca, derecha y solo del código del IMEI."; }
+      });
 
       // La misma sesión de No Registros, E-SIM y Rentas: cookie de 5 horas en .zonagsm.site
       var COOKIE = "zg_cliente_v2", pedido = 0;
@@ -227,8 +305,8 @@
         if (ocupado) return;
         var m = verImei();
         if (!m.imei) { decir(m.mal || "Escribe al menos los primeros 14 números del IMEI."); $("imei").focus(); return; }
-        ocupado = true; $("enviar").disabled = true; $("resultado").hidden = true;
-        decir("Consultando. Puede tardar hasta 2 minutos. No cierres la página.", true);
+        cerrarLector(); ocupado = true; $("enviar").disabled = true; $("resultado").hidden = true;
+        avance("va"); decir("Puede tardar hasta 2 minutos. No cierres la página.", true);
         try {
           var s = sesion(), r = await (await enviar(s ? { imei: m.imei, pin: s.pin, celular: s.celular } : { imei: m.imei })).json();
           if (!r.ok) { if (r.abierto === false) estado(false); decir(r.error); return; }
@@ -236,11 +314,11 @@
             await espera(i ? 4000 : 1000);
             var d;
             try { d = await (await fetch(API + "?id=" + encodeURIComponent(r.id), { cache: "no-store" })).json(); } catch (e) { continue; }
-            if (d.estado === "EXITOSO") { decir(""); mostrar(d); if (r.guardado) historial(); return; }
+            if (d.estado === "EXITOSO") { avance("listo"); decir(""); await espera(1100); mostrar(d); if (r.guardado) historial(); return; }
             if (d.estado === "RECHAZADO") { decir("No se encontró información de ese IMEI. Revísalo e intenta de nuevo."); return; }
           }
           decir("El check está demorado. Intenta de nuevo en unos minutos.");
-        } catch (e) { decir("No hay conexión con el servicio. Intenta de nuevo."); } finally { ocupado = false; $("enviar").disabled = false; }
+        } catch (e) { decir("No hay conexión con el servicio. Intenta de nuevo."); } finally { if (!$("avance").classList.contains("listo")) avance(); ocupado = false; $("enviar").disabled = false; }
       });
 
       document.addEventListener("click", async function (ev) {

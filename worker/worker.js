@@ -1,4 +1,4 @@
-// Zona GSM — Worker v3.5 (seguro)
+// Zona GSM — Worker v3.6 (seguro)
 import { WorkerEntrypoint } from "cloudflare:workers";
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
@@ -11,6 +11,11 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 //     BOLD_LLAVE_SECRETA (secreto: llave secreta del mismo modo; valida los avisos del webhook)
 //     BOLD_CELULARES_PRUEBA (solo en modo pruebas: celulares que pueden pagar con Bold, separados por coma)
 //   Webhook de Bold (Panel de Bold > Integraciones > Webhooks): https://<este worker>/bold/webhook
+//
+// v3.6:
+//  - Cada renta también se pone ONLINE u OFFLINE una por una (off_RENT_<nombre>: 1 = apagada, 0 = encendida). Las que no van por la
+//    API (no están en rent_api.tools) son manuales y no siguen el modo; rentas_modo borra los cambios hechos a mano de las que cubre.
+//  - Rentas: «dato» guarda lo que pide el proveedor (usuario de Smart Tool, ID y clave de UltraViewer).
 //
 // v3.5:
 //  - Rentas (rentas_modo): AUTO sigue a la API de HeartUnlocks (zona-gsm-server deja su estado en rent_api cada 5 minutos) y
@@ -141,9 +146,9 @@ const PRECIOS_ESIM = {              // COP por unidad. null = offline
 const RENTA_MARGEN_USD = 2.50;
 const RENTA_TASA_RESPALDO = 3592.03;   // COP por USD si no se puede consultar la tasa del día
 const TOOLS_RENTA = {               // nombre: [USD base, duración]. USD base 0 = offline
-  "TSM TOOL": [0.40, "6 hrs"], "CHIMERA TOOL": [0, ""], "SIGMA PLUS": [2.10, "6 hrs"], "UNLOCKTOOL": [0.20, "6 hrs"],
+  "TSM TOOL": [0.40, "5 hrs"], "CHIMERA TOOL": [0, ""], "SIGMA PLUS": [2.10, "6 hrs"], "UNLOCKTOOL": [0.20, "6 hrs"],
   "PANDORA": [0, ""], "INLOOK GUARD": [1.60, "6 hrs"], "NEUTRAL GSM": [1.00, "6 hrs"], "ANDROID MULTITOOL": [0.20, "2 hrs"],
-  "ANDROID WIN TOOL": [1.50, "24 hrs"], "DFT PRO": [1.20, "48 hrs"], "360 TOOL": [0.20, "6 hrs"], "ANONYSHU TOOL": [1.00, "10 hrs"],
+  "ANDROID WIN TOOL": [1.50, "40 hrs"], "DFT PRO": [1.20, "48 hrs"], "360 TOOL": [0.20, "6 hrs"], "ANONYSHU TOOL": [1.00, "10 hrs"],
   "APIZU TOOL": [1.60, "4 hrs"], "ARAB FRP": [0.80, "3 hrs"], "CELLTOOL": [1.50, "10 hrs"], "CERBERUS TOOL PRO": [1.20, "6 hrs"],
   "CF TOOLS": [0.30, "10 hrs"], "EFT PRO": [1.80, "5 hrs"], "EGSM TOOL": [4.80, "24 hrs"], "GALAXY MULTI TOOL": [0.20, "2 hrs"],
   "GRIFFIN UNLOCKER": [1.00, "6 hrs"], "HS-PRO TOOL": [3.30, "6 hrs"], "HYDRA TOOL": [0.40, "12 hrs"], "INFINITY": [0, ""],
@@ -177,6 +182,7 @@ async function prepararClientes(env) {
   for (const t of ["clientes", "ordenes", "ordenes_esim", "ordenes_rentas"]) {
     try { await env.DB.prepare("ALTER TABLE " + t + " ADD COLUMN fuente TEXT").run(); } catch (_) { /* ya existe */ }
   }
+  try { await env.DB.prepare("ALTER TABLE ordenes_rentas ADD COLUMN dato TEXT").run(); } catch (_) { /* ya existe */ }
   clientesListos = true;
 }
 let tasaMemoria = { rate: 0, t: 0 };
@@ -217,7 +223,9 @@ async function apagados(env) {
   await prepararAuto(env);
   const l = new Map(((await env.DB.prepare("SELECT k, v FROM auto_config WHERE (k >= 'off_' AND k < 'off`') OR k IN ('rent_modo', 'rent_api')").all()).results || []).map(x => [x.k, x.v]));
   const modo = l.get("rent_modo") || "AUTO", api = JSON.parse(l.get("rent_api") || "null"), tools = Object.keys(TOOLS_RENTA).filter(n => TOOLS_RENTA[n][0]);
-  return { rentas: { modo, api: api && { caido: api.caido, t: api.t } }, RENT: modo === "OFFLINE" ? tools : modo === "AUTO" && api && api.caido ? tools.filter(n => api.tools.includes(n)) : [], ORD: conPrecio(PRECIOS_REGISTRO).filter(n => l.has("off_ORD_" + n)), ESIM: conPrecio(PRECIOS_ESIM).filter(n => l.has("off_ESIM_" + n)) };
+  const manual = tools.filter(n => !api || !api.tools.includes(n)), cerradas = modo === "OFFLINE" || (modo === "AUTO" && !!api && api.caido);
+  const off = (n) => l.has("off_RENT_" + n) ? l.get("off_RENT_" + n) === "1" : cerradas && !manual.includes(n);
+  return { rentas: { modo, api: api && { caido: api.caido, t: api.t }, tools, manual, fijas: tools.filter(n => !manual.includes(n) && l.has("off_RENT_" + n)) }, RENT: tools.filter(off), ORD: conPrecio(PRECIOS_REGISTRO).filter(n => l.has("off_ORD_" + n)), ESIM: conPrecio(PRECIOS_ESIM).filter(n => l.has("off_ESIM_" + n)) };
 }
 // Devuelve { precio, duracion? } calculado en el servidor, o { error }. pct = descuento en %.
 async function calcularPrecio(env, pref, data, pct, cantidad, conAlza = true) {
@@ -1166,8 +1174,8 @@ async function atender(request, env, ctx, interno) {
           .bind(numeroOrden, nombre, cli.celular, cli.pin, limpio(data.operador), cantidad, precio, comprobante, pago);
         extra = "*Operador:* " + str(data.operador) + "\n*Cantidad:* " + cantidad + "\n";
       } else {
-        insert = env.DB.prepare("INSERT INTO ordenes_rentas (numero_orden, nombre, celular, pin, tool, duracion, cantidad, precio, comprobante_url, pago) VALUES (?,?,?,?,?,?,?,?,?,?)")
-          .bind(numeroOrden, nombre, cli.celular, cli.pin, limpio(data.tool), limpio(data.duracion), cantidad, precio, comprobante, pago);
+        insert = env.DB.prepare("INSERT INTO ordenes_rentas (numero_orden, nombre, celular, pin, tool, duracion, cantidad, precio, comprobante_url, pago, dato) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(numeroOrden, nombre, cli.celular, cli.pin, limpio(data.tool), limpio(data.duracion), cantidad, precio, comprobante, pago, limpio(data.dato) || null);
         extra = "*Tool:* " + str(data.tool) + (data.duracion ? " (" + str(data.duracion) + ")" : "") + "\n*Cantidad:* " + cantidad + "\n";
       }
       await insert.run();
@@ -1673,15 +1681,22 @@ async function atender(request, env, ctx, interno) {
         if (action === "rentas_modo") {
           if (!["AUTO", "ONLINE", "OFFLINE"].includes(data.modo)) return json({ success: false, error: "Modo no válido." }, 400);
           await prepararAuto(env);
-          await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES ('rent_modo', ?)").bind(data.modo).run();
+          // AUTO solo suelta las que van por la API; «todas» ONLINE u OFFLINE también cambia las manuales.
+          const { tools, manual } = (await apagados(env)).rentas, Q = (q, ...v) => env.DB.prepare(q).bind(...v);
+          await env.DB.batch([Q("INSERT OR REPLACE INTO auto_config (k, v) VALUES ('rent_modo', ?)", data.modo),
+            Q("DELETE FROM auto_config WHERE k IN (SELECT 'off_RENT_' || value FROM json_each(?))", JSON.stringify(data.modo === "AUTO" ? tools.filter(n => !manual.includes(n)) : tools)),
+            ...(data.modo === "OFFLINE" ? manual.map(n => Q("INSERT OR REPLACE INTO auto_config (k, v) VALUES (?, '1')", "off_RENT_" + n)) : [])]);
           return json({ success: true });
         }
         if (action === "servicio_online") {
           const sec = str(data.seccion), n = str(data.servicio), lista = sec === "ORD" ? PRECIOS_REGISTRO : sec === "ESIM" ? PRECIOS_ESIM : {};
-          if (!conPrecio(lista).includes(n) || typeof data.online !== "boolean") return json({ success: false, error: "Servicio no válido." }, 400);
+          const rentas = sec === "RENT" ? (await apagados(env)).rentas : null;
+          if (!(rentas ? rentas.tools : conPrecio(lista)).includes(n) || typeof data.online !== "boolean") return json({ success: false, error: "Servicio no válido." }, 400);
           await prepararAuto(env);
           const k = "off_" + sec + "_" + n;
-          if (data.online) await env.DB.prepare("DELETE FROM auto_config WHERE k = ?").bind(k).run();
+          // Una renta de la API se queda como la puso el admin, aunque la API cambie, hasta que vuelva a tocar un botón de «todas».
+          if (rentas && !rentas.manual.includes(n)) await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES (?, ?)").bind(k, data.online ? "0" : "1").run();
+          else if (data.online) await env.DB.prepare("DELETE FROM auto_config WHERE k = ?").bind(k).run();
           else await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES (?, '1')").bind(k).run();
           return json({ success: true });
         }

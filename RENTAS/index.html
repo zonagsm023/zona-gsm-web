@@ -214,6 +214,7 @@
     .pin-ayuda { font-size: 11.5px; color: #64748b; text-align: center; margin-top: 2px; line-height: 1.4; }
     .btn-pin-nuevo { display: block; width: 100%; margin-top: 10px; padding: 11px; border-radius: 12px; border: 1.5px dashed #c81d4e; background: #fff1f5; color: #9f1239; font-size: 13.5px; font-weight: 700; cursor: pointer; }
     /* Descarga de la app (se muestra solo cuando hay una versión publicada) */
+    .nav-pill.iphone-pill { background: #0b0f19; color: #ffffff; border-color: #0b0f19; } .nav-pill.iphone-pill:hover { background: #1e293b; }
     .nav-pill.app-pill { background: #ffd54a; color: #5a1020; border-color: #ffd54a; display: inline-flex; align-items: center; gap: 4px; }
     .nav-pill.app-pill:hover { background: #ffe27a; }
     .app-card { background: #ffffff; border-radius: 20px; padding: 16px 18px; margin: 0 4px 24px; border: 2px solid #f3c6d3; box-shadow: 0 4px 18px rgba(138, 15, 51, 0.10); text-align: left; display: flex; flex-direction: column; gap: 12px; }
@@ -260,6 +261,7 @@
         <a class="nav-pill" href="https://registros.zonagsm.site/">No Registros</a>
         <a class="nav-pill" href="https://esim.zonagsm.site/">E-SIM</a>
         <a class="nav-pill active" href="https://rentas.zonagsm.site/">Renta de Tool</a>
+        <a class="nav-pill iphone-pill" href="https://check.zonagsm.site/">iPhone</a>
         <a class="nav-pill app-pill" href="https://zonagsm.site/app/" data-app-descarga hidden><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>App</a>
       </nav>
       <svg class="mountain-divider" viewBox="0 0 1440 120" preserveAspectRatio="none"><path d="M0,75 Q720,0 1440,75 L1440,120 L0,120 Z"></path></svg>
@@ -368,6 +370,8 @@
             <div id="rentPhoneMsg" class="pin-msg"></div>
           </div>
         </div>
+
+        <div id="rentPide"></div>
 
         <div class="input-group">
           <label for="rentQtyField">Cantidad de rentas / accesos</label>
@@ -526,7 +530,7 @@
     let lastCreatedRentOrderNum = "";
 
     const TOOLS_CATALOG = [
-      { id: 'tsm', name: 'TSM TOOL', img: 'TSMTOOL.jpg', fallback: 'TSM TOOL', baseUsd: 0.40, duration: '6 hrs', online: true },
+      { id: 'tsm', name: 'TSM TOOL', img: 'TSMTOOL.jpg', fallback: 'TSM TOOL', baseUsd: 0.40, duration: '5 hrs', online: true },
       { id: 'chimera', name: 'CHIMERA TOOL', img: 'chimera.jpg', fallback: 'CHIMERA', baseUsd: 0, duration: '', online: false },
       { id: 'sigma', name: 'SIGMA PLUS', img: 'sigmaplus.jpg', fallback: 'SIGMA PLUS', baseUsd: 2.10, duration: '6 hrs', online: true },
       { id: 'unlocktool', name: 'UNLOCKTOOL', img: 'UNLOCKTOOL.png', fallback: 'UNLOCKTOOL', baseUsd: 0.20, duration: '6 hrs', online: true },
@@ -534,7 +538,7 @@
       { id: 'inlook', name: 'INLOOK GUARD', img: 'INLOOKGUARD.jpg', fallback: 'INLOOK GUARD', baseUsd: 1.60, duration: '6 hrs', online: true },
       { id: 'neutral', name: 'NEUTRAL GSM', img: 'neutralGSM.jpg', fallback: 'NEUTRAL GSM', baseUsd: 1.00, duration: '6 hrs', online: true },
       { id: 'amt', name: 'ANDROID MULTITOOL', img: 'androidmultitool.jpg', fallback: 'AMT', baseUsd: 0.20, duration: '2 hrs', online: true },
-      { id: 'awt', name: 'ANDROID WIN TOOL', img: 'androidwintool.jpg', fallback: 'WIN TOOL', baseUsd: 1.50, duration: '24 hrs', online: true },
+      { id: 'awt', name: 'ANDROID WIN TOOL', img: 'androidwintool.jpg', fallback: 'WIN TOOL', baseUsd: 1.50, duration: '40 hrs', pide: ['ID de UltraViewer', 'Clave de UltraViewer'], nota: 'Deja UltraViewer abierto en tu PC hasta que entremos a activarla.', online: true },
       { id: 'dft', name: 'DFT PRO', img: 'dftpro.png', fallback: 'DFT PRO', baseUsd: 1.20, duration: '48 hrs', online: true },
       { id: '360', name: '360 TOOL', img: '360tool.png', fallback: '360 TOOL', extraClass: 'logo-360', baseUsd: 0.20, duration: '6 hrs', online: true },
       { id: 'anonyshu', name: 'ANONYSHU TOOL', img: 'anonyshu.png', fallback: 'ANONYSHU', extraClass: 'logo-anonyshu', baseUsd: 1.00, duration: '10 hrs', online: true },
@@ -559,7 +563,7 @@
       { id: 'octoplus', name: 'OCTOPLUS', img: 'octoplusfull.jpg', fallback: 'OCTOPLUS', baseUsd: 5.20, duration: '24 hrs', online: true },
       { id: 'pure', name: 'PURE UNLOCKER', img: 'pureunlocker.png', fallback: 'PURE', baseUsd: 0, duration: '', online: false },
       { id: 'rtc', name: 'RTC TOOL', img: 'rtc.jpg', fallback: 'RTC TOOL', baseUsd: 1.20, duration: '6 hrs', online: true },
-      { id: 'smarttool', name: 'SMARTTOOL', img: 'smarttool.jpg', fallback: 'SMARTTOOL', baseUsd: 2.10, duration: '10 hrs', online: true },
+      { id: 'smarttool', name: 'SMARTTOOL', img: 'smarttool.jpg', fallback: 'SMARTTOOL', baseUsd: 2.10, duration: '10 hrs', pide: ['Tu usuario de Smart Tool'], online: true },
       { id: 'tfm', name: 'TFM TOOL', img: 'tfmtool.jpg', fallback: 'TFM TOOL', baseUsd: 0.30, duration: '5 hrs', online: true },
       { id: 'tmt', name: 'TMT PRO TOOL', img: 'tmtpro.jpg', fallback: 'TMT PRO', baseUsd: 0.30, duration: '4 hrs', online: true },
       { id: 'trt', name: 'TRTOOLS PRO', img: 'trttools.png', fallback: 'TRTOOLS', baseUsd: 2.20, duration: '24 hrs', online: true },
@@ -743,6 +747,7 @@
       document.getElementById("rentPhoneGroup").style.display = "none";
       document.getElementById("rentVerifyPhoneInput").value = "";
       document.getElementById("rentPhoneMsg").textContent = "";
+      document.getElementById("rentPide").innerHTML = (tool.pide || []).map((t, i) => `<div class="input-group"><label for="rentPide${i}">${t}</label><input id="rentPide${i}" class="rent-qty-input" type="text" maxlength="50" autocomplete="off" autocapitalize="none" spellcheck="false" required /></div>`).join("") + (tool.nota ? `<div class="pin-ayuda" style="margin-bottom:10px;">${tool.nota}</div>` : "");
       document.getElementById("rentQtyField").value = "1";
       document.getElementById("rentReceiptInput").value = "";
       document.getElementById("rentReceiptFileName").textContent = "Sin archivo seleccionado";
@@ -1117,13 +1122,14 @@
         const qty = Math.max(1, parseInt(document.getElementById("rentQtyField").value, 10) || 1);
         currentRentUnitCop = calcToolPriceCop(currentRentUnitUsd);
         const totalCop = formatCop(currentRentUnitCop * qty);
+        const dato = [...document.querySelectorAll("#rentPide input")].map(x => x.value.replace(/\|/g, "").trim()).join(" | ");
 
         // Pago en línea con Bold: crea el pedido y lleva a la pantalla de pago
         if (window.ZGBold && ZGBold.activo(document.getElementById("rentForm"))) {
           btn.textContent = "Abriendo el pago...";
           await ZGBold.pagar({
             action: "create_rental_order", nombre: cliente.nombre, celular: cliente.celular, pin: currentPin,
-            tool: currentRentTool.name, duracion: currentRentTool.duration, cantidad: qty, precio: totalCop,
+            tool: currentRentTool.name, duracion: currentRentTool.duration, cantidad: qty, precio: totalCop, dato,
           });
           return;
         }
@@ -1141,6 +1147,7 @@
             duracion: currentRentTool.duration,
             cantidad: qty,
             precio: totalCop,
+            dato,
             comprobanteBase64: receiptBase64,
           }),
         });
