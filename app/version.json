@@ -1,7 +1,7 @@
 {
-  "version": "1.8.0",
-  "notas": "Aviso en pantalla completa cuando tu servicio está listo (lo apagas en Mi perfil)",
-  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/app-v1.8.0/zona-gsm.apk",
+  "version": "1.8.1",
+  "notas": "Los servicios fuera de línea ahora se ven como OFFLINE en la app",
+  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/app-v1.8.1/zona-gsm.apk",
   "bytes": 74290812,
-  "fecha": "2026-12-11T02:55:37Z"
+  "fecha": "2026-12-11T03:29:44Z"
 }
