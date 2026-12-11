@@ -694,7 +694,7 @@
     function celdaComprobante(o) {
       if (o.bold_estado === 'APROBADO') {
         const m = String(o.bold_metodo || '').replace(/_/g, ' ');
-        return '<span style="color:#047857;font-weight:800;">✓ ' + (String(o.bold_pago || '').startsWith('W-') ? 'Wompi' : 'Bold') + (m ? ' · ' + esc(m) : '') + '</span>';
+        return '<span style="color:#047857;font-weight:800;">✓ ' + (String(o.bold_pago || '').startsWith('W-') ? 'Pago en línea' : 'Bold') + (m ? ' · ' + esc(m) : '') + '</span>';
       }
       if (o.bold_estado === 'REVISAR') return '<span style="color:#b91c1c;font-weight:800;">⚠ Pago en línea: revisar valor</span>';
       return linkFoto(o.comprobante_url, 'Ver foto', '#2563eb') || '<span style="color:#94a3b8;">Sin foto</span>';
@@ -997,7 +997,7 @@
         const d = await adminGet('get_esim_inventario');
         if (!d.success) throw new Error(d.error);
         const modos = { produccion: 'activo (cobro real)', pruebas: 'en pruebas (solo celulares de prueba)', apagado: 'apagado' };
-        document.getElementById('invModo').textContent = '💳 Wompi: ' + (modos[d.wompi] || 'apagado') + ' · Bold: ' + (modos[d.bold] || 'apagado') +
+        document.getElementById('invModo').textContent = '💳 Bold: ' + (modos[d.bold] || 'apagado') +
           (d.modo === 'apagado' ? '. Sin pago en línea: los clientes pagan con captura como antes.' : '.');
         document.getElementById('invConteo').innerHTML = Object.entries(d.conteo || {}).map(([op, n]) =>
           `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;min-width:120px;">

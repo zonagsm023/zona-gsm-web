@@ -1,5 +1,5 @@
-/* Zona GSM — pago en línea con Wompi (compartido por eSIM, No Registros y Rentas).
- * El pedido se crea en el Worker, el cliente paga en la pantalla de Wompi y al volver
+/* Zona GSM — pago en línea con Bold (compartido por eSIM, No Registros y Rentas).
+ * El pedido se crea en el Worker, el cliente paga en la pantalla de Bold y al volver
  * esta página pregunta al Worker hasta que el pago queda confirmado (y la eSIM entregada). */
 (function () {
   "use strict";
@@ -85,7 +85,7 @@
       o.submitBtn.parentNode.insertBefore(caja, o.submitBtn);
       var pie = document.createElement("div");
       pie.className = "zgb-pie";
-      pie.textContent = "Pago seguro con Wompi (Bancolombia)";
+      pie.textContent = "Pago seguro con Bold";
       o.submitBtn.parentNode.insertBefore(pie, o.submitBtn.nextSibling);
       o.submitBtn.addEventListener("click", function () { delete o.form.dataset.zgbDespues; });
     }
