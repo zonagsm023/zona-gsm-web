@@ -274,7 +274,7 @@
 
   <!-- Revisar iPhone: ONLINE solo mientras el check sea gratis -->
   <script>
-    fetch((location.hostname === 'localhost' ? 'http://localhost:8787' : 'https://server.zonagsm.site') + '/api/web-check').then((r) => r.json()).then((d) => d.abierto === true).catch(() => false).then((on) => {
+    fetch((location.hostname === 'localhost' ? 'http://localhost:8787' : 'https://zonagsmserver.com') + '/api/web-check').then((r) => r.json()).then((d) => d.abierto === true).catch(() => false).then((on) => {
       const c = document.getElementById('checkEstado'); c.textContent = on ? 'ONLINE' : 'OFFLINE'; c.classList.toggle('on', on);
     });
   </script>

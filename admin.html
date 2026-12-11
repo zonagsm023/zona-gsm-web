@@ -913,7 +913,7 @@
     }
 
     // ---- Checks gratis de iPhone ----
-    const CHECKS_URL = (location.hostname === 'localhost' ? 'http://localhost:8787' : 'https://server.zonagsm.site') + '/api/web-check';
+    const CHECKS_URL = (location.hostname === 'localhost' ? 'http://localhost:8787' : 'https://zonagsmserver.com') + '/api/web-check';
     let checks = [], checksHasta = 0, checksTotal = 0, checksTurno = 0;
     const paisNombre = (p) => { if (!p || p === 'XX') return ''; if (p === 'T1') return 'Red Tor'; try { return new Intl.DisplayNames(['es'], { type: 'region' }).of(p); } catch (e) { return p; } };
     async function pedirChecks(cuerpo) {
