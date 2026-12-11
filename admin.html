@@ -793,6 +793,11 @@
       recargarTodo();
       iniciarMonitoreoOrdenes();
       cargarBold();
+      // En vivo: si se cambia desde la app Admin, aquí se ve en segundos
+      if (!window._relojBold) {
+        window._relojBold = setInterval(cargarBold, 10000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) cargarBold(); });
+      }
     }
 
     // ---- Botón de Bold (el mismo estado que la app Admin) ----

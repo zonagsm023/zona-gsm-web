@@ -1,4 +1,7 @@
-// Zona GSM — Worker v4.0 (seguro)
+// Zona GSM — Worker v4.1 (seguro)
+//
+// v4.1:
+//  - Al prender o apagar Bold se avisa a la app Admin (push "admin_bold", sin sonido) para que se vea igual al instante.
 //
 // v4.0:
 //  - Botón de Bold: get_bold y bold_activo (admin). Apagado = pago con comprobante y aprobación del admin; encendido = cobra
@@ -1859,6 +1862,8 @@ async function atender(request, env, ctx, interno) {
           if (!modoB) return json({ success: false, error: "Bold no tiene llaves en Cloudflare." }, 400);
           await prepararAuto(env);
           await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES ('bold_activo', ?)").bind(data.activo ? "1" : "0").run();
+          // La app Admin se pone al día al instante (aviso silencioso, sin sonido)
+          enSegundoPlano(enviarPush(env, ADMIN_PUSH, { tipo: "admin_bold", encendido: data.activo ? "1" : "0" }).catch(() => {}));
           enSegundoPlano(avisoTelegram(data.activo ? "💳 *Bold ENCENDIDO*: los clientes pagan en línea y el pedido sale solo." : "✋ *Bold APAGADO*: los clientes pagan con comprobante y tú apruebas cada pedido."));
           return json({ success: true, encendido: !!data.activo });
         }
