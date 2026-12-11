@@ -1,4 +1,8 @@
-// Zona GSM — Worker v3.8 (seguro)
+// Zona GSM — Worker v3.9 (seguro)
+//
+// v3.9:
+//  - El aviso de pedido nuevo a la app Admin trae celular, IMEI, link del comprobante, proveedor y si espera aprobación,
+//    para la pantalla completa con «Pedir» (auto_enviar) y «Rechazar» (update_*_status RECHAZADO, que avisa al cliente).
 import { WorkerEntrypoint } from "cloudflare:workers";
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
@@ -1335,6 +1339,11 @@ async function atender(request, env, ctx, interno) {
       const tareaAdmin = enviarPush(env, ADMIN_PUSH, {
         tipo: "admin_pedido", seccion: pref, numero_orden: numeroOrden, servicio, cliente: nombre,
         vip: esVip ? "1" : "0", precio, pago, comprobante: comprobante ? "1" : "0", despues: pagaDespues ? "1" : "0",
+        // v3.9: datos para la pantalla completa de la app Admin (Pedir / Rechazar)
+        celular: cli.celular, imei: str(data.imei).slice(0, 20), dato: str(data.dato).slice(0, 200),
+        comprobante_url: comprobante && comprobante.length < 600 ? comprobante : "",
+        aprobar: auto === "APROBAR" ? "1" : "0", auto: auto || "",
+        proveedor: auto ? (pref === "RENT" ? "HeartUnlocks" : "Punto Digital") : "",
       }).catch(e => console.error("Push admin:", e));
       if (ctx && ctx.waitUntil) ctx.waitUntil(tareaAdmin);
 

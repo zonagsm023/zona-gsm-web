@@ -4,6 +4,8 @@
   "main": "worker.js",
   "compatibility_date": "2026-11-21",
   "keep_vars": true,
+  // BOLD_MODO "apagado" = sin pago en línea (pago con comprobante). Para volver a cobrar con Bold: "produccion".
+  "vars": { "BOLD_MODO": "apagado" },
   "workers_dev": true,
   "preview_urls": false,
   "d1_databases": [{ "binding": "DB", "database_name": "zonagsm_db", "database_id": "c6d3145d-2301-4192-a53a-863aab080081" }]
