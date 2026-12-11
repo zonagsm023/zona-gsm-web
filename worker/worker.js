@@ -1,4 +1,8 @@
-// Zona GSM — Worker v3.9 (seguro)
+// Zona GSM — Worker v4.0 (seguro)
+//
+// v4.0:
+//  - Botón de Bold: get_bold y bold_activo (admin). Apagado = pago con comprobante y aprobación del admin; encendido = cobra
+//    con Bold y el pedido sale solo. Los pagos de Bold que ya estaban en curso se confirman igual.
 //
 // v3.9:
 //  - El aviso de pedido nuevo a la app Admin trae celular, IMEI, link del comprobante, proveedor y si espera aprobación,
@@ -908,7 +912,18 @@ async function atender(request, env, ctx, interno) {
 
     // ---------- pagos con Bold ----------
     const modoB = modoBold(env), modoW = modoWompi(env);
-    const modo = modoW === "produccion" || !modoB ? modoW : modoB;
+    // v4.0: el admin prende o apaga el cobro con Bold (auto_config bold_activo; sin fila = encendido).
+    // modoB sigue sirviendo para confirmar los pagos que ya estaban en curso; modoBC decide si se cobra con Bold.
+    let boldEncendido = true;
+    if (modoB) {
+      try {
+        await prepararAuto(env);
+        const r = await env.DB.prepare("SELECT v FROM auto_config WHERE k = 'bold_activo'").first();
+        boldEncendido = !r || r.v !== "0";
+      } catch (_) {}
+    }
+    const modoBC = boldEncendido ? modoB : "";
+    const modo = modoW === "produccion" || !modoBC ? modoW : modoBC;
     const enLista = (v, cli) => String(v || "").split(",").map(s => s.replace(/\D/g, "")).filter(Boolean).includes(str(cli.celular).replace(/\D/g, ""));
     function wompiPermitido(cli) {
       if (modoW === "produccion") return true;
@@ -916,8 +931,8 @@ async function atender(request, env, ctx, interno) {
     }
     // ¿Puede pagar en línea? (con Wompi o, mientras exista, con Bold)
     function boldPermitido(cli) {
-      if (wompiPermitido(cli) || modoB === "produccion") return true;
-      return modoB === "pruebas" && !!cli && enLista(env.BOLD_CELULARES_PRUEBA, cli);
+      if (wompiPermitido(cli) || modoBC === "produccion") return true;
+      return modoBC === "pruebas" && !!cli && enLista(env.BOLD_CELULARES_PRUEBA, cli);
     }
     // Cómo puede pagar este cliente y con qué descuento (%).
     //   ahora:   descuento pagando en línea (null si no hay pago en línea para él)
@@ -1676,6 +1691,7 @@ async function atender(request, env, ctx, interno) {
         // Pedidos que aún esperan el pago de Bold (o lo abandonaron) no se muestran al admin.
         const SIN_BOLD_PENDIENTE = " WHERE COALESCE(bold_estado, '') NOT IN ('PENDIENTE', 'RECHAZADO') ORDER BY id DESC";
         if (["get_orders", "get_esim_orders", "get_rental_orders"].includes(action)) { await prepararBold(env); enSegundoPlano(conciliarPendientes()); }
+        if (action === "get_bold") return json({ success: true, encendido: !!modoBC, disponible: !!modoB, modo: modoB || "apagado" });
         if (action === "get_auto") {
           await prepararAuto(env);
           const cfg = Object.fromEntries(((await env.DB.prepare("SELECT k, v FROM auto_config").all()).results || []).map(x => [x.k, x.v]));
@@ -1728,7 +1744,7 @@ async function atender(request, env, ctx, interno) {
           for (const op of Object.keys(PRECIOS_ESIM)) conteo[op] = 0;
           for (const x of disp || []) conteo[x.operador] = (conteo[x.operador] || 0) + 1;
           const { results: espera } = await env.DB.prepare("SELECT numero_orden, operador, cantidad, nombre FROM ordenes_esim WHERE bold_estado = 'APROBADO' AND (qr_url IS NULL OR qr_url = '') AND UPPER(COALESCE(estado, '')) NOT IN ('RECHAZADO', 'CANCELADO', 'EXITOSO', 'COMPLETADO', 'ENTREGADO') ORDER BY id").all();
-          return json({ success: true, conteo, disponibles: disp || [], entregadas: ent || [], esperando: espera || [], modo: modo || "apagado", wompi: modoW || "apagado", bold: modoB || "apagado" });
+          return json({ success: true, conteo, disponibles: disp || [], entregadas: ent || [], esperando: espera || [], modo: modo || "apagado", wompi: modoW || "apagado", bold: modoBC || "apagado" });
         }
         if (action === "get_cuentas_data") {
           await prepararCuentas(env);
@@ -1838,6 +1854,13 @@ async function atender(request, env, ctx, interno) {
           else if (data.online) await env.DB.prepare("DELETE FROM auto_config WHERE k = ?").bind(k).run();
           else await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES (?, '1')").bind(k).run();
           return json({ success: true });
+        }
+        if (action === "bold_activo") {
+          if (!modoB) return json({ success: false, error: "Bold no tiene llaves en Cloudflare." }, 400);
+          await prepararAuto(env);
+          await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES ('bold_activo', ?)").bind(data.activo ? "1" : "0").run();
+          enSegundoPlano(avisoTelegram(data.activo ? "💳 *Bold ENCENDIDO*: los clientes pagan en línea y el pedido sale solo." : "✋ *Bold APAGADO*: los clientes pagan con comprobante y tú apruebas cada pedido."));
+          return json({ success: true, encendido: !!data.activo });
         }
         if (action === "auto_config") {
           if (!SERVICES[str(data.seccion)]) return json({ success: false, error: "Sección no válida." }, 400);

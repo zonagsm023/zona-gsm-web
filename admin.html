@@ -180,7 +180,12 @@
     .auto-pie { color: #334155; font-size: 13px; margin-top: 4px; } .auto-pie label { display: inline-block; margin-left: 14px; white-space: nowrap; cursor: pointer; }
     .cell-select-wrapper:has(+ .auto-celda) { height: 34px; min-height: 34px; }
     .auto-celda { font-size: 12px; line-height: 1.45; padding: 6px 8px; max-width: 260px; white-space: normal; overflow-wrap: anywhere; }
-  </style>
+    .bold-barra { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #fff; border: 2px solid #e2e8f0; border-radius: 14px; padding: 10px 14px; margin: 0 0 12px; }
+  .bold-barra.on { border-color: #16a34a; } .bold-estado { font-weight: 800; padding: 5px 12px; border-radius: 10px; background: #f1f5f9; color: #334155; }
+  .bold-barra.on .bold-estado { background: #dcfce7; color: #166534; } .bold-texto { color: #475569; font-size: 14px; flex: 1; min-width: 200px; }
+  .bold-boton { border: 0; border-radius: 10px; padding: 9px 16px; font-weight: 800; cursor: pointer; background: #16a34a; color: #fff; }
+  .bold-barra.on .bold-boton { background: #fff; color: #b91c1c; border: 1.5px solid #b91c1c; }
+</style>
 </head>
 <body>
 
@@ -200,6 +205,11 @@
       <button class="btn-refresh" onclick="recargarTodo()">🔄 Actualizar Datos</button>
     </div>
 
+    <div id="boldBarra" class="bold-barra" hidden>
+      <span id="boldEstado" class="bold-estado">Bold: …</span>
+      <span id="boldTexto" class="bold-texto"></span>
+      <button type="button" id="boldBoton" class="bold-boton" onclick="cambiarBold()">…</button>
+    </div>
     <div id="autoBarra" class="auto-barra" hidden></div>
     <div class="tabs">
       <button class="tab-btn active" id="tab-orders-btn" onclick="showTab('orders')">Órdenes</button>
@@ -639,22 +649,31 @@
           hablarAnuncio(textoVoz);
           return;
         }
+        // Timbre fuerte: tres rondas de "ding-dong-ding" al volumen máximo (con compresor para que no distorsione).
         const ahora = ctx.currentTime;
-        const notas = [880, 1174.66];
-
-        notas.forEach((freq, idx) => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = "triangle";
-          osc.frequency.setValueAtTime(freq, ahora + idx * 0.14);
-          gain.gain.setValueAtTime(0.24, ahora + idx * 0.14);
-          gain.gain.exponentialRampToValueAtTime(0.001, ahora + idx * 0.14 + 0.18);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(ahora + idx * 0.14);
-          osc.stop(ahora + idx * 0.14 + 0.19);
-        });
-        setTimeout(() => hablarAnuncio(textoVoz), 360);
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -6; comp.ratio.value = 4;
+        const maestro = ctx.createGain(); maestro.gain.value = 1;
+        comp.connect(maestro); maestro.connect(ctx.destination);
+        const notas = [1318.51, 987.77, 1318.51];
+        for (let ronda = 0; ronda < 3; ronda++) {
+          notas.forEach((freq, idx) => {
+            const t = ahora + ronda * 0.8 + idx * 0.2;
+            [1, 2].forEach((armonico) => {
+              const osc = ctx.createOscillator();
+              const gain = ctx.createGain();
+              osc.type = armonico === 1 ? "square" : "sine";
+              osc.frequency.setValueAtTime(freq * armonico, t);
+              gain.gain.setValueAtTime(armonico === 1 ? 0.55 : 0.3, t);
+              gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+              osc.connect(gain);
+              gain.connect(comp);
+              osc.start(t);
+              osc.stop(t + 0.36);
+            });
+          });
+        }
+        setTimeout(() => hablarAnuncio(textoVoz), 2500);
       } catch (_) {
         hablarAnuncio(textoVoz);
       }
@@ -773,6 +792,33 @@
       document.getElementById('adminPanel').style.display = 'block';
       recargarTodo();
       iniciarMonitoreoOrdenes();
+      cargarBold();
+    }
+
+    // ---- Botón de Bold (el mismo estado que la app Admin) ----
+    let boldEncendido = false;
+    function pintarBold(d) {
+      const barra = document.getElementById('boldBarra');
+      if (!d || !d.disponible) { barra.hidden = true; return; }
+      boldEncendido = !!d.encendido;
+      barra.hidden = false;
+      barra.classList.toggle('on', boldEncendido);
+      document.getElementById('boldEstado').textContent = boldEncendido ? 'Bold: ENCENDIDO' : 'Bold: APAGADO';
+      document.getElementById('boldTexto').textContent = boldEncendido
+        ? 'Los clientes pagan con Bold y el pedido sale solo.'
+        : 'Los clientes pagan con comprobante y tú apruebas cada pedido.';
+      document.getElementById('boldBoton').textContent = boldEncendido ? 'Apagar Bold' : 'Encender Bold';
+    }
+    async function cargarBold() {
+      try { pintarBold(await adminGet('get_bold')); } catch (_) {}
+    }
+    async function cambiarBold() {
+      const nuevo = !boldEncendido;
+      if (!confirm(nuevo ? '¿Encender Bold? Los clientes pagarán en línea y los pedidos saldrán solos.' : '¿Apagar Bold? Los clientes pagarán con comprobante y tendrás que aprobar cada pedido.')) return;
+      const b = document.getElementById('boldBoton'); b.disabled = true;
+      try { const r = await adminPost({ action: 'bold_activo', activo: nuevo }); if (!r.success) throw new Error(r.error || 'error'); await cargarBold(); }
+      catch (e) { alert('No se pudo cambiar: ' + (e.message || e)); }
+      finally { b.disabled = false; }
     }
     async function login() {
       desbloquearAudioYVoz();
