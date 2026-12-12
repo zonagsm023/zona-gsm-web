@@ -290,11 +290,16 @@ const ADMIN_PUSH = "__admin__";
 
 // ---------- Pagos con Bold ----------
 const BOLD_API = "https://integrations.api.bold.co";
+const BOLD_RECARGO_OTROS = 1100;
+// Código de QR Bre-B en la API de Link de Pagos de Bold.
+// Verifícalo en tu cuenta con: GET https://integrations.api.bold.co/online/link/v1/payment_methods
+const BOLD_METODO_QR = "QR";
+const BOLD_METODOS_OTROS = ["CREDIT_CARD", "PSE", "BOTON_BANCOLOMBIA", "NEQUI"];
 let boldListo = false;
 async function prepararBold(env) {
   if (boldListo) return;
   for (const t of ["ordenes", "ordenes_esim", "ordenes_rentas"]) {
-    for (const col of ["bold_link TEXT", "bold_url TEXT", "bold_estado TEXT", "bold_pago TEXT", "bold_metodo TEXT"]) {
+    for (const col of ["bold_link TEXT", "bold_url TEXT", "bold_estado TEXT", "bold_pago TEXT", "bold_metodo TEXT", "bold_total REAL"]) {
       try { await env.DB.prepare("ALTER TABLE " + t + " ADD COLUMN " + col).run(); } catch (_) { /* ya existe */ }
     }
   }
@@ -303,6 +308,7 @@ async function prepararBold(env) {
     numero_orden TEXT, creado TEXT, entregado TEXT)`).run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_esim_inv ON esim_inventario (operador, estado)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS bold_eventos (id TEXT PRIMARY KEY, tipo TEXT, referencia TEXT, recibido TEXT)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS bold_pagos_aplicados (payment_id TEXT PRIMARY KEY, numero_orden TEXT NOT NULL, aplicado TEXT NOT NULL)").run();
   boldListo = true;
 }
 // ---------- Pedidos automáticos (los compra zona-gsm-server) ----------
@@ -981,7 +987,7 @@ async function atender(request, env, ctx, interno) {
     const VOLVER = { ORD: "https://registros.zonagsm.site/", ESIM: "https://esim.zonagsm.site/", RENT: "https://rentas.zonagsm.site/" };
 
     // Crea el link de pago de Bold del pedido. Bold devuelve al cliente a "volver" (solo páginas de zonagsm.site).
-    async function crearLinkBold(nro, precio, descripcion, volver) {
+    async function crearLinkBold(nro, montoCobrar, descripcion, volver, metodoElegido) {
       const pref = nro.split("-")[0];
       let destino = VOLVER[pref] || "https://zonagsm.site/";
       try {
@@ -990,11 +996,13 @@ async function atender(request, env, ctx, interno) {
       } catch (_) {}
       destino += "?pago=" + encodeURIComponent(nro);
       const desc = descripcion.replace(/https?:\/\/\S+/g, "").slice(0, 100);
+        const esOtros = str(metodoElegido).toUpperCase() === "OTROS";
       const r = await fetch(BOLD_API + "/online/link/v1", {
         method: "POST", headers: boldHeaders(),
         body: JSON.stringify({
           amount_type: "CLOSE",
-          amount: { currency: "COP", total_amount: Math.round(precio), tip_amount: 0 },
+          amount: { currency: "COP", total_amount: Math.round(montoCobrar), tip_amount: 0 },
+            payment_methods: esOtros ? BOLD_METODOS_OTROS : [BOLD_METODO_QR],
           reference: nro, description: desc.length >= 2 ? desc : "Pedido " + nro, callback_url: destino,
         }),
       });
@@ -1069,13 +1077,21 @@ async function atender(request, env, ctx, interno) {
         if (p.meta && p.meta.changes) enSegundoPlano(avisoTelegram("🧪 *Pago de PRUEBA aprobado* (" + (info.pasarela || "Bold") + ")\n*Orden N°:* " + nro + "\nEs plata de mentira: no se entregó ni se le compró nada al proveedor."));
         return await env.DB.prepare("SELECT * FROM " + sv.table + " WHERE numero_orden = ?").bind(nro).first();
       }
-      if (num(info.total) > 0 && num(info.total) + 1 < num(o.precio)) {
+      const esperado = num(o.bold_total) > 0 ? num(o.bold_total) : num(o.precio);
+    //  }
+      if (num(info.total) > 0 && num(info.total) + 1 < esperado) {
         await env.DB.prepare("UPDATE " + sv.table + " SET bold_estado = 'REVISAR' WHERE numero_orden = ?").bind(nro).run();
         await avisoTelegram("⚠️ *Pago " + (info.pasarela || "Bold") + " por revisar*\n\n*Orden N°:* " + nro + "\n" + (info.pasarela || "Bold") + " dice $" + num(info.total) + " pero el pedido es $" + num(o.precio) + ". No se entregó nada.");
         return o;
       }
+      const pagoId = str(info.pagoId);
+      if (pagoId) {
+        const idem = await env.DB.prepare("INSERT OR IGNORE INTO bold_pagos_aplicados (payment_id, numero_orden, aplicado) VALUES (?, ?, ?)")
+          .bind(pagoId, nro, new Date().toISOString()).run();
+        if (!idem.meta || !idem.meta.changes) return o; // payment_id ya procesado (idempotencia)
+      }
       const r = await env.DB.prepare("UPDATE " + sv.table + " SET pago = 'Pagado', bold_estado = 'APROBADO', bold_pago = ?, bold_metodo = ? WHERE numero_orden = ? AND COALESCE(bold_estado, '') <> 'APROBADO'")
-        .bind(str(info.pagoId) || null, str(info.metodo) || null, nro).run();
+        .bind(pagoId || null, str(info.metodo) || null, nro).run();
       if (!r.meta || !r.meta.changes) return o; // otro aviso ya lo confirmó
 
       await env.DB.prepare(`INSERT OR IGNORE INTO cuentas_movimientos
@@ -1242,12 +1258,16 @@ async function atender(request, env, ctx, interno) {
         // Aún no se avisa al admin ni se anota en Cuentas: eso pasa cuando Bold confirma el pago.
         const desc = (pref === "ORD" ? "No Registro " + str(data.operador)
           : pref === "ESIM" ? "E-SIM " + opEsim(data.operador) + " x" + cantidad
-          : "Renta " + str(data.tool) + " x" + cantidad) + " · " + numeroOrden;
+    //    const metodoBold = str(data.metodo_bold).toUpperCase() === "OTROS" ? "OTROS" : "QR";
+        : "Renta " + str(data.tool) + " x" + cantidad) + " · " + numeroOrden;
+        const metodoBold = str(data.metodo_bold).toUpperCase() === "OTROS" ? "OTROS" : "QR";
+        const recargoBold = metodoBold === "OTROS" ? BOLD_RECARGO_OTROS : 0;
+        const totalBold = precio + recargoBold;
         try {
-          const l = await crearLinkBold(numeroOrden, precio, desc, str(data.volver));
-          await env.DB.prepare("UPDATE " + sv.table + " SET bold_estado = 'PENDIENTE', bold_link = ?, bold_url = ? WHERE numero_orden = ?")
-            .bind(l.link, l.url, numeroOrden).run();
-          return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip, descuento, pago_url: l.url });
+          const l = await crearLinkBold(numeroOrden, totalBold, desc, str(data.volver), metodoBold);
+          await env.DB.prepare("UPDATE " + sv.table + " SET bold_estado = 'PENDIENTE', bold_link = ?, bold_url = ?, bold_total = ? WHERE numero_orden = ?")
+            .bind(l.link, l.url, totalBold, numeroOrden).run();
+          return json({ success: true, numero_orden: numeroOrden, pago, precio, total_bold: totalBold, recargo_bold: recargoBold, vip: esVip, descuento, pago_url: l.url });
         } catch (e) {
           console.error("Pago en línea:", e && e.message);
           await env.DB.prepare("DELETE FROM " + sv.table + " WHERE numero_orden = ?").bind(numeroOrden).run();
