@@ -4,7 +4,6 @@
 (function () {
   "use strict";
   var WORKER = "https://telegram-zonagsm.zonagsm023.workers.dev";
-  var RECARGO_OTROS = 1100;
   var cacheDisp = {};
 
   function leerSesion() {
@@ -76,7 +75,7 @@
     return o.total ? o.total() : 0;
   }
 
-  // Cambia el formulario: quita datos de Nequi y captura, reemplaza el botón directo por el selector previo de pago.
+  // Cambia el formulario: quita datos de Nequi y captura, pone el cuadro de pago en línea.
   function prepararFormulario(o) {
     ultimoO = o;
     var caja = o.form.querySelector(".zgb-caja");
@@ -86,41 +85,21 @@
       o.submitBtn.parentNode.insertBefore(caja, o.submitBtn);
       var pie = document.createElement("div");
       pie.className = "zgb-pie";
-      pie.textContent = "🔒 Pago seguro con Bold";
+      pie.textContent = "Pago seguro con Bold";
       o.submitBtn.parentNode.insertBefore(pie, o.submitBtn.nextSibling);
       o.submitBtn.addEventListener("click", function () { delete o.form.dataset.zgbDespues; });
-      caja.addEventListener("click", function (ev) {
-        var btn = ev.target && ev.target.closest ? ev.target.closest("[data-zgb-elegir]") : null;
-        if (!btn) return;
-        delete o.form.dataset.zgbDespues;
-        o.form.dataset.zgbMetodo = btn.getAttribute("data-zgb-elegir") === "OTROS" ? "OTROS" : "QR";
-        if (o.form.requestSubmit) o.form.requestSubmit(); else o.form.dispatchEvent(new Event("submit", { cancelable: true }));
-      });
     }
     var ahora = info && info.ahora ? info.ahora : 0;
     var cli = info && info.cliente;
     var falta = cli && !Number(cli.is_vip) && cli.vip_meta ? Math.max(0, Number(cli.vip_meta) - Number(cli.servicios || 0)) : 0;
     caja.innerHTML = (ahora ? '<div class="zgb-desc">💡 Si pagas de una vez tienes <b>' + ahora + " % de descuento</b>.</div>" : "") +
-      '<div class="zgb-sel-hdr">Elige cómo deseas pagar</div>' +
-      '<div class="zgb-opt-qr">' +
-        '<span class="zgb-badge-qr">RECOMENDADO · SIN RECARGO</span>' +
-        '<div class="zgb-opt-t">Pagar con QR Bre-B</div>' +
-        '<div class="zgb-opt-d">Escanea o sube el QR desde Nequi, Bancolombia, Daviplata o cualquier banco. Confirmación inmediata.</div>' +
-        '<div class="zgb-opt-p" data-zgb-p-qr></div>' +
-        '<button type="button" class="zgb-cta-qr" data-zgb-elegir="QR">Generar QR de pago →</button>' +
-      '</div>' +
-      '<button type="button" class="zgb-opt-otros" data-zgb-elegir="OTROS">' +
-        '<span class="zgb-opt-otros-l">' +
-          '<span class="zgb-opt-otros-t">Tarjeta, PSE, Nequi o Bancolombia</span>' +
-          '<span class="zgb-opt-otros-s">Pago tradicional por pasarela Bold</span>' +
-        '</span>' +
-        '<span class="zgb-opt-otros-r">' +
-          '<span class="zgb-opt-otros-p" data-zgb-p-otros></span>' +
-          '<span class="zgb-badge-otros">+$1.100 comisión</span>' +
-        '</span>' +
-      '</button>' +
+      '<div class="zgb-caja-t">💳 Pagas en línea, seguro y al instante:</div>' +
+      '<div class="zgb-chips"><span>Nequi</span><span>PSE</span><span>Bancolombia</span><span>Bre-B</span><span>Tarjeta</span></div>' +
+      '<div class="zgb-caja-n">No tienes que enviar captura: apenas pagues, tu pedido queda confirmado' +
+      (o.esim ? " y tu eSIM sale sola." : ".") + "</div>" +
       (falta ? '<div class="zgb-meta">🎯 Te faltan <b>' + falta + (falta === 1 ? " servicio" : " servicios") + "</b> para ser VIP.</div>" : "");
 
+    // Segundo botón: enviar el pedido y pagar después (solo si el Worker lo permite para este cliente)
     var otro = o.form.querySelector(".zgb-despues");
     if (info && info.despues !== null && info.despues !== undefined) {
       if (!otro) {
@@ -139,10 +118,6 @@
     } else if (otro) otro.style.display = "none";
 
     o.ocultar.forEach(function (el) { if (el && el.dataset.zgbDisplay === undefined) { el.dataset.zgbDisplay = el.style.display; el.style.display = "none"; } });
-    if (o.submitBtn.dataset.zgbBtnDisplay === undefined) {
-      o.submitBtn.dataset.zgbBtnDisplay = o.submitBtn.style.display;
-      o.submitBtn.style.display = "none";
-    }
     caja.style.display = "";
     var pie2 = o.form.querySelector(".zgb-pie");
     if (pie2) pie2.style.display = "";
@@ -156,22 +131,14 @@
     if (pie) pie.style.display = "none";
     if (otro) otro.style.display = "none";
     o.ocultar.forEach(function (el) { if (el && el.dataset.zgbDisplay !== undefined) { el.style.display = el.dataset.zgbDisplay; delete el.dataset.zgbDisplay; } });
-    if (o.submitBtn.dataset.zgbBtnDisplay !== undefined) {
-      o.submitBtn.style.display = o.submitBtn.dataset.zgbBtnDisplay;
-      delete o.submitBtn.dataset.zgbBtnDisplay;
-    }
     if (o.submitBtn.dataset.zgbTexto) o.submitBtn.textContent = o.submitBtn.dataset.zgbTexto;
     o.form.dataset.zgbActivo = "";
     delete o.form.dataset.zgbDespues;
-    delete o.form.dataset.zgbMetodo;
   }
   function actualizarBoton(o) {
     if (o.form.dataset.zgbActivo !== "1") return;
     var t = precioCon(o, info && info.ahora);
-    var pQr = o.form.querySelector("[data-zgb-p-qr]");
-    var pOtros = o.form.querySelector("[data-zgb-p-otros]");
-    if (pQr) pQr.textContent = t > 0 ? cop(t) + " COP" : "";
-    if (pOtros) pOtros.textContent = t > 0 ? cop(t + RECARGO_OTROS) + " COP" : "";
+    o.submitBtn.textContent = t > 0 ? "🔒 Pagar ahora " + cop(t) : "🔒 Pagar ahora";
     var otro = o.form.querySelector(".zgb-despues");
     if (otro && info && info.despues !== null && info.despues !== undefined) {
       var t2 = precioCon(o, info.despues);
@@ -228,7 +195,6 @@
   // Crea el pedido con pago Bold y lleva al cliente a la pantalla de pago.
   function pagar(datos) {
     datos.metodo_pago = "bold";
-    datos.metodo_bold = (ultimoO && ultimoO.form && ultimoO.form.dataset.zgbMetodo === "OTROS") ? "OTROS" : "QR";
     datos.volver = location.origin + location.pathname;
     delete datos.comprobanteBase64;
     return fetch(WORKER, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) })
@@ -255,23 +221,9 @@
     ".zgv-lista{display:flex;flex-direction:column;gap:9px;margin:16px 0 14px;text-align:left}.zgv-lista>div{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #fde68a;border-radius:12px;padding:9px 11px;font-size:13.5px;color:#334155}" +
     ".zgv-lista span{font-size:22px}.zgv-grupo{display:block;padding:11px;border-radius:12px;background:#075e54;color:#fff;font-weight:800;text-decoration:none;font-size:14px;margin-bottom:8px}" +
     ".zgv-ok{width:100%;padding:13px;border:0;border-radius:12px;background:#c81d4e;color:#fff;font-size:16px;font-weight:900;cursor:pointer}" +
-    ".zgb-caja{display:flex;flex-direction:column;gap:12px;margin-bottom:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}" +
-    ".zgb-sel-hdr{font-size:13px;font-weight:800;color:#1e293b;text-align:center;letter-spacing:-.01em}" +
-    ".zgb-opt-qr{background:#fff;border:2px solid #1E3A5F;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:8px;text-align:left;box-shadow:0 4px 14px rgba(30,58,95,.08)}" +
-    ".zgb-badge-qr{align-self:flex-start;background:#DCFCE7;color:#166534;font-size:11px;font-weight:800;letter-spacing:.03em;padding:4px 10px;border-radius:999px;line-height:1.2}" +
-    ".zgb-opt-t{font-size:18px;font-weight:900;color:#0f172a;line-height:1.25;margin-top:2px}" +
-    ".zgb-opt-d{font-size:13px;color:#475569;line-height:1.45}" +
-    ".zgb-opt-p{font-size:24px;font-weight:900;color:#0f172a;font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin:4px 0 2px}" +
-    ".zgb-cta-qr{width:100%;padding:13px 16px;border:0;border-radius:11px;background:#1E3A5F;color:#fff;font-size:15px;font-weight:800;cursor:pointer;min-height:48px;transition:background .15s ease,transform .1s ease}" +
-    ".zgb-cta-qr:hover{background:#162d4a}.zgb-cta-qr:active{transform:scale(.99)}" +
-    ".zgb-opt-otros{width:100%;background:#fff;border:1px solid #cbd5e1;border-radius:12px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;cursor:pointer;transition:border-color .15s ease,background .15s ease;box-sizing:border-box}" +
-    ".zgb-opt-otros:hover{border-color:#1E3A5F;background:#f8fafc}" +
-    ".zgb-opt-otros-l{display:flex;flex-direction:column;gap:2px;min-width:0}" +
-    ".zgb-opt-otros-t{font-size:13.5px;font-weight:800;color:#0f172a;line-height:1.3}" +
-    ".zgb-opt-otros-s{font-size:11.5px;color:#64748b;line-height:1.3}" +
-    ".zgb-opt-otros-r{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0}" +
-    ".zgb-opt-otros-p{font-size:14.5px;font-weight:900;color:#0f172a;font-variant-numeric:tabular-nums;white-space:nowrap}" +
-    ".zgb-badge-otros{background:#FEF3C7;color:#B45309;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;font-variant-numeric:tabular-nums;white-space:nowrap}" +
+    ".zgb-caja{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px}" +
+    ".zgb-caja-t{font-size:12px;font-weight:800;color:#0f172a}.zgb-chips{display:flex;flex-wrap:wrap;gap:6px}" +
+    ".zgb-chips span{background:#f1f5f9;border:1px solid #e2e8f0;border-radius:8px;padding:5px 9px;font-size:11.5px;font-weight:800;color:#334155}" +
     ".zgb-hist{margin-top:5px;font-size:11.5px;font-weight:800;color:#b45309;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:5px 8px}" +
     ".zgb-hist a{color:#c81d4e;text-decoration:underline}.zgb-hist-no{color:#b91c1c;background:#fef2f2;border-color:#fecaca}" +
     ".zgb-hist-ok{color:#047857;background:#ecfdf5;border-color:#a7f3d0}" +
