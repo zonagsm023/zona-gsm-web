@@ -687,6 +687,28 @@ async function enviarPush(env, celular, datos) {
   return enviados;
 }
 
+// Avisos de las apps de zona-gsm-server (ZG Server Admin y Zona GSM Server): él arma el aviso y aquí solo se entrega.
+// Devuelve un estado por teléfono: 200 entregado, 404 ya no existe, otro = falló.
+async function pushServer(env, envios) {
+  if (!env.FCM_SERVICE_ACCOUNT) return envios.map(() => 503);
+  const acceso = await accesoFcm(env);
+  return Promise.all(envios.map(async ({ token, datos }) => {
+    try {
+      const data = {};
+      for (const [k, v] of Object.entries(datos || {})) data[k] = String(v == null ? "" : v);
+      const r = await fetch("https://fcm.googleapis.com/v1/projects/" + acceso.proyecto + "/messages:send", {
+        method: "POST", headers: { "Authorization": "Bearer " + acceso.token, "Content-Type": "application/json" },
+        body: JSON.stringify({ message: { token: String(token), data, android: { priority: "HIGH", ttl: "86400s" } } }),
+      });
+      if (r.ok) return 200;
+      const t = await r.text();
+      if (r.status === 404 || /UNREGISTERED/.test(t)) return 404;
+      console.error("FCM server", r.status, t.slice(0, 300));
+      return r.status;
+    } catch (e) { console.error("FCM server", e.message); return 0; }
+  }));
+}
+
 // Puerta privada: solo entra zona-gsm-server por su conexión interna de Cloudflare.
 export class Interno extends WorkerEntrypoint {
   fetch(request) { return atender(request, this.env, this.ctx, true); }
@@ -1676,6 +1698,7 @@ async function atender(request, env, ctx, interno) {
 
         // zona-gsm-server avisa: pedido entregado, o algo que debe ver el admin
         if (interno) {
+          if (action === "push_server") return json({ success: true, estados: await pushServer(env, (Array.isArray(data.envios) ? data.envios : []).slice(0, 20)) });
           if (action !== "auto_aviso") return json({ success: false, error: "Acción no válida" }, 400);
           const nro = str(data.numero_orden), pref = nro.split("-")[0], sv = SERVICES[pref];
           if (!sv) return json({ success: false, error: "Pedido no válido" }, 400);
