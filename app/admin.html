@@ -5,7 +5,7 @@
 <script>
 fetch('/app/admin-version.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
   var b = document.getElementById('b');
-  b.href = d.url; b.hidden = false; document.getElementById('t').textContent = 'Versión ' + d.version + '. La descarga empieza sola; si no, toca el botón.';
-  location.href = d.url;
+  b.href = '/app/admin-descargar'; b.hidden = false; document.getElementById('t').textContent = 'Versión ' + d.version + '. La descarga empieza sola; si no, toca el botón.';
+  location.href = '/app/admin-descargar';
 }).catch(function () { document.getElementById('t').textContent = 'No se pudo buscar la app. Recarga la página.'; });
 </script></body></html>
