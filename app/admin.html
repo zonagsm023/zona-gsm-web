@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>ZG Admin para Android</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#14213d;color:#fff;font:16px/1.5 system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}a{display:inline-flex;align-items:center;gap:8px;margin-top:16px;padding:13px 20px;border:1.5px solid #3ddc84;border-radius:8px;color:#3ddc84;font-weight:700;text-decoration:none}a[hidden]{display:none}</style></head>
+<body><main><h1>ZG Admin</h1><p id="t">Buscando la última versión…</p><a id="b" hidden><svg width="24" height="24" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 8.6h11.6v8.2c0 .7-.5 1.2-1.2 1.2h-1v2.7a1.2 1.2 0 0 1-2.4 0V18h-2.4v2.7a1.2 1.2 0 0 1-2.4 0V18h-1c-.7 0-1.2-.5-1.2-1.2zM4 8.5c.7 0 1.2.5 1.2 1.200v4.800a1.200 1.200 0 0 1-2.400 0V9.700c0-.7.5-1.200 1.200-1.200zm16 0c.7 0 1.200.5 1.200 1.200v4.800a1.200 1.200 0 0 1-2.400 0V9.700c0-.7.5-1.200 1.200-1.200zM15.400 4.100l1.100-1.600a.3.3 0 0 0-.5-.3l-1.200 1.700a7 7 0 0 0-5.600 0L8 2.200a.3.3 0 0 0-.5.3l1.100 1.600C7.100 4.900 6.200 6.300 6.200 7.900h11.600c0-1.600-.9-3-2.400-3.800zM9.500 6.500a.6.6 0 1 1 0-1.200.6.6 0 0 1 0 1.200zm5 0a.6.6 0 1 1 0-1.200.6.6 0 0 1 0 1.200z"/></svg>Descargar para Android</a></main>
+<script>
+fetch('/app/admin-version.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+  var b = document.getElementById('b');
+  b.href = d.url; b.hidden = false; document.getElementById('t').textContent = 'Versión ' + d.version + '. La descarga empieza sola; si no, toca el botón.';
+  location.href = d.url;
+}).catch(function () { document.getElementById('t').textContent = 'No se pudo buscar la app. Recarga la página.'; });
+</script></body></html>

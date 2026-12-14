@@ -17,13 +17,16 @@
     .top-nav { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; margin-bottom: 22px; }
     .nav-pill { padding: 6px 11px; border-radius: 999px; font-size: 11px; font-weight: 700; text-decoration: none; color: rgba(255, 255, 255, 0.92); background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.25); }
     .nav-pill:hover { background: rgba(255, 255, 255, 0.26); }
-    .nav-pill.app-pill { background: #ffd54a; color: #5a1020; border-color: #ffd54a; display: inline-flex; align-items: center; gap: 4px; }
+    .nav-pill.app-pill { background: #14213d; color: #3ddc84; border-color: #3ddc84; display: inline-flex; align-items: center; gap: 5px; }
     .logo { width: 78px; height: 78px; border-radius: 22px; background: #ffffff; margin: 0 auto 14px; display: flex; align-items: center; justify-content: center; overflow: hidden; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2); }
     .logo img { width: 100%; height: 100%; object-fit: contain; }
     h1 { font-size: 27px; font-weight: 800; line-height: 1.15; letter-spacing: -0.3px; }
     .lead { font-size: 14.5px; line-height: 1.5; opacity: 0.93; margin: 10px auto 0; max-width: 360px; }
-    .btn-hero { margin-top: 20px; background: #ffffff; color: #c81d4e; text-decoration: none; border-radius: 14px; padding: 14px 24px; font-size: 16px; font-weight: 800; display: inline-flex; align-items: center; gap: 10px; min-height: 50px; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18); }
-    .btn-hero:hover { transform: translateY(-1px); }
+    .btn-hero { margin-top: 20px; background: #14213d; color: #3ddc84; border: 1.5px solid #3ddc84; text-decoration: none; border-radius: 14px; padding: 14px 24px; font-size: 16px; font-weight: 800; display: inline-flex; align-items: center; gap: 10px; min-height: 50px; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18); }
+    .btn-hero:hover { background: #3ddc84; color: #0b2417; }
+    /* En computador: QR para bajarla en el celular. */
+    .qr { display: none; margin: 20px auto 0; width: 196px; background: #ffffff; border-radius: 18px; padding: 8px 8px 12px; color: #0f172a; font-size: 12.5px; font-weight: 700; line-height: 1.35; } .qr img { display: block; width: 180px; height: 180px; }
+    @media (hover: hover) and (pointer: fine) and (min-width: 700px) { .qr { display: block; } }
     .meta { font-size: 12px; opacity: 0.88; margin-top: 10px; }
     .section-title { font-size: 12px; font-weight: 800; letter-spacing: 1px; color: #64748b; text-align: center; margin: 26px 0 12px; }
     .shots { display: flex; gap: 14px; overflow-x: auto; padding: 4px 20px 12px; scroll-snap-type: x mandatory; scrollbar-width: none; }
@@ -40,8 +43,8 @@
     .install { margin: 22px 16px 0; background: #ffffff; border-radius: 20px; padding: 18px; border: 2px solid #f3c6d3; display: flex; flex-direction: column; gap: 12px; }
     .install h2 { font-size: 17px; font-weight: 800; color: #0f172a; }
     .install ol { padding-left: 20px; font-size: 13.5px; color: #334155; line-height: 1.55; display: flex; flex-direction: column; gap: 4px; }
-    .btn-main { background: #c81d4e; color: #ffffff; text-decoration: none; border-radius: 14px; padding: 14px; font-size: 16px; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 50px; }
-    .btn-main:hover { background: #a8173f; }
+    .btn-main { background: #14213d; color: #3ddc84; border: 1.5px solid #3ddc84; text-decoration: none; border-radius: 14px; padding: 14px; font-size: 16px; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 50px; }
+    .btn-main:hover { background: #3ddc84; color: #0b2417; }
     .small { font-size: 12px; color: #64748b; line-height: 1.45; }
     .back { display: block; text-align: center; margin-top: 22px; font-size: 13px; font-weight: 700; color: #c81d4e; text-decoration: none; }
   </style>
@@ -54,16 +57,17 @@
         <a class="nav-pill" href="https://registros.zonagsm.site/">No Registros</a>
         <a class="nav-pill" href="https://esim.zonagsm.site/">E-SIM</a>
         <a class="nav-pill" href="https://rentas.zonagsm.site/">Renta de Tool</a>
-        <a class="nav-pill app-pill" href="https://zonagsm.site/app/" aria-current="page"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>App</a>
+        <a class="nav-pill app-pill" href="https://zonagsm.site/app/" aria-current="page"><svg width="14" height="14" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 8.6h11.6v8.2c0 .7-.5 1.2-1.2 1.2h-1v2.7a1.2 1.2 0 0 1-2.4 0V18h-2.4v2.7a1.2 1.2 0 0 1-2.4 0V18h-1c-.7 0-1.2-.5-1.2-1.2zM4 8.5c.7 0 1.2.5 1.2 1.200v4.800a1.200 1.200 0 0 1-2.400 0V9.700c0-.7.5-1.200 1.200-1.200zm16 0c.7 0 1.200.5 1.200 1.200v4.800a1.200 1.200 0 0 1-2.400 0V9.700c0-.7.5-1.200 1.200-1.200zM15.400 4.100l1.100-1.600a.3.3 0 0 0-.5-.3l-1.200 1.700a7 7 0 0 0-5.600 0L8 2.200a.3.3 0 0 0-.5.3l1.100 1.600C7.100 4.900 6.200 6.300 6.200 7.900h11.600c0-1.600-.9-3-2.400-3.800zM9.500 6.500a.6.6 0 1 1 0-1.200.6.6 0 0 1 0 1.200zm5 0a.6.6 0 1 1 0-1.200.6.6 0 0 1 0 1.200z"/></svg>App Android</a>
       </nav>
       <div class="logo"><img src="/logo_favicon.jpg?v=4" alt="Zona GSM"></div>
       <h1>Descarga la app y simplifica tus servicios</h1>
       <p class="lead">Pide No Registros, eSIM y rentas desde tu celular, sigue cada pedido y recibe avisos al instante.</p>
       <a class="btn-hero" href="https://zonagsm.site/app/descargar" data-app-link>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+        <svg width="24" height="24" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 8.6h11.6v8.2c0 .7-.5 1.2-1.2 1.2h-1v2.7a1.2 1.2 0 0 1-2.4 0V18h-2.4v2.7a1.2 1.2 0 0 1-2.4 0V18h-1c-.7 0-1.2-.5-1.2-1.2zM4 8.5c.7 0 1.2.5 1.2 1.200v4.800a1.200 1.200 0 0 1-2.400 0V9.700c0-.7.5-1.200 1.200-1.200zm16 0c.7 0 1.200.5 1.200 1.200v4.800a1.200 1.200 0 0 1-2.400 0V9.700c0-.7.5-1.200 1.200-1.200zM15.400 4.100l1.100-1.600a.3.3 0 0 0-.5-.3l-1.200 1.700a7 7 0 0 0-5.600 0L8 2.200a.3.3 0 0 0-.5.3l1.100 1.600C7.100 4.900 6.200 6.300 6.200 7.900h11.600c0-1.600-.9-3-2.400-3.800zM9.500 6.500a.6.6 0 1 1 0-1.200.6.6 0 0 1 0 1.200zm5 0a.6.6 0 1 1 0-1.200.6.6 0 0 1 0 1.200z"/></svg>
         Descargar para Android
       </a>
       <div class="meta" data-app-version>Android · Gratis</div>
+      <div class="qr"><img src="img/qr-app.svg" width="180" height="180" alt="Código QR para descargar la app">Escanéalo con la cámara de tu celular Android</div>
     </section>
 
     <div class="section-title">ASÍ SE VE LA APP</div>
@@ -108,7 +112,7 @@
         <li>Toca <b>Instalar</b> y entra con tu WhatsApp y PIN.</li>
       </ol>
       <a class="btn-main" href="https://zonagsm.site/app/descargar" data-app-link>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+        <svg width="24" height="24" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 8.6h11.6v8.2c0 .7-.5 1.2-1.2 1.2h-1v2.7a1.2 1.2 0 0 1-2.4 0V18h-2.4v2.7a1.2 1.2 0 0 1-2.4 0V18h-1c-.7 0-1.2-.5-1.2-1.2zM4 8.5c.7 0 1.2.5 1.2 1.200v4.800a1.200 1.200 0 0 1-2.400 0V9.700c0-.7.5-1.200 1.200-1.200zm16 0c.7 0 1.200.5 1.200 1.200v4.800a1.200 1.200 0 0 1-2.400 0V9.700c0-.7.5-1.200 1.200-1.200zM15.400 4.100l1.100-1.600a.3.3 0 0 0-.5-.3l-1.200 1.700a7 7 0 0 0-5.600 0L8 2.200a.3.3 0 0 0-.5.3l1.100 1.600C7.100 4.900 6.200 6.300 6.200 7.900h11.600c0-1.600-.9-3-2.400-3.800zM9.500 6.500a.6.6 0 1 1 0-1.200.6.6 0 0 1 0 1.200zm5 0a.6.6 0 1 1 0-1.200.6.6 0 0 1 0 1.200z"/></svg>
         Descargar para Android
       </a>
       <p class="small">Solo para Android. Es la app oficial de Zona GSM y usa la misma cuenta de la web.</p>

@@ -23,6 +23,11 @@
     @keyframes pulseLive { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(1.2); } }
     .btn-refresh { padding: 8px 14px; background: #0f172a; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 12px; }
 
+    .androide { display: inline-flex; align-items: center; gap: 7px; padding: 6px 13px; background: #14213d; border: 1.5px solid #3ddc84; border-radius: 8px; color: #3ddc84; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; } .androide:hover { background: #3ddc84; color: #0b2417; }
+    body.socio .androide, .androide[hidden] { display: none; }
+    .header-botones { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    #appVentana { border: 0; border-radius: 14px; padding: 24px; max-width: 360px; text-align: center; color: #0f172a; } #appVentana::backdrop { background: rgba(15, 23, 42, .6); } #appVentana img { display: block; width: 220px; height: 220px; margin: 8px auto; } #appVentana p { font-size: 14px; margin: 8px 0; } #appVentana .btn-refresh { margin-top: 14px; }
+
     .tabs { display: flex; gap: 5px; margin-bottom: 10px; border-bottom: 2px solid #cbd5e1; flex-wrap: wrap; }
     .tab-btn { padding: 8px 16px; background: #f1f5f9; border: 1px solid #cbd5e1; border-bottom: none; border-radius: 6px 6px 0 0; font-size: 13px; font-weight: 700; color: #475569; cursor: pointer; }
     .tab-btn.active { background: white; color: #c81d4e; border-top: 3px solid #c81d4e; border-bottom: 2px solid white; margin-bottom: -2px; }
@@ -205,7 +210,18 @@
         <h1>Zona GSM Admin</h1>
         <span class="live-badge"><span class="live-dot"></span>En vivo</span>
       </div>
-      <button class="btn-refresh" onclick="recargarTodo()">🔄 Actualizar Datos</button>
+      <div class="header-botones">
+        <a id="appAndroid" class="androide" href="https://zonagsm.site/app/admin.html" onclick="return abrirApp()"><svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 8.6h11.6v8.2c0 .7-.5 1.2-1.2 1.2h-1v2.7a1.2 1.2 0 0 1-2.4 0V18h-2.4v2.7a1.2 1.2 0 0 1-2.4 0V18h-1c-.7 0-1.2-.5-1.2-1.2zM4 8.5c.7 0 1.2.5 1.2 1.200v4.800a1.200 1.200 0 0 1-2.400 0V9.700c0-.7.5-1.200 1.200-1.200zm16 0c.7 0 1.200.5 1.200 1.200v4.800a1.200 1.200 0 0 1-2.400 0V9.700c0-.7.5-1.200 1.200-1.200zM15.400 4.100l1.100-1.600a.3.3 0 0 0-.5-.3l-1.200 1.700a7 7 0 0 0-5.600 0L8 2.200a.3.3 0 0 0-.5.3l1.100 1.600C7.100 4.900 6.200 6.300 6.200 7.900h11.600c0-1.600-.9-3-2.400-3.800zM9.500 6.500a.6.6 0 1 1 0-1.200.6.6 0 0 1 0 1.200zm5 0a.6.6 0 1 1 0-1.200.6.6 0 0 1 0 1.200z"/></svg>App Android</a>
+        <button class="btn-refresh" onclick="recargarTodo()">🔄 Actualizar Datos</button>
+      </div>
+      <dialog id="appVentana">
+        <h2 style="margin:0;">App ZG Admin</h2>
+        <p>Escanea este código con la cámara de tu celular Android y la app se descarga ahí.</p>
+        <img src="https://zonagsm.site/app/img/qr-admin.svg" width="220" height="220" alt="Código QR para descargar la app ZG Admin">
+        <p>Al abrir el archivo, si Android pregunta, acepta instalar desde esta fuente.</p>
+        <a class="androide" href="https://zonagsm.site/app/admin.html" target="_blank" rel="noopener"><svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 8.6h11.6v8.2c0 .7-.5 1.2-1.2 1.2h-1v2.7a1.2 1.2 0 0 1-2.4 0V18h-2.4v2.7a1.2 1.2 0 0 1-2.4 0V18h-1c-.7 0-1.2-.5-1.2-1.2zM4 8.5c.7 0 1.2.5 1.2 1.200v4.800a1.200 1.200 0 0 1-2.400 0V9.700c0-.7.5-1.200 1.200-1.200zm16 0c.7 0 1.200.5 1.200 1.200v4.800a1.200 1.200 0 0 1-2.400 0V9.700c0-.7.5-1.200 1.200-1.200zM15.400 4.100l1.100-1.600a.3.3 0 0 0-.5-.3l-1.200 1.700a7 7 0 0 0-5.600 0L8 2.200a.3.3 0 0 0-.5.3l1.100 1.600C7.100 4.900 6.200 6.300 6.200 7.900h11.600c0-1.600-.9-3-2.400-3.800zM9.500 6.500a.6.6 0 1 1 0-1.200.6.6 0 0 1 0 1.200zm5 0a.6.6 0 1 1 0-1.200.6.6 0 0 1 0 1.200z"/></svg>Descargar para Android</a>
+        <div><button type="button" class="btn-refresh" onclick="document.getElementById('appVentana').close()">Cerrar</button></div>
+      </dialog>
     </div>
 
     <div id="boldBarra" class="bold-barra" hidden>
@@ -851,6 +867,13 @@
     // Un socio llega desde zonagsmserver.com con su pase en la dirección: se guarda solo en esta pestaña y se borra de la barra.
     const pase = /^#pase=(s_[0-9a-f]{64})$/.exec(location.hash);
     if (pase) { sessionStorage.setItem('zg_socio', pase[1]); history.replaceState(null, '', location.pathname); }
+    // App Android: en un Android abre la descarga; en computador muestra el QR; en iPhone no sale.
+    document.getElementById('appAndroid').hidden = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    function abrirApp() {
+      if (/android/i.test(navigator.userAgent)) return true;
+      document.getElementById('appVentana').showModal();
+      return false;
+    }
     function modoSocio(d) {
       if (d.rol !== 'SOCIO') return;
       document.body.classList.add('socio');
