@@ -106,15 +106,6 @@
     .nav-pill.iphone-pill { background: #0b0f19; color: #ffffff; border-color: #0b0f19; } .nav-pill.iphone-pill:hover { background: #1e293b; }
     .nav-pill.app-pill { background: #14213d; color: #3ddc84; border-color: #3ddc84; display: inline-flex; align-items: center; gap: 5px; }
     .nav-pill.app-pill:hover { background: #3ddc84; color: #0b2417; }
-    .app-card { background: #ffffff; border-radius: 20px; padding: 16px 18px; margin: 0 4px 24px; border: 2px solid #f3c6d3; box-shadow: 0 4px 18px rgba(138, 15, 51, 0.10); text-align: left; display: flex; flex-direction: column; gap: 12px; }
-    .app-card-top { display: flex; align-items: center; gap: 14px; }
-    .app-card-icon { width: 52px; height: 52px; border-radius: 16px; background: #14213d; color: #3ddc84; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-    .app-card-title { font-size: 16px; font-weight: 800; color: #0f172a; }
-    .app-card-sub { font-size: 12.5px; font-weight: 600; color: #475569; margin-top: 1px; }
-    .app-card-text { font-size: 13.5px; color: #334155; line-height: 1.45; }
-    .app-card-btn { background: #14213d; color: #3ddc84; border: 1.5px solid #3ddc84; text-decoration: none; border-radius: 14px; padding: 13px; font-size: 15px; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; }
-    .app-card-btn:hover { background: #3ddc84; color: #0b2417; }
-    .app-card-nota { font-size: 11.5px; color: #64748b; line-height: 1.4; }
     .app-strip { display: flex; align-items: center; gap: 12px; background: #ffffff; border-radius: 16px; padding: 11px 14px; margin: 0 4px 22px; border: 1.5px solid #f3c6d3; text-decoration: none; text-align: left; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05); }
     .app-strip-icon { width: 40px; height: 40px; border-radius: 12px; background: #14213d; color: #3ddc84; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .app-strip-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -186,18 +177,6 @@
         </button>
       </div>
 
-      <div class="app-card" data-app-descarga hidden>
-        <div class="app-card-top">
-          <div class="app-card-icon"><svg width="32" height="32" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 8.6h11.6v8.2c0 .7-.5 1.2-1.2 1.2h-1v2.7a1.2 1.2 0 0 1-2.4 0V18h-2.4v2.7a1.2 1.2 0 0 1-2.4 0V18h-1c-.7 0-1.2-.5-1.2-1.2zM4 8.5c.7 0 1.2.5 1.2 1.200v4.800a1.200 1.200 0 0 1-2.400 0V9.700c0-.7.5-1.200 1.200-1.200zm16 0c.7 0 1.200.5 1.200 1.200v4.800a1.200 1.200 0 0 1-2.400 0V9.700c0-.7.5-1.200 1.200-1.200zM15.400 4.100l1.100-1.600a.3.3 0 0 0-.5-.3l-1.200 1.700a7 7 0 0 0-5.600 0L8 2.200a.3.3 0 0 0-.5.3l1.100 1.600C7.100 4.900 6.200 6.300 6.200 7.900h11.600c0-1.600-.9-3-2.400-3.800zM9.500 6.500a.6.6 0 1 1 0-1.200.6.6 0 0 1 0 1.200zm5 0a.6.6 0 1 1 0-1.200.6.6 0 0 1 0 1.200z"/></svg></div>
-          <div>
-            <div class="app-card-title">App Zona GSM</div>
-            <div class="app-card-sub" data-app-version>Android</div>
-          </div>
-        </div>
-        <div class="app-card-text">Pide tus servicios, sigue tus pedidos y recibe avisos al instante desde el celular. Se actualiza sola, sin Play Store.</div>
-        <a class="app-card-btn" href="https://zonagsm.site/app/descargar" data-app-link><svg width="24" height="24" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 8.6h11.6v8.2c0 .7-.5 1.2-1.2 1.2h-1v2.7a1.2 1.2 0 0 1-2.4 0V18h-2.4v2.7a1.2 1.2 0 0 1-2.4 0V18h-1c-.7 0-1.2-.5-1.2-1.2zM4 8.5c.7 0 1.2.5 1.2 1.200v4.800a1.200 1.200 0 0 1-2.400 0V9.700c0-.7.5-1.200 1.200-1.200zm16 0c.7 0 1.200.5 1.200 1.200v4.800a1.200 1.200 0 0 1-2.400 0V9.700c0-.7.5-1.200 1.200-1.200zM15.400 4.100l1.100-1.600a.3.3 0 0 0-.5-.3l-1.200 1.700a7 7 0 0 0-5.600 0L8 2.200a.3.3 0 0 0-.5.3l1.100 1.600C7.100 4.900 6.200 6.300 6.200 7.900h11.600c0-1.600-.9-3-2.400-3.800zM9.500 6.500a.6.6 0 1 1 0-1.200.6.6 0 0 1 0 1.200zm5 0a.6.6 0 1 1 0-1.200.6.6 0 0 1 0 1.200z"/></svg>Descargar para Android</a>
-        <div class="app-card-nota">Al instalar, Android pedirá permitir "instalar apps desconocidas" una sola vez. Es normal en apps fuera de Play Store.</div>
-      </div>
 
       <div class="section-title">NUESTROS SERVICIOS Y PLATAFORMAS</div>
 
