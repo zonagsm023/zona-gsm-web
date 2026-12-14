@@ -1,6 +1,9 @@
 // Zona GSM — Worker v4.2 (seguro)
 //
 // v4.2:
+//  - Socios inversionistas: entran con un pase de zonagsmserver.com, con permisos limitados, tope diario e historial.
+//
+// v4.2:
 //  - Se quitó todo el código de Wompi (cuenta cerrada). El pago en línea es solo con Bold.
 //
 // v4.1:
@@ -793,6 +796,23 @@ async function atender(request, env, ctx, interno) {
       return diff === 0;
     }
     const noAuth = () => json({ success: false, error: "No autorizado" }, 401);
+
+    // ---------- Socios inversionistas ----------
+    // Entran con un pase de 4 horas que da zonagsmserver.com (tabla socios_pases, solo la huella). Lo que no esté en estas listas les responde 403.
+    const SOCIO_VE = ["admin_check", "get_bold", "get_auto", "get_orders", "get_esim_orders", "get_rental_orders", "get_clients", "get_fuentes"];
+    const SOCIO_HACE = ["auto_enviar", "servicio_online", "rentas_modo", "update_status", "update_esim_status", "update_rental_status", "deliver_esim", "deliver_rental"];
+    async function socioActual() {
+      const h = request.headers.get("Authorization") || "", t = h.startsWith("Bearer s_") ? h.slice(9).trim() : "";
+      if (!/^[0-9a-f]{64}$/.test(t)) return null;
+      const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, "0")).join("");
+      try { return await env.DB.prepare("SELECT socio_id, usuario, tope_cop, vence FROM socios_pases WHERE hash = ? AND vence > ?").bind(hash, Date.now()).first(); }
+      catch (_) { return null; } // la tabla nace con el primer socio
+    }
+    const soloDueno = () => json({ success: false, error: "Solo el dueño puede hacer esto." }, 403);
+    // El PIN es la llave del cliente: un socio no lo ve.
+    const sinPin = (l) => socio ? (l || []).map(({ pin, ...x }) => x) : l;
+    const anotarSocio = (accion, detalle) => env.DB.prepare("INSERT INTO socios_historial (socio_id, accion, detalle, ip, creado) VALUES (?, ?, ?, ?, ?)").bind(socio.socio_id, accion, str(detalle).slice(0, 300), ip, new Date().toISOString()).run();
+    let socio = null;
 
     async function clienteValido(pin, celular) {
       if (!str(pin) || !str(celular)) return null;
@@ -1619,9 +1639,11 @@ async function atender(request, env, ctx, interno) {
           return json({ success: true, ordenes: results || [], cliente: await cuentaCliente(cli) });
         }
 
-        if (!esAdmin(null)) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
+        if (!esAdmin(null)) socio = await socioActual();
+        if (socio && !SOCIO_VE.includes(action)) return soloDueno();
+        if (!socio && !esAdmin(null)) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
 
-        if (action === "admin_check") return json({ success: true });
+        if (action === "admin_check") return json(socio ? { success: true, rol: "SOCIO", nombre: socio.usuario, tope_cop: socio.tope_cop } : { success: true, rol: "DUENO" });
         // Pedidos que aún esperan el pago de Bold (o lo abandonaron) no se muestran al admin.
         const SIN_BOLD_PENDIENTE = " WHERE COALESCE(bold_estado, '') NOT IN ('PENDIENTE', 'RECHAZADO') ORDER BY id DESC";
         if (["get_orders", "get_esim_orders", "get_rental_orders"].includes(action)) { await prepararBold(env); enSegundoPlano(conciliarPendientes()); }
@@ -1633,7 +1655,7 @@ async function atender(request, env, ctx, interno) {
             saldos: Object.keys(cfg).filter(k => k.startsWith("saldo_")).map(k => JSON.parse(cfg[k])),
             pedidos: (await env.DB.prepare("SELECT numero_orden, seccion, estado, motivo, proveedor, prov_ref, respuesta, costo_usd, costo_cop FROM auto_pedidos ORDER BY creado DESC LIMIT 500").all()).results || [] });
         }
-        if (action === "get_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes" + SIN_BOLD_PENDIENTE).all()).results });
+        if (action === "get_orders") return json({ success: true, ordenes: sinPin((await env.DB.prepare("SELECT * FROM ordenes" + SIN_BOLD_PENDIENTE).all()).results) });
         if (action === "get_clients") {
           const clientes = (await env.DB.prepare("SELECT * FROM clientes ORDER BY id DESC").all()).results || [];
           // Servicios completados y pagados de cada cliente (para el VIP automático)
@@ -1648,7 +1670,7 @@ async function atender(request, env, ctx, interno) {
             c.pago_despues = Number(c.pago_despues) === 1 ? 1 : 0;
             c.vip_bloqueado = Number(c.vip_bloqueado) === 1 ? 1 : 0;
           }
-          return json({ success: true, clientes, vip_meta: VIP_META });
+          return json({ success: true, clientes: sinPin(clientes), vip_meta: VIP_META });
         }
         if (action === "get_fuentes") {
           // Publicidad: por cada fuente, clientes nuevos, pedidos, pedidos pagados y ventas pagadas
@@ -1668,8 +1690,8 @@ async function atender(request, env, ctx, interno) {
           }
           return json({ success: true, fuentes: Object.values(res).sort((a, b) => b.ventas - a.ventas || b.clientes - a.clientes) });
         }
-        if (action === "get_esim_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes_esim" + SIN_BOLD_PENDIENTE).all()).results });
-        if (action === "get_rental_orders") return json({ success: true, ordenes: (await env.DB.prepare("SELECT * FROM ordenes_rentas" + SIN_BOLD_PENDIENTE).all()).results || [] });
+        if (action === "get_esim_orders") return json({ success: true, ordenes: sinPin((await env.DB.prepare("SELECT * FROM ordenes_esim" + SIN_BOLD_PENDIENTE).all()).results) });
+        if (action === "get_rental_orders") return json({ success: true, ordenes: sinPin((await env.DB.prepare("SELECT * FROM ordenes_rentas" + SIN_BOLD_PENDIENTE).all()).results || []) });
         if (action === "get_esim_inventario") {
           await prepararBold(env);
           const { results: disp } = await env.DB.prepare("SELECT id, operador, numero, qr_url, creado FROM esim_inventario WHERE estado = 'DISPONIBLE' ORDER BY id").all();
@@ -1752,7 +1774,26 @@ async function atender(request, env, ctx, interno) {
         }
 
         // a partir de aquí todo es admin
-        if (!esAdmin(data)) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
+        if (!esAdmin(data)) socio = await socioActual();
+        if (socio && !SOCIO_HACE.includes(action)) return soloDueno();
+        if (!socio && !esAdmin(data)) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
+
+        if (socio) {
+          const nro = str(data.numero_orden), sv = SERVICES[nro.split("-")[0]];
+          if (action === "auto_enviar") {
+            // Tope diario: se aparta antes de comprar y en un solo paso, así dos toques a la vez no lo pasan.
+            const o = sv && await env.DB.prepare("SELECT precio FROM " + sv.table + " WHERE numero_orden = ?").bind(nro).first(), cop = o ? num(o.precio) : 0;
+            const a = await env.DB.prepare("SELECT estado FROM auto_pedidos WHERE numero_orden = ?").bind(nro).first().catch(() => null);
+            if (!(cop > 0) || !a) return json({ success: false, error: "Pedido no válido." }, 400);
+            // Reenviar algo que quedó por revisar puede comprarlo dos veces: lo decide el dueño.
+            if (!["APROBAR", "SIN_SALDO"].includes(a.estado)) return json({ success: false, error: "Este pedido lo debe revisar el dueño." }, 403);
+            if (!await env.DB.prepare("SELECT 1 FROM socios_compras WHERE numero_orden = ?").bind(nro).first()) {
+              const dia = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10), r = await env.DB.prepare("INSERT OR IGNORE INTO socios_compras (numero_orden, socio_id, dia, cop) SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COALESCE(SUM(cop), 0) FROM socios_compras WHERE socio_id = ?2 AND dia = ?3) + ?4 <= ?5").bind(nro, socio.socio_id, dia, cop, socio.tope_cop).run();
+              if (!r.meta.changes) return json({ success: false, error: "Con este pedido pasas tu tope diario. Pídele al dueño que lo apruebe." }, 403);
+            }
+          }
+          await anotarSocio(action, [nro, str(data.estado), str(data.seccion), str(data.servicio), str(data.modo), typeof data.online === "boolean" ? (data.online ? "ONLINE" : "OFFLINE") : ""].filter(Boolean).join(" · "));
+        }
 
         if (ADMIN_ACTIONS[action]) return await accionAdmin(action, data);
 
