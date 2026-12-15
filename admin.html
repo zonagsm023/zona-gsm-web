@@ -191,8 +191,15 @@
   .bold-boton { border: 0; border-radius: 10px; padding: 9px 16px; font-weight: 800; cursor: pointer; background: #16a34a; color: #fff; }
   .bold-barra.on .bold-boton { background: #fff; color: #b91c1c; border: 1.5px solid #b91c1c; }
     /* Socio: se esconde lo que solo hace el dueño. El Worker igual lo rechaza. */
-    body.socio :is(div:has(> #boldEstado), #tab-inventario-btn, #chkBorrar, #chkBorrarTodo, .btn-delete, .btn-vip, [onclick^="togglePagoDespues"], [onclick^="notificarSaldo"], .auto-pie label) { display: none; }
+    body.socio :is(div:has(> #boldEstado), #tab-inventario-btn, #tab-visitas-btn, #chkBorrar, #chkBorrarTodo, .btn-delete, .btn-vip, [onclick^="togglePagoDespues"], [onclick^="notificarSaldo"], .auto-pie label) { display: none; }
     body.socio .pago-select { pointer-events: none; }
+    .vis { background: #fff; border: 1px solid #cbd5e1; padding: 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 20px 34px; }
+    .vis h3 { font-size: 15px; } .vis p { font-size: 12.5px; color: #475569; line-height: 1.5; margin-top: 8px; }
+    .vis table { width: 100%; min-width: 0; border-collapse: collapse; margin-top: 8px; } .vis :is(th, td) { padding: 10px 4px; text-align: right; border: 0; border-bottom: 1px solid #e2e8f0; background: none; color: #334155; font-size: 13px; } .vis th:first-child { text-align: left; } .vis td { font-size: 17px; color: #0f172a; } .vis .ahora td { color: #047857; font-weight: 800; }
+    .vis-cab { display: flex; align-items: center; gap: 8px; } .vis-cab h3 { flex: 1; } .vis-cab [aria-pressed=true] { background: #0f172a; color: #fff; }
+    .vis svg { width: 100%; display: block; margin-top: 10px; } .vis line { stroke: #cbd5e1; } .vis .zona { fill: transparent; } .vis g:hover .zona { fill: #f1f5f9; } .vis .barra { fill: #047857; } .vis text { fill: #0f172a; font-size: 13px; text-anchor: middle; } .vis text.suave { fill: #64748b; font-size: 12px; }
+    @media (max-width: 600px) { .vis :is(text, text.suave) { font-size: 19px; } }
+    .vis-canal { font-size: 11px; color: #475569; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -239,6 +246,7 @@
       <button class="tab-btn" id="tab-publicidad-btn" onclick="showTab('publicidad')">Publicidad</button>
       <button class="tab-btn" id="tab-online-btn" onclick="showTab('online')">Online / Offline</button>
       <button class="tab-btn" id="tab-checks-btn" onclick="showTab('checks')">Checks iPhone</button>
+      <button class="tab-btn" id="tab-visitas-btn" onclick="showTab('visitas')">Visitas <span id="visAhora"></span></button>
     </div>
 
     <!-- Poner cada servicio ONLINE u OFFLINE -->
@@ -264,6 +272,9 @@
         <tbody id="chkTabla"></tbody></table></div>
       <button type="button" class="btn-refresh" id="chkMas" style="margin-top:10px;" onclick="cargarChecks(true)" hidden>Ver más</button>
     </div>
+
+    <!-- Visitas: solo las ve el dueño -->
+    <div id="view-visitas" class="hidden"><div class="vis" id="visCuerpo">Cargando...</div></div>
 
     <!-- Publicidad: de qué anuncio o link llegó cada cliente y cada venta -->
     <div id="view-publicidad" class="hidden">
@@ -814,6 +825,10 @@
       recargarTodo();
       iniciarMonitoreoOrdenes();
       cargarBold();
+      // Quien administra no cuenta como visita en ninguna página de zonagsm.site
+      document.cookie = 'zg_admin=1; max-age=31536000; path=/; SameSite=Lax' + (/(^|\.)zonagsm\.site$/.test(location.hostname) ? '; domain=.zonagsm.site' : '');
+      cargarVisitas();
+      if (!window._relojVis) window._relojVis = setInterval(() => { if (!document.hidden) cargarVisitas(); }, 30000);
       // En vivo: si se cambia desde la app Admin, aquí se ve en segundos
       if (!window._relojBold) {
         window._relojBold = setInterval(cargarBold, 10000);
@@ -908,6 +923,35 @@
       document.getElementById('tab-checks-btn').classList.toggle('active', tabName === 'checks');
       document.getElementById('view-checks').classList.toggle('hidden', tabName !== 'checks');
       if (tabName === 'checks') cargarChecks();
+      document.getElementById('tab-visitas-btn').classList.toggle('active', tabName === 'visitas');
+      document.getElementById('view-visitas').classList.toggle('hidden', tabName !== 'visitas');
+      if (tabName === 'visitas') cargarVisitas();
+    }
+
+    // ---- Visitas: personas en las páginas y en la app, y desde dónde sale cada pedido. Solo el dueño ----
+    let visDatos = null, visDias = 7, visMapa = '';
+    const CANAL = { W: '🌐 Web', A: '📱 App' };
+    const celdaCanal = (n) => visDatos && visDatos.canales[n] ? `<br><span class="vis-canal">${CANAL[visDatos.canales[n]]}</span>` : '';
+    function pintarVisitas() {
+      const v = visDatos; if (!v) return;
+      document.getElementById('visAhora').textContent = v.ahora.total ? '🟢 ' + v.ahora.total : '';
+      const fila = (t, x, c) => `<tr class="${c || ''}"><th scope="row">${t}</th><td>${x.web}</td><td>${x.app}</td><td><b>${x.total}</b></td></tr>`;
+      const l = v.dias.slice(-visDias), max = Math.max(1, ...l.map(x => x.personas.total)), an = 600 / l.length, alto = (n) => n ? Math.max(3, n / max * 96) : 1;
+      const dia = (x) => x.dia.slice(8) + '/' + x.dia.slice(5, 7), dice = (x) => `${dia(x)}: ${x.personas.total} personas (web ${x.personas.web}, app ${x.personas.app}) · ${x.pedidos.total} pedidos`;
+      document.getElementById('visCuerpo').innerHTML = `<div><h3>Visitas</h3>
+        <table><thead><tr><th></th><th scope="col">Web</th><th scope="col">App</th><th scope="col">Total</th></tr></thead><tbody>${fila('🟢 Activos ahora', v.ahora, 'ahora')}${fila('Personas hoy', v.hoy.personas)}${fila('Pedidos hoy', v.hoy.pedidos)}</tbody></table>
+        <p>Activo = usó la página o la app en los últimos 5 minutos. Cada persona cuenta una vez al día. Este navegador no cuenta.</p></div>
+        <div><div class="vis-cab"><h3>Personas por día</h3>${[7, 30].map(n => `<button type="button" class="btn-clear" aria-pressed="${n === visDias}" onclick="visDias=${n};pintarVisitas()">${n} días</button>`).join('')}</div>
+        <svg viewBox="0 0 600 136" role="img" aria-label="${l.map(dice).join('; ')}"><line x1="0" y1="116.5" x2="600" y2="116.5"/>${l.map((x, i) => { const n = x.personas.total, h = alto(n), w = Math.min(44, an - 4); return `<g><title>${dice(x)}</title><rect class="zona" x="${i * an}" y="0" width="${an}" height="136"/><rect class="barra" x="${i * an + (an - w) / 2}" y="${116 - h}" width="${w}" height="${h}" rx="3"/>${visDias === 7 && n ? `<text x="${(i + .5) * an}" y="${110 - h}">${n}</text>` : ''}${visDias === 7 || (l.length - 1 - i) % 5 === 0 ? `<text class="suave" x="${Math.min(572, (i + .5) * an)}" y="132">${dia(x)}</text>` : ''}</g>`; }).join('')}</svg></div>`;
+    }
+    async function cargarVisitas() {
+      if (document.body.classList.contains('socio')) return;
+      try {
+        const d = await adminGet('get_visitas'); if (!d.success) throw new Error(d.error);
+        visDatos = d; pintarVisitas();
+        const m = JSON.stringify(d.canales); // las listas solo se redibujan si entró un pedido nuevo
+        if (m !== visMapa) { visMapa = m; renderOrdenes(ordenesCache); renderEsimOrdenes(esimCache); renderRentalOrdenes(rentalsCache); }
+      } catch (e) { if (!visDatos) document.getElementById('visCuerpo').textContent = e.message || 'No se pudo cargar'; }
     }
 
     // ---- Online / Offline ----
@@ -1286,7 +1330,7 @@
 
         const n = esc(o.numero_orden);
         tr.innerHTML = `
-          <td><strong>${n}</strong></td>
+          <td><strong>${n}</strong>${celdaCanal(o.numero_orden)}</td>
           <td>${esc(fecha)}</td>
           <td>${esc(o.nombre || 'Sin nombre')}</td>
           <td>${esc(o.celular)}</td>
@@ -1368,7 +1412,7 @@
           </div>
         `;
         tr.innerHTML = `
-          <td><strong>${n}</strong></td>
+          <td><strong>${n}</strong>${celdaCanal(o.numero_orden)}</td>
           <td>${esc(fecha)}</td>
           <td>${esc(o.nombre || 'Sin nombre')}</td>
           <td>${esc(o.celular)}</td>
@@ -1449,7 +1493,7 @@
           : '<span style="color:#64748b;">Sin acceso</span>';
 
         tr.innerHTML = `
-          <td><strong>${n}</strong></td>
+          <td><strong>${n}</strong>${celdaCanal(o.numero_orden)}</td>
           <td>${esc(fecha)}</td>
           <td>${esc(o.nombre || 'Sin nombre')}</td>
           <td>${esc(o.celular)}</td>

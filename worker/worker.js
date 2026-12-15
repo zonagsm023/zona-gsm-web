@@ -318,6 +318,55 @@ async function prepararAuto(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_config (k TEXT PRIMARY KEY, v TEXT NOT NULL)").run();
   autoListo = true;
 }
+// Contador de visitas (solo el dueño). quien y equipo son códigos que cambian cada día: no se guarda la IP ni el celular. canal: W = web, A = app de Android.
+let visitasListo = false;
+const visitasVistas = new Map();
+async function prepararVisitas(env) {
+  if (visitasListo) return;
+  await env.DB.batch([
+    "CREATE TABLE IF NOT EXISTS visitas_web (dia TEXT NOT NULL, quien TEXT NOT NULL, canal TEXT NOT NULL, equipo TEXT NOT NULL, cuenta INTEGER NOT NULL DEFAULT 0, visto INTEGER NOT NULL, PRIMARY KEY (dia, quien, canal)) WITHOUT ROWID",
+    "CREATE INDEX IF NOT EXISTS idx_visitas_visto ON visitas_web (visto)",
+    "CREATE TABLE IF NOT EXISTS orden_canal (numero_orden TEXT PRIMARY KEY, canal TEXT NOT NULL) WITHOUT ROWID",
+  ].map(q => env.DB.prepare(q)));
+  visitasListo = true;
+}
+const diaColombia = (t = Date.now()) => new Date(t - 5 * 3600000).toISOString().slice(0, 10);
+// celular = cliente que entró con su PIN; vacío = visitante sin cuenta.
+async function anotarVisita(env, { canal, ip, agente, celular }) {
+  const t = Date.now(), dia = diaColombia(t), red = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip, k = [dia, canal, celular || red + "|" + agente].join("|");
+  if (t - (visitasVistas.get(k) || 0) < 60000) return; // máximo una anotación por minuto y persona
+  if (visitasVistas.size > 5000) visitasVistas.clear();
+  visitasVistas.set(k, t);
+  await prepararVisitas(env);
+  const huella = async (v) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode([env.ADMIN_TOKEN, "visita", dia, v].join("|"))))].slice(0, 12).map(b => b.toString(16).padStart(2, "0")).join("");
+  const equipo = "x" + await huella(red + "|" + agente), q = (s, ...b) => env.DB.prepare(s).bind(...b);
+  if (!celular) {
+    // Si en este equipo ya entró un cliente hoy, es la misma persona: solo se marca que sigue ahí.
+    const r = await q("UPDATE visitas_web SET visto = ? WHERE dia = ? AND equipo = ? AND canal = ? AND cuenta = 1", t, dia, equipo, canal).run();
+    if (r.meta.changes) return;
+  }
+  await env.DB.batch([
+    ...celular ? [q("DELETE FROM visitas_web WHERE dia = ? AND quien = ? AND canal = ?", dia, equipo, canal)] : [],
+    q("INSERT INTO visitas_web (dia, quien, canal, equipo, cuenta, visto) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO UPDATE SET visto = ?6, equipo = ?4", dia, celular ? "c" + await huella(celular) : equipo, canal, equipo, celular ? 1 : 0, t),
+  ]);
+}
+async function verVisitas(env) {
+  await prepararVisitas(env); await prepararBold(env);
+  const t = Date.now(), desde = diaColombia(t - 29 * 86400000), q = (s, ...b) => env.DB.prepare(s).bind(...b);
+  const cuenta = "COUNT(DISTINCT CASE WHEN canal = 'W' THEN quien END) web, COUNT(DISTINCT CASE WHEN canal = 'A' THEN quien END) app, COUNT(DISTINCT quien) total";
+  // Los pedidos que esperan el pago de Bold o lo abandonaron no cuentan, igual que en las listas.
+  const tabla = (x) => "SELECT numero_orden, date(fecha, '-5 hours') dia FROM " + x + " WHERE fecha >= ?1 AND COALESCE(bold_estado, '') NOT IN ('PENDIENTE', 'RECHAZADO')";
+  const [a, d, p, c] = (await env.DB.batch([
+    q("SELECT " + cuenta + ", COUNT(DISTINCT CASE WHEN cuenta = 0 THEN quien END) sin_cuenta FROM visitas_web WHERE visto > ?", t - 300000),
+    q("SELECT dia, " + cuenta + " FROM visitas_web WHERE dia >= ? GROUP BY dia", desde),
+    q("SELECT o.dia, SUM(c.canal IS 'W') web, SUM(c.canal IS 'A') app, COUNT(*) total FROM (" + ["ordenes", "ordenes_esim", "ordenes_rentas"].map(tabla).join(" UNION ALL ") + ") o LEFT JOIN orden_canal c ON c.numero_orden = o.numero_orden GROUP BY o.dia", desde + " 05:00:00"),
+    q("SELECT numero_orden, canal FROM orden_canal"),
+    q("DELETE FROM visitas_web WHERE dia < ?", diaColombia(t - 90 * 86400000)),
+  ])).map(x => x.results);
+  const de = (l, dia) => { const { web = 0, app = 0, total = 0 } = l.find(x => x.dia === dia) || {}; return { web, app, total }; };
+  const dias = [...Array(30)].map((_, i) => diaColombia(t - (29 - i) * 86400000)).map(dia => ({ dia, personas: de(d, dia), pedidos: de(p, dia) }));
+  return { ahora: a[0], hoy: dias[29], dias, canales: Object.fromEntries(c.map(x => [x.numero_orden, x.canal])) };
+}
 const CUPO_FIADO = 50000; // COP que puede deber un cliente de confianza para que su pedido salga solo
 
 // "pruebas", "produccion" o "" (apagado)
@@ -743,6 +792,13 @@ async function atender(request, env, ctx, interno) {
 
     const url = new URL(request.url);
     const ip = request.headers.get("CF-Connecting-IP") || "x";
+    // La app de clientes (Flutter) no manda Origin y se presenta como Dart. La del administrador también, pero con su clave.
+    const agente = request.headers.get("User-Agent") || "";
+    const canal = okOrigin ? "W" : !origin && /^Dart\//.test(agente) ? "A" : "";
+    const visita = (celular) => {
+      if (interno || !canal || request.headers.get("Authorization") || (canal === "W" && (!/^Mozilla\//.test(agente) || /bot\b|bot\/|crawl|spider|slurp|preview|headless|lighthouse|facebookexternalhit|monitor/i.test(agente)))) return;
+      enSegundoPlano(anotarVisita(env, { canal, ip, agente, celular }));
+    };
     await prepararClientes(env);
 
     // ---------- utilidades ----------
@@ -816,8 +872,10 @@ async function atender(request, env, ctx, interno) {
 
     async function clienteValido(pin, celular) {
       if (!str(pin) || !str(celular)) return null;
-      return await env.DB.prepare("SELECT * FROM clientes WHERE pin = ? AND celular = ?")
+      const c = await env.DB.prepare("SELECT * FROM clientes WHERE pin = ? AND celular = ?")
         .bind(str(pin), str(celular)).first();
+      if (c) visita(c.celular);
+      return c;
     }
 
     // Sube a ImgBB. Reintenta hasta 3 veces si ImgBB está caído (5xx, respuesta que no es JSON o error de red).
@@ -1277,6 +1335,7 @@ async function atender(request, env, ctx, interno) {
         extra = "*Tool:* " + str(data.tool) + (data.duracion ? " (" + str(data.duracion) + ")" : "") + "\n*Cantidad:* " + cantidad + "\n";
       }
       await insert.run();
+      if (canal) enSegundoPlano(prepararVisitas(env).then(() => env.DB.prepare("INSERT OR IGNORE INTO orden_canal (numero_orden, canal) VALUES (?, ?)").bind(numeroOrden, canal).run()));
       const fuente = fuenteDe(data.fuente);
       if (fuente) await env.DB.prepare("UPDATE " + sv.table + " SET fuente = ? WHERE numero_orden = ?").bind(fuente, numeroOrden).run();
 
@@ -1590,6 +1649,9 @@ async function atender(request, env, ctx, interno) {
         const pin = str(url.searchParams.get("pin"));
         const celular = str(url.searchParams.get("celular"));
 
+        if (action === "visita") { if (canal === "W" && !limitado("vis:" + ip, 300, 600000)) visita(""); return json({ success: true }); }
+        if (canal === "A" && (action === "get_precios" || action === "get_rate")) visita("");
+
         if (action === "get_precios") {
           const a = await alzas(env), mas = (l, s) => Object.fromEntries(Object.entries(l).filter(([, v]) => v).map(([n, v]) => [n, v + (s[n] || 0)]));
           return json({ success: true, ORD: mas(PRECIOS_REGISTRO, a.ORD), ESIM: mas(PRECIOS_ESIM, a.ESIM), RENT: a.RENT, off: (({ rentas, ...off }) => off)(await apagados(env)) });
@@ -1655,6 +1717,8 @@ async function atender(request, env, ctx, interno) {
             saldos: Object.keys(cfg).filter(k => k.startsWith("saldo_")).map(k => JSON.parse(cfg[k])),
             pedidos: (await env.DB.prepare("SELECT numero_orden, seccion, estado, motivo, proveedor, prov_ref, respuesta, costo_usd, costo_cop FROM auto_pedidos ORDER BY creado DESC LIMIT 500").all()).results || [] });
         }
+        // Visitas: solo el dueño (no está en SOCIO_VE).
+        if (action === "get_visitas") return json({ success: true, ...await verVisitas(env) });
         if (action === "get_orders") return json({ success: true, ordenes: sinPin((await env.DB.prepare("SELECT * FROM ordenes" + SIN_BOLD_PENDIENTE).all()).results) });
         if (action === "get_clients") {
           const clientes = (await env.DB.prepare("SELECT * FROM clientes ORDER BY id DESC").all()).results || [];
