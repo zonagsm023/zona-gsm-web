@@ -587,7 +587,7 @@
 
   <script src="https://zonagsm.site/js/medir.js?v=2"></script>
   <script src="https://zonagsm.site/js/visita.js?v=1" defer></script>
-  <script src="https://zonagsm.site/js/bold-pago.js?v=3.4"></script>
+  <script src="https://zonagsm.site/js/bold-pago.js?v=3.5"></script>
   <script>
     const WORKER_URL = "https://telegram-zonagsm.zonagsm023.workers.dev";
 
@@ -1211,6 +1211,7 @@
             cantidad: qty,
             precio: totalFormatted,
             comprobanteBase64: receiptBase64,
+            usar_saldo: !!(window.ZGBold && ZGBold.conSaldo && ZGBold.conSaldo(document.getElementById("esimForm"))),
           }),
         });
 
@@ -1450,7 +1451,7 @@
             </div>
             <div class="client-order-details">
               <div><strong>Operador:</strong> ${escapeHtml(o.operador)} (${escapeHtml(o.cantidad || 1)} und)</div>
-              <div><strong>Total:</strong> ${escapeHtml(o.precio)}</div>
+              <div><strong>Total:</strong> ${escapeHtml(window.ZGBold && ZGBold.cop && o.precio ? ZGBold.cop(o.precio) : o.precio)}</div>
               ${window.ZGBold ? ZGBold.extraHistorial(o) : ""}
               ${o.numero_esim ? `<div><strong>Número QR:</strong> <span style="font-family:monospace; font-weight:800; color:#065f46;">${escapeHtml(o.numero_esim)}</span></div>` : ""}
               ${linkManual && !esQrGuardado(linkManual) ? `<div><strong>Enlace:</strong> <span style="font-family:monospace; font-size:11.5px; color:#0f172a; word-break:break-all;">${escapeHtml(linkManual)}</span></div>` : ""}

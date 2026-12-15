@@ -15,7 +15,8 @@
       return pin.length === 4 && cel.length === 10 ? { pin: pin, celular: cel } : null;
     } catch (e) { return null; }
   }
-  function cop(n) { return "$" + Math.round(Number(String(n).replace(/[^\d]/g, "")) || 0).toLocaleString("es-CO"); }
+  // Acepta "$14.300" y también "14300.0", que es como lo guarda la base.
+  function cop(n) { var s = String(n == null ? "" : n).trim(); return "$" + Math.round(/^\d+(\.\d{1,2})?$/.test(s) ? Number(s) : Number(s.replace(/[^\d]/g, "")) || 0).toLocaleString("es-CO"); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 
   // Opciones de pago del cliente de la sesión (las decide el Worker):
@@ -25,9 +26,9 @@
 
   function normalizar(d, conPin) {
     var bold = !!(d && d.bold);
-    if (!conPin || !d || !("ahora" in d)) return { bold: bold, ahora: bold ? 0 : null, despues: bold ? null : 0, cliente: null };
+    if (!conPin || !d || !("ahora" in d)) return { bold: bold, ahora: bold ? 0 : null, despues: bold ? null : 0, cliente: null, saldo: 0 };
     var n = function (v) { return v === null || v === undefined ? null : Number(v) || 0; };
-    return { bold: bold, ahora: n(d.ahora), despues: n(d.despues), cliente: d.cliente || null };
+    return { bold: bold, ahora: n(d.ahora), despues: n(d.despues), cliente: d.cliente || null, saldo: Number(d.saldo) || 0 };
   }
 
   function opciones(celular) {
@@ -68,6 +69,7 @@
   function refrescarPagina() {
     if (typeof window.zgOnVipCambio === "function") { try { window.zgOnVipCambio(); } catch (e) {} }
     if (ultimoO && ultimoO.form.dataset.zgbActivo === "1") prepararFormulario(ultimoO);
+    else if (ultimoO) pintarSaldo(ultimoO);
   }
 
   function precioCon(o, p) {
@@ -75,9 +77,55 @@
     return o.total ? o.total() : 0;
   }
 
+  // ---------- Saldo a favor en el formulario ----------
+  // Si alcanza, el pedido se paga completo con el saldo; si no, se usa lo que haya y solo se paga el resto.
+  function pintarSaldo(o) {
+    ultimoO = o;
+    var f = o.form, act = f.dataset.zgbActivo === "1", ses = leerSesion();
+    var s = info && ses && ses.celular === infoCel ? info.saldo || 0 : 0, t = precioCon(o, act ? info.ahora : pct());
+    var el = f.querySelector(".zgb-saldo");
+    if (!(s > 0 && t > 0)) { if (el) el.remove(); el = null; }
+    else if (!el) {
+      ponerCss();
+      el = document.createElement("label");
+      el.className = "zgb-saldo";
+      el.innerHTML = '<input type="checkbox" checked><span><b></b><small></small></span>';
+      o.submitBtn.parentNode.insertBefore(el, f.querySelector(".zgb-caja") || o.submitBtn);
+      el.querySelector("input").addEventListener("change", function () { if (f.dataset.zgbActivo === "1") actualizarBoton(ultimoO); else pintarSaldo(ultimoO); });
+    }
+    var usa = !!el && el.querySelector("input").checked, todo = usa && s >= t, resto = usa ? t - s : t;
+    if (act && usa && !todo && resto < 1000) resto = Math.min(t, 1000); // el pago en línea no recibe menos de $1.000
+    f.dataset.zgbConSaldo = usa ? "1" : "";
+    f.dataset.zgbTodo = todo ? "1" : "";
+    if (el) {
+      el.querySelector("b").textContent = "Usar mi saldo a favor (" + cop(s) + ")";
+      el.querySelector("small").textContent = !usa ? "Tu saldo queda guardado para otro pedido." : todo ? "Se paga todo con tu saldo y te quedan " + cop(s - t) + "." : "Usas " + cop(t - resto) + " de tu saldo y solo pagas " + cop(resto) + ".";
+    }
+    var caja = f.querySelector(".zgb-caja"), pie = f.querySelector(".zgb-pie");
+    if (act && caja) caja.style.display = todo ? "none" : "";
+    if (act && pie) pie.style.display = todo ? "none" : "";
+    // Sin pago en línea: si el saldo alcanza no hacen falta los datos de pago ni la captura.
+    if (!act) o.ocultar.forEach(function (x) {
+      if (!x) return;
+      if (todo && x.dataset.zgbSaldoDisplay === undefined) { x.dataset.zgbSaldoDisplay = x.style.display; x.style.display = "none"; }
+      else if (!todo && x.dataset.zgbSaldoDisplay !== undefined) { x.style.display = x.dataset.zgbSaldoDisplay; delete x.dataset.zgbSaldoDisplay; }
+    });
+    if (!act && (todo || f.dataset.zgbTextoSaldo)) {
+      f.dataset.zgbTextoSaldo = f.dataset.zgbTextoSaldo || o.submitBtn.textContent;
+      o.submitBtn.textContent = todo ? "✓ Pagar con mi saldo " + cop(t) : f.dataset.zgbTextoSaldo;
+      if (!todo) delete f.dataset.zgbTextoSaldo;
+    }
+    return { usa: usa, todo: todo, total: t, resto: resto };
+  }
+  // true = la página manda el pedido sin pago en línea y quiere usar el saldo para una parte
+  function conSaldo(form) { return !!form && form.dataset.zgbActivo !== "1" && form.dataset.zgbConSaldo === "1"; }
+
   // Cambia el formulario: quita datos de Nequi y captura, pone el cuadro de pago en línea.
   function prepararFormulario(o) {
     ultimoO = o;
+    // Lo que el saldo había escondido vuelve a su estado antes de que el pago en línea lo esconda.
+    o.ocultar.forEach(function (x) { if (x && x.dataset.zgbSaldoDisplay !== undefined) { x.style.display = x.dataset.zgbSaldoDisplay; delete x.dataset.zgbSaldoDisplay; } });
+    if (o.form.dataset.zgbTextoSaldo) { o.submitBtn.textContent = o.form.dataset.zgbTextoSaldo; delete o.form.dataset.zgbTextoSaldo; }
     var caja = o.form.querySelector(".zgb-caja");
     if (!caja) {
       caja = document.createElement("div");
@@ -134,19 +182,22 @@
     if (o.submitBtn.dataset.zgbTexto) o.submitBtn.textContent = o.submitBtn.dataset.zgbTexto;
     o.form.dataset.zgbActivo = "";
     delete o.form.dataset.zgbDespues;
+    pintarSaldo(o);
   }
   function actualizarBoton(o) {
+    var s = pintarSaldo(o);
     if (o.form.dataset.zgbActivo !== "1") return;
     var t = precioCon(o, info && info.ahora);
-    o.submitBtn.textContent = t > 0 ? "🔒 Pagar ahora " + cop(t) : "🔒 Pagar ahora";
+    o.submitBtn.textContent = s.todo ? "✓ Pagar con mi saldo " + cop(t) : t > 0 ? "🔒 Pagar ahora " + cop(s.resto) : "🔒 Pagar ahora";
     var otro = o.form.querySelector(".zgb-despues");
+    if (otro && info && info.despues !== null && info.despues !== undefined) otro.style.display = s.todo ? "none" : "";
     if (otro && info && info.despues !== null && info.despues !== undefined) {
       var t2 = precioCon(o, info.despues);
       otro.textContent = t2 > 0 ? "Enviar pedido · " + cop(t2) : "Enviar pedido";
     }
   }
   // true = el pedido se paga con Bold; false = va por el camino de siempre (enviar sin pagar / con captura)
-  function activo(form) { return !!form && form.dataset.zgbActivo === "1" && form.dataset.zgbDespues !== "1"; }
+  function activo(form) { return !!form && (form.dataset.zgbActivo === "1" || form.dataset.zgbTodo === "1") && form.dataset.zgbDespues !== "1"; }
 
   // ---------- Fiesta VIP: ventana de felicitaciones (una sola vez por cuenta y navegador) ----------
   function revisarFiestaVip(cel) {
@@ -194,12 +245,16 @@
 
   // Crea el pedido con pago Bold y lleva al cliente a la pantalla de pago.
   function pagar(datos) {
-    datos.metodo_pago = "bold";
+    var f = ultimoO && ultimoO.form;
+    if (!f || f.dataset.zgbActivo === "1") datos.metodo_pago = "bold";
+    if (f && f.dataset.zgbConSaldo === "1") datos.usar_saldo = true;
     datos.volver = location.origin + location.pathname;
     delete datos.comprobanteBase64;
     return fetch(WORKER, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) })
       .then(function (r) { return r.json(); })
       .then(function (d) {
+        // Pagado completo con el saldo: misma pantalla que al volver del pago
+        if (d && d.success && d.pagado_saldo) { location.href = location.pathname + "?pago=" + encodeURIComponent(d.numero_orden); return d; }
         if (!d || !d.success || !d.pago_url) throw new Error((d && d.error) || "No se pudo abrir el pago");
         try { sessionStorage.setItem("zgb_ultimo", d.numero_orden); } catch (e) {}
         location.href = d.pago_url;
@@ -221,6 +276,12 @@
     ".zgv-lista{display:flex;flex-direction:column;gap:9px;margin:16px 0 14px;text-align:left}.zgv-lista>div{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #fde68a;border-radius:12px;padding:9px 11px;font-size:13.5px;color:#334155}" +
     ".zgv-lista span{font-size:22px}.zgv-grupo{display:block;padding:11px;border-radius:12px;background:#075e54;color:#fff;font-weight:800;text-decoration:none;font-size:14px;margin-bottom:8px}" +
     ".zgv-ok{width:100%;padding:13px;border:0;border-radius:12px;background:#c81d4e;color:#fff;font-size:16px;font-weight:900;cursor:pointer}" +
+    ".zgb-saldo{display:flex;gap:10px;align-items:flex-start;background:#ecfdf5;border:1.5px solid #6ee7b7;border-radius:12px;padding:11px 12px;margin:12px 0;cursor:pointer;text-align:left}" +
+    ".zgb-saldo input{width:20px;height:20px;margin:0;flex:none;accent-color:#047857}.zgb-saldo b{display:block;font-size:13.5px;color:#065f46}.zgb-saldo small{display:block;font-size:12px;color:#334155;margin-top:2px;line-height:1.4}" +
+    ".zgs-pil{display:none;margin:0 auto 18px;padding:10px 16px;border-radius:999px;border:1.5px solid #6ee7b7;background:#ecfdf5;color:#065f46;font-family:inherit;font-weight:800;font-size:13.5px;cursor:pointer;min-height:44px;width:fit-content}.zgs-pil.show{display:block}" +
+    ".zgs-n{font-size:34px;font-weight:900;color:#047857;line-height:1.1}.zgs-l{display:flex;flex-direction:column;border-top:1px solid #e2e8f0}.zgs-l>div{display:flex;gap:10px;justify-content:space-between;padding:10px 0;border-bottom:1px solid #e2e8f0;font-size:13px;color:#0f172a}" +
+    ".zgs-l small{display:block;color:#64748b;font-size:11.5px;margin-top:2px}.zgs-l b{white-space:nowrap}.zgs-mas{color:#047857}.zgs-caja{background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:11px 12px;font-size:13px;color:#78350f;line-height:1.45}.zgs-caja button,.zgb-hist button{border:0;background:none;color:#b91c1c;font-family:inherit;font-weight:800;font-size:12.5px;text-decoration:underline;cursor:pointer;padding:8px 0 0}.zgb-hist button{padding:0;color:#065f46}" +
+    ".zgs-f{display:flex;flex-direction:column;gap:10px}.zgs-f label{font-size:12.5px;font-weight:700;color:#334155;display:flex;flex-direction:column;gap:5px}.zgs-f :is(input,select){font-family:inherit;font-weight:500;font-size:16px;padding:11px 12px;border:1px solid #94a3b8;border-radius:10px;background:#fff;color:#0f172a;width:100%;box-sizing:border-box}.zgs-e{color:#b91c1c;font-size:13px;font-weight:700}.zgs-e:empty{display:none}" +
     ".zgb-caja{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px}" +
     ".zgb-caja-t{font-size:12px;font-weight:800;color:#0f172a}.zgb-chips{display:flex;flex-wrap:wrap;gap:6px}" +
     ".zgb-chips span{background:#f1f5f9;border:1px solid #e2e8f0;border-radius:8px;padding:5px 9px;font-size:11.5px;font-weight:800;color:#334155}" +
@@ -423,8 +484,8 @@
       '<button class="zgb-btn" data-zgb-cerrar="listo">Entendido</button>');
   }
   function pantallaRevisar(x, o, pedido) {
-    mostrar('<div class="zgb-h">' + (pedido ? "Tu pedido necesita revisión" : "Estamos revisando tu pago") + '</div><span class="zgb-nro">' + esc(x.numero_orden) + "</span>" +
-      '<div class="zgb-p">' + (pedido ? "Hubo un problema al generar tu pedido. Ya le avisamos a Zona GSM y te escribimos por WhatsApp para entregarlo o devolverte el dinero." : "El valor pagado no coincide con el del pedido. Ya le avisamos a Zona GSM; te escribimos por WhatsApp.") + '</div>' +
+    mostrar('<div class="zgb-h">' + (pedido && x.saldo_abonado > 0 ? "Tu pedido fue rechazado" : pedido ? "Tu pedido necesita revisión" : "Estamos revisando tu pago") + '</div><span class="zgb-nro">' + esc(x.numero_orden) + "</span>" +
+      '<div class="zgb-p">' + (pedido && x.saldo_abonado > 0 ? "No se pudo hacer este pedido. Tus <b>" + cop(x.saldo_abonado) + "</b> quedaron en tu <b>saldo a favor</b>: úsalos en otro pedido o pide que te los devolvamos." : pedido ? "Hubo un problema al generar tu pedido. Ya le avisamos a Zona GSM y te escribimos por WhatsApp para entregarlo o devolverte el dinero." : "El valor pagado no coincide con el del pedido. Ya le avisamos a Zona GSM; te escribimos por WhatsApp.") + '</div>' +
       '<button class="zgb-btn" data-zgb-cerrar="listo">Entendido</button>');
   }
   function pantallaSinConfirmar(nro, x, o) {
@@ -438,7 +499,13 @@
 
   // Línea extra para la tarjeta del pedido en el historial del cliente
   function extraHistorial(o) {
-    var e = o && o.bold_estado;
+    if (!o) return "";
+    var uso = Number(o.saldo_usado) || 0, ab = Number(o.saldo_abonado) || 0;
+    if (ab > 0) return '<div class="zgb-hist zgb-hist-ok">💰 ' + cop(ab) + ' quedaron en tu saldo a favor · <button type="button" onclick="event.stopPropagation();ZGBold.verSaldo()">Ver mi saldo</button></div>';
+    return lineaPago(o) + (uso > 0 ? '<div class="zgb-hist zgb-hist-ok">💰 Pagaste ' + cop(uso) + " con tu saldo a favor</div>" : "");
+  }
+  function lineaPago(o) {
+    var e = o.bold_estado;
     if (e === "PENDIENTE") return '<div class="zgb-hist">⏳ Esperando tu pago en línea' +
       (o.bold_url ? ' · <a href="' + esc(o.bold_url) + '" onclick="event.stopPropagation()">Pagar ahora</a>' : "") + "</div>";
     if (e === "RECHAZADO") return '<div class="zgb-hist zgb-hist-no">El pago en línea no se completó. Haz el pedido de nuevo.</div>';
@@ -447,11 +514,90 @@
     return "";
   }
 
+  // ---------- Mi saldo: cuánto tiene, movimientos y pedir la devolución ----------
+  var sal = null, salCel = "", salVisto = 0;
+  var QUE = { ABONO: "Pedido rechazado", USO: "Pago de un pedido", DEVOLUCION: "Devolución de dinero", AJUSTE: "Ajuste de Zona GSM" };
+  function fecha(t) { return new Date(t).toLocaleString("es-CO", { timeZone: "America/Bogota", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); }
+  function traerSaldo() {
+    var ses = leerSesion();
+    if (!ses) { sal = null; salCel = ""; pintarPildora(); return Promise.resolve(null); }
+    salCel = ses.celular; salVisto = Date.now();
+    return fetch(WORKER + "?action=get_saldo&pin=" + ses.pin + "&celular=" + ses.celular).then(function (r) { return r.json(); }).then(function (d) {
+      if (d && d.success && salCel === ses.celular) { sal = d; pintarPildora(); }
+      return sal;
+    }).catch(function () { return sal; });
+  }
+  function pintarPildora() {
+    var b = document.getElementById("zgs-pil"), barra = document.querySelector(".zg-session-bar"), hay = sal && (sal.saldo > 0 || sal.movimientos.length);
+    if (!b) {
+      if (!hay || !barra) return;
+      b = document.createElement("button");
+      b.type = "button"; b.id = "zgs-pil"; b.className = "zgs-pil";
+      b.addEventListener("click", verSaldo);
+      barra.parentNode.insertBefore(b, barra.nextSibling);
+    }
+    b.classList.toggle("show", !!hay);
+    if (hay) b.textContent = "💰 Mi saldo a favor: " + cop(sal.saldo);
+  }
+  function enviarSaldo(cuerpo) {
+    var ses = leerSesion();
+    if (!ses) return Promise.reject(new Error("Tu sesión se cerró. Entra otra vez."));
+    cuerpo.pin = ses.pin; cuerpo.celular = ses.celular;
+    return fetch(WORKER, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || !d.success) throw new Error((d && d.error) || "No se pudo guardar. Intenta de nuevo.");
+      sal = d; pintarPildora(); cuentaCambio(); pintarVentana();
+    });
+  }
+  function verSaldo() { ponerCss(); if (sal) pintarVentana(); traerSaldo().then(function (d) { if (d) pintarVentana(); }); }
+  function pintarVentana() {
+    var pend = sal.devoluciones.filter(function (x) { return x.estado === "PENDIENTE"; })[0];
+    var dev = {}; sal.devoluciones.forEach(function (x) { dev[x.id] = x; });
+    var lista = sal.movimientos.map(function (m) {
+      var d = dev[m.ref], que = m.tipo === "DEVOLUCION" ? (m.monto > 0 ? "Devolución cancelada" : d && d.estado === "PAGADA" ? "Dinero devuelto ✓" : "Devolución pedida") : m.tipo === "USO" && m.monto > 0 ? "Volvió a tu saldo" : m.tipo === "ABONO" && m.monto < 0 ? "Pedido reactivado" : QUE[m.tipo];
+      var det = (m.tipo === "AJUSTE" ? m.nota : m.tipo === "DEVOLUCION" ? (d && d.medio ? d.medio + " " + d.cuenta : "") : m.ref);
+      return "<div><span>" + esc(que) + "<small>" + esc([det, fecha(m.creado)].filter(Boolean).join(" · ")) + (d && d.comprobante_url && m.monto < 0 ? ' · <a href="' + esc(d.comprobante_url) + '" target="_blank" rel="noopener">Comprobante</a>' : "") + '</small></span><b class="' + (m.monto > 0 ? "zgs-mas" : "") + '">' + (m.monto > 0 ? "+" : "−") + cop(Math.abs(m.monto)) + "</b></div>";
+    }).join("");
+    var ov = mostrar('<div class="zgb-h">Mi saldo a favor</div><div class="zgs-n">' + cop(sal.saldo) + "</div>" +
+      '<div class="zgb-p">' + (sal.saldo > 0 ? "Úsalo en cualquier pedido: al pagar te sale la opción. Si no alcanza, solo pagas lo que falta." : "Aquí queda tu dinero si un pedido pagado se rechaza.") + "</div>" +
+      sal.apartado.map(function (a) { return '<div class="zgs-caja"><b>' + cop(a.monto) + "</b> están apartados en el pedido " + esc(a.numero_orden) + ", que falta terminar de pagar." + (a.bold_url ? ' <a href="' + esc(a.bold_url) + '">Pagar ahora</a>' : "") + '<br><button type="button" data-liberar="' + esc(a.numero_orden) + '">Cancelar ese pedido y recuperar mi saldo</button></div>'; }).join("") +
+      (pend ? '<div class="zgs-caja">⏳ Pediste que te devolvamos <b>' + cop(pend.monto) + "</b> a " + esc(pend.medio + " " + pend.cuenta) + '. Te lo enviamos a esa cuenta.<br><button type="button" data-cancelar="' + esc(pend.id) + '">Cancelar y dejarlo en mi saldo</button></div>' : "") +
+      (sal.saldo > 0 && !pend ? '<button type="button" class="zgb-btn zgb-btn2" data-pedir>Quiero que me lo devuelvan</button>' : "") +
+      '<div class="zgs-e" role="alert"></div>' + (lista ? '<div class="zgs-l">' + lista + "</div>" : "") + '<button type="button" class="zgb-btn" data-zgb-cerrar="listo">Listo</button>');
+    var err = ov.querySelector(".zgs-e");
+    function accion(sel, cuerpo) { Array.prototype.forEach.call(ov.querySelectorAll(sel), function (b) { b.addEventListener("click", function () { b.disabled = true; enviarSaldo(cuerpo(b)).catch(function (e) { b.disabled = false; err.textContent = e.message; }); }); }); }
+    accion("[data-liberar]", function (b) { return { action: "liberar_saldo", numero_orden: b.getAttribute("data-liberar") }; });
+    accion("[data-cancelar]", function (b) { return { action: "cancelar_devolucion", id: b.getAttribute("data-cancelar") }; });
+    var p = ov.querySelector("[data-pedir]"); if (p) p.addEventListener("click", pedirDevolucion);
+  }
+  function pedirDevolucion() {
+    var idem = window.crypto && crypto.randomUUID ? crypto.randomUUID() : "";
+    var ov = mostrar('<div class="zgb-h">Pedir devolución</div><div class="zgb-p">Tienes ' + cop(sal.saldo) + ". Escribe a dónde te lo enviamos. Lo revisa una persona de Zona GSM.</div>" +
+      '<form class="zgs-f"><label>¿Cuánto?<input name="monto" inputmode="numeric" required value="' + cop(sal.saldo) + '"></label>' +
+      "<label>¿A dónde?<select name=\"medio\">" + sal.medios.map(function (m) { return "<option>" + esc(m) + "</option>"; }).join("") + "</select></label>" +
+      '<label>Número de cuenta, celular o llave<input name="cuenta" required minlength="5" maxlength="60" autocomplete="off"></label><label>A nombre de<input name="titular" required minlength="3" maxlength="80" autocomplete="name"></label>' +
+      '<div class="zgs-e" role="alert"></div><button class="zgb-btn">Pedir devolución</button><button type="button" class="zgb-btn zgb-btn2" data-volver>Volver</button></form>');
+    var f = ov.querySelector("form"), b = f.querySelector(".zgb-btn"), err = f.querySelector(".zgs-e");
+    f.querySelector("[data-volver]").addEventListener("click", pintarVentana);
+    f.addEventListener("submit", function (e) {
+      e.preventDefault();
+      b.disabled = true; err.textContent = "";
+      enviarSaldo({ action: "pedir_devolucion", monto: Number(f.monto.value.replace(/\D/g, "")), medio: f.medio.value, cuenta: f.cuenta.value.trim(), titular: f.titular.value.trim(), idem: idem }).catch(function (x) { b.disabled = false; err.textContent = x.message; });
+    });
+  }
+  function vigilarSaldo() {
+    var ses = leerSesion(), cel = ses ? ses.celular : "";
+    if (cel !== salCel || (cel && !document.hidden && Date.now() - salVisto > 60000)) traerSaldo();
+    else if (sal && !document.getElementById("zgs-pil")) pintarPildora();
+  }
+
   window.ZGBold = {
+    cop: cop, conSaldo: conSaldo, verSaldo: verSaldo,
     extraHistorial: extraHistorial,
     disponible: disponible, opciones: opciones, pct: pct, descontar: descontar, cuentaCambio: cuentaCambio, fiestaVip: fiestaVip,
     prepararFormulario: prepararFormulario, restaurarFormulario: restaurarFormulario,
     actualizarBoton: actualizarBoton, activo: activo, pagar: pagar, revisarRetorno: revisarRetorno, ponerCss: ponerCss,
   };
   ponerCss();
+  setTimeout(vigilarSaldo, 600);
+  setInterval(vigilarSaldo, 3000);
 })();

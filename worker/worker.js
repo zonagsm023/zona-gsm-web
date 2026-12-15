@@ -367,6 +367,24 @@ async function verVisitas(env) {
   const dias = [...Array(30)].map((_, i) => diaColombia(t - (29 - i) * 86400000)).map(dia => ({ dia, personas: de(d, dia), pedidos: de(p, dia) }));
   return { ahora: a[0], hoy: dias[29], dias, canales: Object.fromEntries(c.map(x => [x.numero_orden, x.canal])) };
 }
+// ---------- Saldo a favor del cliente (pesos) ----------
+// saldo_movs es el libro: el saldo es la suma de sus movimientos. ref = pedido, devolución o ajuste.
+//   ABONO: pedido pagado que se rechazó · USO: se gastó en un pedido · DEVOLUCION: dinero que se le manda al cliente · AJUSTE: lo cambió el dueño.
+let saldoListo = false;
+async function prepararSaldo(env) {
+  if (saldoListo) return;
+  await env.DB.batch([
+    "CREATE TABLE IF NOT EXISTS saldo_movs (id INTEGER PRIMARY KEY AUTOINCREMENT, celular TEXT NOT NULL, monto INTEGER NOT NULL, tipo TEXT NOT NULL, ref TEXT NOT NULL, nota TEXT NOT NULL DEFAULT '', creado TEXT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS idx_saldo_cel ON saldo_movs (celular)",
+    "CREATE INDEX IF NOT EXISTS idx_saldo_ref ON saldo_movs (ref, tipo)",
+    "CREATE TABLE IF NOT EXISTS saldo_devoluciones (id TEXT PRIMARY KEY, celular TEXT NOT NULL, monto INTEGER NOT NULL, medio TEXT NOT NULL DEFAULT '', cuenta TEXT NOT NULL DEFAULT '', titular TEXT NOT NULL DEFAULT '', estado TEXT NOT NULL, nota TEXT NOT NULL DEFAULT '', comprobante_url TEXT, creado TEXT NOT NULL, resuelto TEXT)",
+    "CREATE INDEX IF NOT EXISTS idx_saldo_dev ON saldo_devoluciones (celular, estado)",
+  ].map(q => env.DB.prepare(q)));
+  saldoListo = true;
+}
+const SQL_SALDO = "(SELECT COALESCE(SUM(monto), 0) FROM saldo_movs WHERE celular = ?1)"; // ?1 = celular
+const SQL_USO = "COALESCE((SELECT SUM(monto) FROM saldo_movs WHERE ref = numero_orden AND tipo = 'USO'), 0) AS uso"; // negativo: lo que ya se pagó con saldo
+const MEDIOS_DEVOLUCION = ["Nequi", "Daviplata", "Bancolombia", "Llave Bre-B", "Otro banco"];
 const CUPO_FIADO = 50000; // COP que puede deber un cliente de confianza para que su pedido salga solo
 
 // "pruebas", "produccion" o "" (apagado)
@@ -872,10 +890,100 @@ async function atender(request, env, ctx, interno) {
 
     async function clienteValido(pin, celular) {
       if (!str(pin) || !str(celular)) return null;
+      // El PIN protege el saldo del cliente: con muchos intentos malos a un mismo celular se deja de responder 10 minutos.
+      const mal = "mal:" + str(celular), hace = Date.now() - 600000;
+      if ((hits.get(mal) || []).filter(x => x > hace).length >= 25) return null;
       const c = await env.DB.prepare("SELECT * FROM clientes WHERE pin = ? AND celular = ?")
         .bind(str(pin), str(celular)).first();
-      if (c) visita(c.celular);
+      if (c) visita(c.celular); else limitado(mal, 25);
       return c;
+    }
+
+    // ---------- saldo a favor ----------
+    const filas = async (q, ...b) => (await env.DB.prepare(q).bind(...b).all()).results || [];
+    async function saldoDe(cel) {
+      await prepararSaldo(env);
+      return Number((await env.DB.prepare("SELECT " + SQL_SALDO + " AS n").bind(str(cel)).first()).n) || 0;
+    }
+    const netoDe = async (ref, tipo) => { await prepararSaldo(env); return Number((await env.DB.prepare("SELECT COALESCE(SUM(monto), 0) AS n FROM saldo_movs WHERE ref = ? AND tipo = ?").bind(str(ref), tipo).first()).n) || 0; };
+    const usoDe = async (nro) => -(await netoDe(nro, "USO"));
+    // Deja el total de un pedido (ref + tipo) en "objetivo". Es un solo paso: repetirlo no suma dos veces y el saldo nunca queda en negativo.
+    async function fijarSaldo(cel, tipo, ref, objetivo, nota) {
+      objetivo = Math.round(objetivo);
+      const neto = await netoDe(ref, tipo), d = objetivo - neto;
+      if (!d) return true;
+      const r = await env.DB.prepare("INSERT INTO saldo_movs (celular, monto, tipo, ref, nota, creado) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE (SELECT COALESCE(SUM(monto), 0) FROM saldo_movs WHERE ref = ?4 AND tipo = ?3) = ?7 AND (?2 > 0 OR " + SQL_SALDO + " + ?2 >= 0)")
+        .bind(str(cel), d, tipo, str(ref), str(nota).slice(0, 200), new Date().toISOString(), neto).run();
+      return !!r.meta.changes || (await netoDe(ref, tipo)) === objetivo;
+    }
+    // Devuelve lo apartado de un pedido sin pagar. Si el pedido se rechazó, ese dinero ya volvió como ABONO: no se suma otra vez.
+    const soltarUso = async (o, nota) => await netoDe(o.numero_orden, "ABONO") > 0 || fijarSaldo(o.celular, "USO", o.numero_orden, 0, nota);
+    const esRechazado = (o) => !!o && mapEstado(o.estado) === "RECHAZADO";
+    // Lo que le toca al cliente por un pedido: rechazado y pagado = todo; rechazado sin terminar de pagar = lo que puso con saldo.
+    const abonoDe = async (o) => !esRechazado(o) ? 0 : str(o.pago).toLowerCase() === "pagado" ? num(o.precio) : await usoDe(o.numero_orden);
+    // El pedido cambia de estado o de pago: el dinero pasa al saldo, o sale de él si ya no está rechazado. false = el cliente ya lo gastó.
+    async function ajustarAbono(antes, ahora) {
+      const a = Math.round(await abonoDe(antes)), b = Math.round(await abonoDe(ahora));
+      if (a === b) return true;
+      if (b < a && !await netoDe(ahora.numero_orden, "ABONO")) return true; // rechazados de antes de que existiera el saldo
+      return fijarSaldo(ahora.celular, "ABONO", ahora.numero_orden, b, b > a ? "Pedido rechazado" : "El pedido ya no está rechazado");
+    }
+    const YA_GASTO = () => json({ success: false, error: "El cliente ya usó el saldo que le quedó de este pedido, así que no se puede quitar el rechazo." }, 409);
+    // Saldo apartado en pedidos que el cliente no terminó de pagar en línea: vuelve a su saldo.
+    async function liberarReservas(cel, minutos, soloNro) {
+      await prepararBold(env); await prepararSaldo(env);
+      for (const [pref, sv] of Object.entries(SERVICES)) {
+        for (const o of await filas("SELECT *, " + SQL_USO + " FROM " + sv.table + " WHERE celular = ? AND bold_estado IN ('PENDIENTE', 'RECHAZADO')", str(cel))) {
+          if (o.uso < 0 && o.bold_estado === "RECHAZADO") { await soltarUso(o, "No se terminó el pago"); continue; }
+          if (!(o.uso < 0) || (soloNro && o.numero_orden !== soloNro)) continue;
+          try { await soltarReserva(pref, o, minutos); } catch (e) { console.error("Reserva", o.numero_orden, e && e.message); }
+        }
+      }
+    }
+    async function soltarReserva(pref, o, minutos) {
+      const x = await revisarPagoOrden(pref, o); // si ya pagó, aquí se confirma
+      if (!x || x.bold_estado !== "PENDIENTE" || Date.now() - Date.parse(str(o.fecha).replace(" ", "T") + "Z") < minutos * 60000) return;
+      const r = await env.DB.prepare("UPDATE " + SERVICES[pref].table + " SET bold_estado = 'RECHAZADO' WHERE numero_orden = ? AND bold_estado = 'PENDIENTE'").bind(o.numero_orden).run();
+      if (r.meta.changes) await soltarUso(o, "No se terminó el pago");
+    }
+    // A cada pedido del cliente: cuánto pagó con saldo y cuánto le quedó a favor.
+    async function conSaldo(cel, ordenes) {
+      await prepararSaldo(env);
+      const m = {};
+      for (const x of await filas("SELECT ref, tipo, SUM(monto) AS n FROM saldo_movs WHERE celular = ? AND tipo IN ('USO', 'ABONO') GROUP BY ref, tipo", str(cel))) m[x.tipo + x.ref] = x.n;
+      return ordenes.map(o => ({ ...o, saldo_usado: -(m["USO" + o.numero_orden] || 0), saldo_abonado: m["ABONO" + o.numero_orden] || 0 }));
+    }
+    async function verSaldo(cel) {
+      await liberarReservas(cel, 60);
+      const apartado = [];
+      for (const sv of Object.values(SERVICES)) for (const o of await filas("SELECT numero_orden, bold_url, " + SQL_USO + " FROM " + sv.table + " WHERE celular = ? AND bold_estado = 'PENDIENTE'", str(cel))) if (o.uso < 0) apartado.push({ numero_orden: o.numero_orden, monto: -o.uso, bold_url: o.bold_url || "" });
+      return {
+        saldo: await saldoDe(cel), apartado, medios: MEDIOS_DEVOLUCION,
+        movimientos: await filas("SELECT monto, tipo, ref, nota, creado FROM saldo_movs WHERE celular = ? ORDER BY id DESC LIMIT 60", str(cel)),
+        devoluciones: await filas("SELECT id, monto, medio, cuenta, estado, nota, comprobante_url, creado, resuelto FROM saldo_devoluciones WHERE celular = ? ORDER BY creado DESC LIMIT 20", str(cel)),
+      };
+    }
+    const refDe = (pre, idem) => pre + (/^[0-9a-f-]{36}$/i.test(str(idem)) ? str(idem) : crypto.randomUUID()).replace(/-/g, "").slice(0, 10).toUpperCase();
+    // Aparta el dinero y crea la devolución en una sola transacción. estado: PENDIENTE (la pidió el cliente) o PAGADA (el dueño ya la mandó).
+    async function crearDevolucion(id, cel, monto, d, estado) {
+      await prepararSaldo(env);
+      const t = new Date().toISOString();
+      const r = await env.DB.batch([
+        env.DB.prepare("INSERT INTO saldo_movs (celular, monto, tipo, ref, nota, creado) SELECT ?1, ?2, 'DEVOLUCION', ?3, '', ?4 WHERE " + SQL_SALDO + " + ?2 >= 0 AND NOT EXISTS (SELECT 1 FROM saldo_movs WHERE ref = ?3) AND (?5 = 'PAGADA' OR NOT EXISTS (SELECT 1 FROM saldo_devoluciones WHERE celular = ?1 AND estado = 'PENDIENTE'))")
+          .bind(str(cel), -monto, id, t, estado),
+        env.DB.prepare("INSERT OR IGNORE INTO saldo_devoluciones (id, celular, monto, medio, cuenta, titular, estado, nota, comprobante_url, creado, resuelto) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 WHERE EXISTS (SELECT 1 FROM saldo_movs WHERE ref = ?1 AND celular = ?2)")
+          .bind(id, str(cel), monto, d.medio || "", d.cuenta || "", d.titular || "", estado, d.nota || "", d.comprobante || null, t, estado === "PAGADA" ? t : null),
+      ]);
+      return !!r[0].meta.changes;
+    }
+    async function cancelarDevolucion(id, cel, nota) {
+      await prepararSaldo(env);
+      const t = new Date().toISOString();
+      const r = await env.DB.batch([
+        env.DB.prepare("UPDATE saldo_devoluciones SET estado = 'CANCELADA', nota = ?3, resuelto = ?4 WHERE id = ?1 AND estado = 'PENDIENTE' AND (?2 = '' OR celular = ?2)").bind(id, str(cel), nota, t),
+        env.DB.prepare("INSERT INTO saldo_movs (celular, monto, tipo, ref, nota, creado) SELECT celular, monto, 'DEVOLUCION', id, 'La devolución se canceló', ?2 FROM saldo_devoluciones WHERE id = ?1 AND estado = 'CANCELADA' AND (SELECT SUM(monto) FROM saldo_movs WHERE ref = ?1) < 0").bind(id, t),
+      ]);
+      return !!r[0].meta.changes;
     }
 
     // Sube a ImgBB. Reintenta hasta 3 veces si ImgBB está caído (5xx, respuesta que no es JSON o error de red).
@@ -955,11 +1063,11 @@ async function atender(request, env, ctx, interno) {
     const enProceso = (pref, nro) => env.DB.prepare("UPDATE " + SERVICES[pref].table + " SET estado = 'En Proceso' WHERE numero_orden = ? AND COALESCE(estado, 'Pendiente') = 'Pendiente'").bind(nro).run();
     // Lo que debe el cliente, contando el pedido que acaba de hacer.
     async function deudaDe(cel) {
-      await prepararBold(env);
+      await prepararBold(env); await prepararSaldo(env);
       let n = 0;
       for (const sv of Object.values(SERVICES)) {
-        const { results } = await env.DB.prepare("SELECT precio FROM " + sv.table + " WHERE celular = ? AND LOWER(COALESCE(pago, '')) <> 'pagado' AND COALESCE(bold_estado, '') NOT IN ('PENDIENTE', 'RECHAZADO') AND UPPER(COALESCE(estado, '')) NOT IN ('RECHAZADO', 'CANCELADO')").bind(str(cel)).all();
-        for (const o of results || []) n += num(o.precio);
+        const { results } = await env.DB.prepare("SELECT precio, " + SQL_USO + " FROM " + sv.table + " WHERE celular = ? AND LOWER(COALESCE(pago, '')) <> 'pagado' AND COALESCE(bold_estado, '') NOT IN ('PENDIENTE', 'RECHAZADO') AND UPPER(COALESCE(estado, '')) NOT IN ('RECHAZADO', 'CANCELADO')").bind(str(cel)).all();
+        for (const o of results || []) n += num(o.precio) + o.uso;
       }
       return n;
     }
@@ -1169,7 +1277,11 @@ async function atender(request, env, ctx, interno) {
         if (p.meta && p.meta.changes) enSegundoPlano(avisoTelegram("🧪 *Pago de PRUEBA aprobado* (" + (info.pasarela || "Bold") + ")\n*Orden N°:* " + nro + "\nEs plata de mentira: no se entregó ni se le compró nada al proveedor."));
         return await env.DB.prepare("SELECT * FROM " + sv.table + " WHERE numero_orden = ?").bind(nro).first();
       }
-      if (num(info.total) > 0 && num(info.total) + 1 < num(o.precio)) {
+      // Lo que puso con saldo a favor no pasa por Bold. Si el saldo apartado ya se había soltado, se vuelve a tomar; si no alcanza, queda por revisar.
+      const uso = await usoDe(nro), falta = Math.round(num(o.precio) - num(info.total));
+      const completo = !(num(info.total) > 0 && num(info.total) + 1 < num(o.precio) - uso) ||
+        (!!await env.DB.prepare("SELECT 1 FROM saldo_movs WHERE ref = ? AND tipo = 'USO'").bind(nro).first() && await fijarSaldo(o.celular, "USO", nro, -falta, "Pago del pedido"));
+      if (!completo) {
         await env.DB.prepare("UPDATE " + sv.table + " SET bold_estado = 'REVISAR' WHERE numero_orden = ?").bind(nro).run();
         await avisoTelegram("⚠️ *Pago " + (info.pasarela || "Bold") + " por revisar*\n\n*Orden N°:* " + nro + "\n" + (info.pasarela || "Bold") + " dice $" + num(info.total) + " pero el pedido es $" + num(o.precio) + ". No se entregó nada.");
         return o;
@@ -1177,6 +1289,8 @@ async function atender(request, env, ctx, interno) {
       const r = await env.DB.prepare("UPDATE " + sv.table + " SET pago = 'Pagado', bold_estado = 'APROBADO', bold_pago = ?, bold_metodo = ? WHERE numero_orden = ? AND COALESCE(bold_estado, '') <> 'APROBADO'")
         .bind(str(info.pagoId) || null, str(info.metodo) || null, nro).run();
       if (!r.meta || !r.meta.changes) return o; // otro aviso ya lo confirmó
+      const rechazada = esRechazado(await env.DB.prepare("SELECT estado FROM " + sv.table + " WHERE numero_orden = ?").bind(nro).first()); // pagó un pedido que ya estaba rechazado: no se compra, el dinero queda en su saldo
+      if (rechazada) await ajustarAbono({ ...o, estado: "Rechazado" }, { ...o, estado: "Rechazado", pago: "Pagado" });
 
       await env.DB.prepare(`INSERT OR IGNORE INTO cuentas_movimientos
         (id, external_key, origen, fecha, cliente, telefono, operador, detalle, costo, venta, moneda, usdt, estado, pagado)
@@ -1185,17 +1299,18 @@ async function atender(request, env, ctx, interno) {
         sv.op(o), sv.det(o), num(o.precio)).run();
       await env.DB.prepare("UPDATE cuentas_movimientos SET pagado = 'PAGADO' WHERE external_key = ?").bind(pref + ":" + nro).run();
 
-      const entrega = pref === "ESIM" ? await entregarEsimAuto(nro) : null;
+      const entrega = pref === "ESIM" && !rechazada ? await entregarEsimAuto(nro) : null;
       if (entrega && entrega.entregada) revisarVipDeOrden(sv, nro);
       // Pagado de verdad y sin eSIM en inventario: lo compra solo.
       let auto = "";
-      if (!entrega || !entrega.entregada) try { auto = await encolar(pref, nro, "COLA"); } catch (e) { console.error("Auto:", e && e.message); }
+      if (!rechazada && (!entrega || !entrega.entregada)) try { auto = await encolar(pref, nro, "COLA"); } catch (e) { console.error("Auto:", e && e.message); }
       const metodo = str(info.metodo).replace(/_/g, " ") || (info.pasarela || "Bold");
       const servicio = textoServicio(pref, o);
       let m = "✅ *PAGO CONFIRMADO (" + (info.pasarela || "Bold") + ")*\n\n*Orden N°:* " + nro + "\n*Cliente:* " + (o.nombre || "") + (Number(o.vip) ? " ⭐ VIP" : "") +
         "\n*Cel:* " + (o.celular || "") + "\n*Servicio:* " + servicio + (o.imei ? "\n*IMEI:* " + o.imei : "") +
-        (o.sim_line ? "\n*Línea SIM:* " + o.sim_line : "") + "\n*Total:* " + o.precio + "\n*Pagó con:* " + metodo + "\n" + (o.fuente ? "*Vino de:* " + o.fuente + "\n" : "");
-      if (entrega && entrega.entregada) m += "\n📲 *eSIM entregada sola.* Quedan " + entrega.quedan + " " + entrega.operador + ".";
+        (o.sim_line ? "\n*Línea SIM:* " + o.sim_line : "") + "\n*Total:* " + o.precio + "\n*Pagó con:* " + metodo + (uso > 0 && num(info.total) > 0 ? " + $" + uso + " de saldo a favor" : "") + "\n" + (o.fuente ? "*Vino de:* " + o.fuente + "\n" : "");
+      if (rechazada) m += "\n💰 El pedido estaba rechazado: el dinero quedó en el *saldo a favor* del cliente.";
+      else if (entrega && entrega.entregada) m += "\n📲 *eSIM entregada sola.* Quedan " + entrega.quedan + " " + entrega.operador + ".";
       else if (auto) m += "\n🤖 Ya está pagado: *se procesa solo*.";
       else if (entrega && entrega.motivo === "agotada") m += "\n⚠️ No hay eSIM " + entrega.operador + " en inventario: *entrégala tú*.";
       else if (entrega && entrega.motivo === "cantidad") m += "\n⚠️ Son varias eSIM: *entrégalas tú*.";
@@ -1224,6 +1339,7 @@ async function atender(request, env, ctx, interno) {
       }
       if (st === "EXPIRED" || st === "CANCELLED") {
         await env.DB.prepare("UPDATE " + SERVICES[pref].table + " SET bold_estado = 'RECHAZADO' WHERE numero_orden = ?").bind(o.numero_orden).run();
+        await soltarUso(o, "No se terminó el pago");
         return { ...o, bold_estado: "RECHAZADO" };
       }
       return o;
@@ -1236,7 +1352,7 @@ async function atender(request, env, ctx, interno) {
       for (const [pref, sv] of Object.entries(SERVICES)) {
         const { results } = await env.DB.prepare("SELECT * FROM " + sv.table + " WHERE bold_estado = 'PENDIENTE' ORDER BY id DESC LIMIT 5").all();
         for (const o of results || []) {
-          try { await revisarPagoOrden(pref, o); } catch (e) { console.error("Conciliar", o.numero_orden, e && e.message); }
+          try { if (await usoDe(o.numero_orden) > 0) await soltarReserva(pref, o, 60); else await revisarPagoOrden(pref, o); } catch (e) { console.error("Conciliar", o.numero_orden, e && e.message); }
         }
       }
     }
@@ -1296,11 +1412,15 @@ async function atender(request, env, ctx, interno) {
       const usarBold = str(data.metodo_pago).toLowerCase() === "bold";
       const opc = opcionesPago(cli);
       if (usarBold && !opc.bold) return json({ success: false, error: "El pago en línea no está disponible ahora." }, 400);
-      if (!usarBold && opc.despues === null) {
+      // Con saldo a favor: si alcanza se paga todo; si no, se aparta y el resto va por el pago de siempre.
+      const quiereSaldo = data.usar_saldo === true;
+      if (quiereSaldo) await liberarReservas(cli.celular, 0);
+      const saldo = quiereSaldo ? await saldoDe(cli.celular) : 0;
+      if (!usarBold && opc.despues === null && saldo <= 0) {
         return json({ success: false, error: "Este pedido se paga en línea. Actualiza la página (o la app) e intenta de nuevo." }, 400);
       }
       if (usarBold) await prepararBold(env);
-      const descuento = usarBold ? opc.ahora : opc.despues;
+      const descuento = usarBold || (saldo > 0 && opc.ahora !== null) ? opc.ahora : opc.despues;
       const pagaDespues = !usarBold && opc.bold; // cliente de confianza que paga luego
 
       const calc = await calcularPrecio(env, pref, data, descuento, cantidad);
@@ -1312,11 +1432,15 @@ async function atender(request, env, ctx, interno) {
       else if (calc.alza && !okOrigin) return json({ success: false, error: "El precio de este servicio subió. Haz el pedido en " + VOLVER[pref].replace("https://", "").replace("/", "") + " para ver el precio nuevo." }, 409);
       const precio = calc.precio;
       if (calc.duracion) data.duracion = calc.duracion;
+      const conTodo = saldo > 0 && saldo >= precio;
+      let usar = Math.min(saldo, Math.round(precio));
+      if (!conTodo && !usarBold && opc.despues === null) return json({ success: false, error: "Tu saldo no alcanza para este pedido. Paga el resto en línea." }, 400);
+      if (!conTodo && usarBold && usar > 0 && precio - usar < 1000) usar = Math.max(0, precio - 1000); // Bold no cobra menos de $1.000
       const numeroOrden = pref + "-" + rid();
       const nombre = limpio(cli.nombre || data.nombre);
 
       let comprobante = null;
-      if (!usarBold && data.comprobanteBase64) comprobante = (await subirImagen(data.comprobanteBase64)).url;
+      if (!usarBold && !conTodo && data.comprobanteBase64) comprobante = (await subirImagen(data.comprobanteBase64)).url;
       // Nadie se marca "Pagado" solo: con captura el admin la revisa; con Bold se confirma con Bold.
       const pago = "No Pagado";
 
@@ -1334,24 +1458,31 @@ async function atender(request, env, ctx, interno) {
           .bind(numeroOrden, nombre, cli.celular, cli.pin, limpio(data.tool), limpio(data.duracion), cantidad, precio, comprobante, pago, limpio(data.dato) || null);
         extra = "*Tool:* " + str(data.tool) + (data.duracion ? " (" + str(data.duracion) + ")" : "") + "\n*Cantidad:* " + cantidad + "\n";
       }
-      await insert.run();
+      if (usar > 0 && !await fijarSaldo(cli.celular, "USO", numeroOrden, -usar, "Pago del pedido")) return json({ success: false, error: "Tu saldo cambió. Actualiza la página e intenta de nuevo." }, 409);
+      try { await insert.run(); } catch (e) { if (usar > 0) await fijarSaldo(cli.celular, "USO", numeroOrden, 0, "El pedido no se creó"); throw e; }
       if (canal) enSegundoPlano(prepararVisitas(env).then(() => env.DB.prepare("INSERT OR IGNORE INTO orden_canal (numero_orden, canal) VALUES (?, ?)").bind(numeroOrden, canal).run()));
       const fuente = fuenteDe(data.fuente);
       if (fuente) await env.DB.prepare("UPDATE " + sv.table + " SET fuente = ? WHERE numero_orden = ?").bind(fuente, numeroOrden).run();
 
+      if (conTodo) {
+        await prepararBold(env);
+        await confirmarPago(pref, numeroOrden, { pasarela: "Saldo a favor", metodo: "SALDO A FAVOR" });
+        return json({ success: true, numero_orden: numeroOrden, pago: "Pagado", precio, vip: esVip, descuento, saldo_usado: usar, pagado_saldo: true });
+      }
       if (usarBold) {
         // Aún no se avisa al admin ni se anota en Cuentas: eso pasa cuando Bold confirma el pago.
         const desc = (pref === "ORD" ? "No Registro " + str(data.operador)
           : pref === "ESIM" ? "E-SIM " + opEsim(data.operador) + " x" + cantidad
           : "Renta " + str(data.tool) + " x" + cantidad) + " · " + numeroOrden;
         try {
-          const l = await crearLinkBold(numeroOrden, precio, desc, str(data.volver));
+          const l = await crearLinkBold(numeroOrden, precio - usar, desc, str(data.volver));
           await env.DB.prepare("UPDATE " + sv.table + " SET bold_estado = 'PENDIENTE', bold_link = ?, bold_url = ? WHERE numero_orden = ?")
             .bind(l.link, l.url, numeroOrden).run();
-          return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip, descuento, pago_url: l.url });
+          return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip, descuento, saldo_usado: usar, pago_url: l.url });
         } catch (e) {
           console.error("Pago en línea:", e && e.message);
           await env.DB.prepare("DELETE FROM " + sv.table + " WHERE numero_orden = ?").bind(numeroOrden).run();
+          if (usar > 0) await fijarSaldo(cli.celular, "USO", numeroOrden, 0, "No se pudo abrir el pago");
           return json({ success: false, error: "No se pudo abrir el pago en línea. Intenta de nuevo en un momento." }, 502);
         }
       }
@@ -1377,7 +1508,7 @@ async function atender(request, env, ctx, interno) {
       let m = "🚨 *NUEVA SOLICITUD (" + sv.origen + ")* 🚨\n\n*Orden N°:* " + numeroOrden +
         "\n*Cliente:* " + nombre + (esVip ? " ⭐ VIP" : "") + "\n*Cel:* " + cli.celular + "\n" + extra +
         "*Total:* " + precio + (descuento ? " (-" + descuento + "%)" : "") + "\n*Pago:* " + pago +
-        (pagaDespues ? " (paga después)" : "") + "\n" + (fuente ? "*Vino de:* " + fuente + "\n" : "");
+        (pagaDespues ? " (paga después)" : "") + "\n" + (usar > 0 ? "*Usó saldo a favor:* $" + usar + " · *falta* $" + (precio - usar) + "\n" : "") + (fuente ? "*Vino de:* " + fuente + "\n" : "");
       if (auto) m += auto === "INVENTARIO" ? "📲 *eSIM entregada del inventario* (fiado).\n" : auto === "COLA" ? "🤖 *Se procesa solo* (fiado).\n" : "✋ *Espera tu aprobación* en el Admin.\n";
       if (comprobante) m += "*Comprobante:* [Ver Foto](" + comprobante + ")";
       await avisoTelegram(m, comprobante);
@@ -1397,7 +1528,7 @@ async function atender(request, env, ctx, interno) {
       }).catch(e => console.error("Push admin:", e));
       if (ctx && ctx.waitUntil) ctx.waitUntil(tareaAdmin);
 
-      return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip, descuento });
+      return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip, descuento, saldo_usado: usar });
     }
 
     // Avisa al cliente (push) que su pedido cambió, sin hacer esperar al admin.
@@ -1426,6 +1557,15 @@ async function atender(request, env, ctx, interno) {
       const nro = str(data.numero_orden);
       const key = pref + ":" + nro;
       if (!nro) return json({ success: false, error: "numero_orden requerido" }, 400);
+
+      const antes = await env.DB.prepare("SELECT * FROM " + sv.table + " WHERE numero_orden = ?").bind(nro).first();
+      if (antes) {
+        const ahora = tipo === "status" ? { ...antes, estado: str(data.estado) } : tipo === "payment" ? { ...antes, pago: data.pago === "Pagado" ? "Pagado" : "No Pagado" } : tipo === "deliver" ? { ...antes, estado: str(data.estado) || "Exitoso" } : antes;
+        // Rechazar algo ya entregado le devuelve el dinero al cliente: lo decide el dueño.
+        if (socio && mapEstado(antes.estado) === "EXITOSO" && esRechazado(ahora)) return json({ success: false, error: "Este pedido ya se entregó: solo el dueño lo puede rechazar." }, 403);
+        if (!await ajustarAbono(antes, ahora)) return YA_GASTO();
+        if (tipo === "delete" && !esRechazado(antes) && str(antes.pago).toLowerCase() !== "pagado") await fijarSaldo(antes.celular, "USO", nro, 0, "El pedido se eliminó");
+      }
 
       if (tipo === "delete" || tipo === "deliver" || (tipo === "status" && mapEstado(data.estado) !== "EN PROCESO")) await quitarDeFila(nro);
       if (tipo === "status") {
@@ -1667,9 +1807,17 @@ async function atender(request, env, ctx, interno) {
             const cli = await clienteValido(pin, celular);
             if (!cli) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
             const cuenta = await cuentaCliente(cli);
-            return json({ success: true, modo: modo || "apagado", ...opcionesPago(cli), cliente: cuenta });
+            return json({ success: true, modo: modo || "apagado", ...opcionesPago(cli), cliente: cuenta, saldo: await saldoDe(cli.celular) });
           }
           return json({ success: true, bold: boldPermitido(cel ? { celular: cel } : null), modo: modo || "apagado" });
+        }
+
+        // Saldo a favor del cliente, sus movimientos y sus devoluciones
+        if (action === "get_saldo") {
+          if (limitado("get:" + ip, 120, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429);
+          const cli = await clienteValido(pin, celular);
+          if (!cli) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
+          return json({ success: true, ...await verSaldo(cli.celular) });
         }
 
         // La página/app pregunta cómo va el pago de su pedido (y si ya llegó la eSIM)
@@ -1687,6 +1835,7 @@ async function atender(request, env, ctx, interno) {
           return json({ success: true, orden: {
             numero_orden: o.numero_orden, precio: o.precio, pago: o.pago, estado: o.estado,
             bold_estado: o.bold_estado || "", bold_url: o.bold_estado === "PENDIENTE" ? o.bold_url || "" : "",
+            saldo_usado: await usoDe(nro), saldo_abonado: await netoDe(nro, "ABONO"),
             bold_metodo: o.bold_metodo || "", operador: o.operador || "", cantidad: o.cantidad || 1, tool: o.tool || "", tiempo: o.tiempo || "",
             qr_url: o.qr_url || "", numero_esim: o.numero_esim || "", credenciales: o.credenciales || "",
           } });
@@ -1698,7 +1847,7 @@ async function atender(request, env, ctx, interno) {
           const cli = await clienteValido(pin, celular);
           if (!cli) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
           const { results } = await env.DB.prepare("SELECT * FROM " + porCliente[action] + " WHERE celular = ? ORDER BY id DESC").bind(cli.celular).all();
-          return json({ success: true, ordenes: results || [], cliente: await cuentaCliente(cli) });
+          return json({ success: true, ordenes: await conSaldo(cli.celular, results || []), cliente: await cuentaCliente(cli) });
         }
 
         if (!esAdmin(null)) socio = await socioActual();
@@ -1718,6 +1867,17 @@ async function atender(request, env, ctx, interno) {
             pedidos: (await env.DB.prepare("SELECT numero_orden, seccion, estado, motivo, proveedor, prov_ref, respuesta, costo_usd, costo_cop FROM auto_pedidos ORDER BY creado DESC LIMIT 500").all()).results || [] });
         }
         // Visitas: solo el dueño (no está en SOCIO_VE).
+        if (action === "get_saldos") {
+          await prepararSaldo(env);
+          const nom = "(SELECT nombre FROM clientes c WHERE c.celular = x.celular) AS nombre", ordenes = {};
+          for (const o of await filas("SELECT ref, tipo, SUM(monto) AS n FROM saldo_movs WHERE tipo IN ('USO', 'ABONO') GROUP BY ref, tipo HAVING n <> 0")) (ordenes[o.ref] = ordenes[o.ref] || {})[o.tipo === "USO" ? "usado" : "abonado"] = Math.abs(o.n);
+          return json({ success: true, ordenes,
+            clientes: await filas("SELECT x.celular, SUM(x.monto) AS saldo, " + nom + " FROM saldo_movs x GROUP BY x.celular HAVING saldo > 0 ORDER BY saldo DESC"),
+            pendientes: await filas("SELECT x.*, " + nom + " FROM saldo_devoluciones x WHERE estado = 'PENDIENTE' ORDER BY creado"),
+            resueltas: await filas("SELECT x.*, " + nom + " FROM saldo_devoluciones x WHERE estado <> 'PENDIENTE' ORDER BY resuelto DESC LIMIT 30"),
+            movimientos: await filas("SELECT x.*, " + nom + " FROM saldo_movs x ORDER BY id DESC LIMIT 100"),
+          });
+        }
         if (action === "get_visitas") return json({ success: true, ...await verVisitas(env) });
         if (action === "get_orders") return json({ success: true, ordenes: sinPin((await env.DB.prepare("SELECT * FROM ordenes" + SIN_BOLD_PENDIENTE).all()).results) });
         if (action === "get_clients") {
@@ -1820,6 +1980,25 @@ async function atender(request, env, ctx, interno) {
         }
         if (CREATE_ACTIONS[action]) return await crearOrden(CREATE_ACTIONS[action], data);
 
+        // Saldo a favor: pedir que se lo devuelvan, cancelar esa solicitud o soltar lo apartado en un pedido sin pagar
+        if (action === "pedir_devolucion" || action === "cancelar_devolucion" || action === "liberar_saldo") {
+          if (limitado("sal:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos. Espera unos minutos." }, 429);
+          const c = await clienteValido(data.pin, data.celular);
+          if (!c) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
+          if (action === "liberar_saldo") await liberarReservas(c.celular, 0, str(data.numero_orden) || "-");
+          else if (action === "cancelar_devolucion") {
+            if (!await cancelarDevolucion(str(data.id), str(c.celular), "La cancelaste tú")) return json({ success: false, error: "Esa devolución ya se resolvió." }, 409);
+          } else {
+            const monto = Number(data.monto), medio = str(data.medio), cuenta = limpio(data.cuenta).slice(0, 60), titular = limpio(data.titular).slice(0, 80);
+            if (!Number.isInteger(monto) || monto < 1) return json({ success: false, error: "Escribe cuánto quieres que te devolvamos." }, 400);
+            if (!MEDIOS_DEVOLUCION.includes(medio) || cuenta.length < 5 || titular.length < 3) return json({ success: false, error: "Escribe a qué cuenta te lo enviamos y a nombre de quién está." }, 400);
+            if (monto > await saldoDe(c.celular)) return json({ success: false, error: "Tu saldo no alcanza para esa devolución." }, 400);
+            if (!await crearDevolucion(refDe("DEV-", data.idem), c.celular, monto, { medio, cuenta, titular }, "PENDIENTE")) return json({ success: false, error: "Ya tienes una devolución pendiente." }, 409);
+            enSegundoPlano(avisoTelegram("💸 *Piden una devolución*\n*Cliente:* " + str(c.nombre).replace(/[*_`\[\]]/g, " ") + "\n*Cel:* " + c.celular + "\n*Valor:* $" + monto.toLocaleString("es-CO") + "\nLa cuenta está en el Admin, pestaña Saldos."));
+          }
+          return json({ success: true, ...await verSaldo(c.celular) });
+        }
+
         // La app guarda aquí su "dirección" de notificaciones (token de Firebase)
         if (action === "register_push" || action === "unregister_push") {
           if (limitado("push:" + ip, 30, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429);
@@ -1860,6 +2039,25 @@ async function atender(request, env, ctx, interno) {
         }
 
         if (ADMIN_ACTIONS[action]) return await accionAdmin(action, data);
+
+        // ---------- Saldos y devoluciones (solo el dueño: no están en SOCIO_HACE) ----------
+        if (action === "saldo_devolucion") {
+          await prepararSaldo(env);
+          const id = str(data.id);
+          if (data.accion === "cancelar") return await cancelarDevolucion(id, "", limpio(data.nota) || "Vuelve a tu saldo") ? json({ success: true }) : json({ success: false, error: "Esa devolución ya se resolvió." }, 409);
+          let foto = null;
+          if (data.comprobanteBase64) { const s = await subirImagen(data.comprobanteBase64); if (!s.url) return json({ success: false, error: s.error }, 502); foto = s.url; }
+          const r = await env.DB.prepare("UPDATE saldo_devoluciones SET estado = 'PAGADA', nota = ?, comprobante_url = ?, resuelto = ? WHERE id = ? AND estado = 'PENDIENTE'").bind(limpio(data.nota), foto, new Date().toISOString(), id).run();
+          return r.meta.changes ? json({ success: true }) : json({ success: false, error: "Esa devolución ya se resolvió." }, 409);
+        }
+        if (action === "saldo_devolver" || action === "saldo_ajuste") {
+          const c = await env.DB.prepare("SELECT celular FROM clientes WHERE celular = ?").bind(str(data.celular)).first(), monto = Number(data.monto), nota = limpio(data.nota);
+          if (!c) return json({ success: false, error: "No hay un cliente con ese celular." }, 400);
+          if (!Number.isInteger(monto) || !monto || Math.abs(monto) > 5000000 || (action === "saldo_devolver" && monto < 0)) return json({ success: false, error: "Valor inválido." }, 400);
+          if (action === "saldo_ajuste" && nota.length < 3) return json({ success: false, error: "Escribe el motivo: el cliente lo ve en sus movimientos." }, 400);
+          const ok = action === "saldo_devolver" ? await crearDevolucion(refDe("DEV-", data.idem), c.celular, monto, { nota }, "PAGADA") : await fijarSaldo(c.celular, "AJUSTE", refDe("AJ-", data.idem), monto, nota);
+          return ok ? json({ success: true, saldo: await saldoDe(c.celular) }) : json({ success: false, error: "El saldo del cliente no alcanza, o ya quedó guardado." }, 409);
+        }
 
         // Enviar al proveedor lo que esperaba al admin (o intentarlo otra vez)
         if (action === "auto_enviar") {
@@ -1975,6 +2173,7 @@ async function atender(request, env, ctx, interno) {
         }
         if (action === "delete_client") {
           const borrado = await env.DB.prepare("SELECT celular FROM clientes WHERE id = ?").bind(str(data.id)).first();
+          if (borrado && (await saldoDe(borrado.celular) > 0 || await env.DB.prepare("SELECT 1 FROM saldo_devoluciones WHERE celular = ? AND estado = 'PENDIENTE'").bind(str(borrado.celular)).first())) return json({ success: false, error: "Este cliente tiene saldo a favor o una devolución pendiente. Resuélvelo primero." }, 409);
           await env.DB.prepare("DELETE FROM clientes WHERE id = ?").bind(str(data.id)).run();
           if (borrado && borrado.celular) {
             await prepararTablaPush(env);
@@ -1986,12 +2185,13 @@ async function atender(request, env, ctx, interno) {
         if (action === "notify_debt") {
           const cel = str(data.celular);
           if (!cel) return json({ success: false, error: "celular requerido" }, 400);
+          await prepararSaldo(env);
           let total = 0, servicios = 0;
           for (const sv of Object.values(SERVICES)) {
-            const { results } = await env.DB.prepare("SELECT precio, pago, estado FROM " + sv.table + " WHERE celular = ?").bind(cel).all();
+            const { results } = await env.DB.prepare("SELECT precio, pago, estado, " + SQL_USO + " FROM " + sv.table + " WHERE celular = ?").bind(cel).all();
             for (const o of results || []) {
               if (str(o.pago).toLowerCase() === "pagado" || str(o.estado).toLowerCase() === "rechazado") continue;
-              total += num(o.precio);
+              total += num(o.precio) + o.uso;
               servicios++;
             }
           }
@@ -2057,6 +2257,8 @@ async function atender(request, env, ctx, interno) {
             const m = row && /^(ORD|ESIM|RENT):(.+)$/.exec(str(row.external_key));
             if (m) {
               const p = c.pagado === "PAGADO" ? "Pagado" : "No Pagado";
+              const o = await env.DB.prepare("SELECT * FROM " + SERVICES[m[1]].table + " WHERE numero_orden = ?").bind(m[2]).first();
+              if (o && !await ajustarAbono(o, { ...o, pago: p })) return YA_GASTO();
               await env.DB.prepare("UPDATE " + SERVICES[m[1]].table + " SET pago = ? WHERE numero_orden = ?").bind(p, m[2]).run();
               avisarCambio(SERVICES[m[1]], m[2]);
               revisarVipDeOrden(SERVICES[m[1]], m[2]);

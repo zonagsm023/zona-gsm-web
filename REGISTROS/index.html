@@ -659,7 +659,7 @@
 
   <script src="https://zonagsm.site/js/medir.js?v=2"></script>
   <script src="https://zonagsm.site/js/visita.js?v=1" defer></script>
-  <script src="https://zonagsm.site/js/bold-pago.js?v=3.4"></script>
+  <script src="https://zonagsm.site/js/bold-pago.js?v=3.5"></script>
   <script>
     const WORKER_URL = "https://telegram-zonagsm.zonagsm023.workers.dev";
 
@@ -1584,7 +1584,8 @@
           simLine: needsSimLine ? simLine : null,
           imei: imei,
           precio: precioFinal,
-          comprobanteBase64: receiptBase64
+          comprobanteBase64: receiptBase64,
+          usar_saldo: !!(window.ZGBold && ZGBold.conSaldo && ZGBold.conSaldo(document.getElementById('imeiForm')))
         };
 
         // Pago en línea con Bold: crea el pedido y lleva a la pantalla de pago
@@ -1760,7 +1761,7 @@
               <div class="client-order-details">
                 <div><strong>Servicio:</strong> No Registro ${escapeHtml(o.operador)}</div>
                 <div><strong>IMEI:</strong> ${escapeHtml(o.imei)}</div>
-                <div><strong>Precio:</strong> ${escapeHtml(o.precio)}</div>
+                <div><strong>Precio:</strong> ${escapeHtml(window.ZGBold && ZGBold.cop && o.precio ? ZGBold.cop(o.precio) : o.precio)}</div>
                 <div><strong>Pago:</strong> ${escapeHtml(estadoPago)}</div>
                 ${window.ZGBold ? ZGBold.extraHistorial(o) : ''}
                 <div style="font-size: 11px; color: #94a3b8; margin-top: 5px;">Solicitado el: ${escapeHtml(fecha)}</div>

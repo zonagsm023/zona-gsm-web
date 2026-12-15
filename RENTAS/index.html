@@ -503,7 +503,7 @@
 
   <script src="https://zonagsm.site/js/medir.js?v=2"></script>
   <script src="https://zonagsm.site/js/visita.js?v=1" defer></script>
-  <script src="https://zonagsm.site/js/bold-pago.js?v=3.4"></script>
+  <script src="https://zonagsm.site/js/bold-pago.js?v=3.5"></script>
   <script>
     const WORKER_URL = "https://telegram-zonagsm.zonagsm023.workers.dev";
     const PIN_SESSION_KEY = "zg_rent_pin_session_v1";
@@ -1150,6 +1150,7 @@
             precio: totalCop,
             dato,
             comprobanteBase64: receiptBase64,
+            usar_saldo: !!(window.ZGBold && ZGBold.conSaldo && ZGBold.conSaldo(document.getElementById("rentForm"))),
           }),
         });
         const result = await res.json();
@@ -1280,7 +1281,7 @@
             </div>
             <div class="client-order-details">
               <div><strong>Tool:</strong> ${escapeHtml(o.tool)} (${escapeHtml(o.duracion || "")} · ${escapeHtml(o.cantidad || 1)} und)</div>
-              <div><strong>Total:</strong> ${escapeHtml(o.precio)}</div>
+              <div><strong>Total:</strong> ${escapeHtml(window.ZGBold && ZGBold.cop && o.precio ? ZGBold.cop(o.precio) : o.precio)}</div>
               ${window.ZGBold ? ZGBold.extraHistorial(o) : ""}
               ${o.credenciales ? `
                 <div class="rent-access-box">
