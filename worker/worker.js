@@ -1,4 +1,8 @@
-// Zona GSM — Worker v4.2 (seguro)
+// Zona GSM — Worker v4.3 (seguro)
+//
+// v4.3:
+//  - Gestor de APIs (get_apis, api_renta): el dueño ve los proveedores conectados y elige qué servicio de HeartUnlocks compra cada renta,
+//    o la deja manual. El precio de venta no cambia.
 //
 // v4.2:
 //  - Socios inversionistas: entran con un pase de zonagsmserver.com, con permisos limitados, tope diario e historial.
@@ -248,6 +252,16 @@ async function apagados(env) {
   const off = (n) => l.has("off_RENT_" + n) ? l.get("off_RENT_" + n) === "1" : cerradas && !manual.includes(n);
   return { rentas: { modo, api: api && { caido: api.caido, t: api.t }, tools, manual, fijas: tools.filter(n => !manual.includes(n) && l.has("off_RENT_" + n)) }, RENT: tools.filter(off), ORD: conPrecio(PRECIOS_REGISTRO).filter(n => l.has("off_ORD_" + n)), ESIM: conPrecio(PRECIOS_ESIM).filter(n => l.has("off_ESIM_" + n)) };
 }
+// Precio normal de una renta en pesos.
+const calcularRenta = (n, sube, rate) => redondear100(Number((TOOLS_RENTA[n][0] + (sube[n] || 0) + RENTA_MARGEN_USD).toFixed(2)) * rate);
+// Lo que compra cada renta: lo de siempre (apis.base) más los cambios del dueño (api_RENT_<herramienta>). Igual que rentasDe en zona-gsm-server.
+async function mapaApis(env) {
+  await prepararAuto(env);
+  const cfg = Object.fromEntries(((await env.DB.prepare("SELECT k, v FROM auto_config WHERE k = 'apis' OR k LIKE 'activo%' OR k LIKE 'api_RENT%'").all()).results || []).map(x => [x.k, x.v]));
+  const apis = JSON.parse(cfg.apis || "null"), rentas = { ...(apis ? apis.base : {}) };
+  for (const k in cfg) if (k.startsWith("api_RENT_")) { const n = k.slice(9); if (cfg[k] === "MANUAL") delete rentas[n]; else rentas[n] = cfg[k]; }
+  return { apis, cfg, rentas };
+}
 // Devuelve { precio, duracion? } calculado en el servidor, o { error }. pct = descuento en %.
 async function calcularPrecio(env, pref, data, pct, cantidad, conAlza = true) {
   const sube = (await alzas(env))[pref];
@@ -272,8 +286,7 @@ async function calcularPrecio(env, pref, data, pct, cantidad, conAlza = true) {
   const t = TOOLS_RENTA[nombre];
   if (!t) return { error: "Herramienta no reconocida." };
   if (!t[0] || (await apagados(env)).RENT.includes(nombre)) return { error: "Esta renta está offline por ahora. Intenta más tarde." };
-  const rate = await tasaUsdCop();
-  let unit = redondear100(Number((t[0] + (sube[nombre] || 0) + RENTA_MARGEN_USD).toFixed(2)) * rate);
+  let unit = calcularRenta(nombre, sube, await tasaUsdCop());
   unit = conDescuento(unit, pct);
   return { precio: unit * cantidad, duracion: t[1], alza: !!sube[nombre] };
 }
@@ -1866,6 +1879,15 @@ async function atender(request, env, ctx, interno) {
             saldos: Object.keys(cfg).filter(k => k.startsWith("saldo_")).map(k => JSON.parse(cfg[k])),
             pedidos: (await env.DB.prepare("SELECT numero_orden, seccion, estado, motivo, proveedor, prov_ref, respuesta, costo_usd, costo_cop FROM auto_pedidos ORDER BY creado DESC LIMIT 500").all()).results || [] });
         }
+        // Gestor de APIs: solo el dueño (no está en SOCIO_VE). zona-gsm-server deja en "apis" los proveedores, sus servicios y costos.
+        if (action === "get_apis") {
+          const { apis, cfg, rentas } = await mapaApis(env), rate = await tasaUsdCop(), off = await apagados(env);
+          if (!apis) return json({ success: false, error: "Todavía no llegan los datos del proveedor. Intenta en 5 minutos." }, 503);
+          const listas = { ORD: PRECIOS_REGISTRO, ESIM: PRECIOS_ESIM }, sube = await alzas(env);
+          return json({ success: true, t: apis.t, rate, provs: apis.provs, servicios: apis.servicios, activo: Object.fromEntries(Object.keys(SERVICES).map(p => [p, cfg["activo_" + p] === "1"])),
+            rentas: off.rentas.tools.map(n => ({ n, dura: TOOLS_RENTA[n][1], venta: calcularRenta(n, sube.RENT, rate), sid: rentas[n] || "", base: apis.base[n] || "", pide: apis.pide[n] || [], off: off.RENT.includes(n) })),
+            otros: ["ORD", "ESIM"].flatMap(s => apis[s].filter(x => listas[s][x.n]).map(x => ({ s, ...x, venta: listas[s][x.n] + (sube[s][x.n] || 0), off: off[s].includes(x.n) }))) });
+        }
         // Visitas: solo el dueño (no está en SOCIO_VE).
         if (action === "get_saldos") {
           await prepararSaldo(env);
@@ -2101,6 +2123,24 @@ async function atender(request, env, ctx, interno) {
           enSegundoPlano(enviarPush(env, ADMIN_PUSH, { tipo: "admin_bold", encendido: data.activo ? "1" : "0" }).catch(() => {}));
           enSegundoPlano(avisoTelegram(data.activo ? "💳 *Bold ENCENDIDO*: los clientes pagan en línea y el pedido sale solo." : "✋ *Bold APAGADO*: los clientes pagan con comprobante y tú apruebas cada pedido."));
           return json({ success: true, encendido: !!data.activo });
+        }
+        // Qué servicio de HeartUnlocks compra cada renta (o MANUAL). El precio de venta no cambia.
+        if (action === "api_renta") {
+          const n = str(data.tool), sid = str(data.sid), { apis, rentas } = await mapaApis(env);
+          if (!apis || !TOOLS_RENTA[n] || !TOOLS_RENTA[n][0]) return json({ success: false, error: "Renta no válida." }, 400);
+          if (sid !== "MANUAL") {
+            const x = apis.servicios.find(y => y.sid === sid), pide = apis.pide[n] || [];
+            if (!x || !(x.costo > 0)) return json({ success: false, error: "Ese servicio ya no está en HeartUnlocks." }, 400);
+            const falta = x.pide.filter(p => !pide.includes(p));
+            if (falta.length) return json({ success: false, error: "Ese servicio pide " + falta.join(" y ") + " y la página no se lo pregunta al cliente: no saldría solo." }, 400);
+            const rate = await tasaUsdCop(), venta = calcularRenta(n, (await alzas(env)).RENT, rate);
+            if (x.costo * rate >= venta) return json({ success: false, error: "Perderías: te cuesta " + x.costo + " USD y la vendes en $" + venta.toLocaleString("es-CO") + "." }, 400);
+          }
+          if (sid === "MANUAL") delete rentas[n]; else rentas[n] = sid;
+          const api = JSON.parse(((await env.DB.prepare("SELECT v FROM auto_config WHERE k = 'rent_api'").first()) || {}).v || "null");
+          await env.DB.batch([env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES (?, ?)").bind("api_RENT_" + n, sid),
+            ...(api ? [env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES ('rent_api', ?)").bind(JSON.stringify({ ...api, tools: Object.keys(rentas) }))] : [])]);
+          return json({ success: true });
         }
         if (action === "auto_config") {
           if (!SERVICES[str(data.seccion)]) return json({ success: false, error: "Sección no válida." }, 400);

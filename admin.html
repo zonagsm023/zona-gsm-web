@@ -190,8 +190,27 @@
   .bold-barra.on .bold-estado { background: #dcfce7; color: #166534; } .bold-texto { color: #475569; font-size: 14px; flex: 1; min-width: 200px; }
   .bold-boton { border: 0; border-radius: 10px; padding: 9px 16px; font-weight: 800; cursor: pointer; background: #16a34a; color: #fff; }
   .bold-barra.on .bold-boton { background: #fff; color: #b91c1c; border: 1.5px solid #b91c1c; }
+    /* Gestor de APIs */
+    #view-apis h3 { margin: 22px 0 8px; font-size: 15px; color: #0f172a; } #view-apis h3 small { font-weight: 600; color: #475569; }
+    .api-nota { font-size: 12.5px; color: #475569; margin: 8px 0; }
+    .api-provs, .api-sws { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+    .api-prov, .api-sw { border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px; background: #fff; color: #0f172a; }
+    .api-prov > div:first-child { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .api-prov small { color: #475569; }
+    .api-e { font-size: 11.5px; font-weight: 800; padding: 3px 8px; border-radius: 99px; } .api-e.ok { background: #dcfce7; color: #166534; } .api-e.mal { background: #fee2e2; color: #b91c1c; }
+    .api-saldo { font-size: 22px; font-weight: 800; margin: 6px 0 2px; } .api-saldo.bajo { color: #b91c1c; }
+    .api-sw { text-align: left; cursor: pointer; border-color: #fca5a5; background: #fef2f2; font: inherit; font-size: 13px; } .api-sw.on { border-color: #86efac; background: #f0fdf4; }
+    .api-sw span { display: block; font-weight: 700; color: #b91c1c; } .api-sw.on span { color: #166534; }
+    #apiFiltro { width: 100%; max-width: 280px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 14px; margin-bottom: 10px; }
+    .api-tabla table { width: 100%; min-width: 0; border-collapse: collapse; font-size: 13px; } .api-tabla td, .api-tabla th { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e2e8f0; }
+    .api-tabla select { width: 100%; min-width: 200px; max-width: 430px; padding: 8px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; background: #fff; color: #0f172a; }
+    .api-tabla td:nth-child(2) { width: 46%; } .api-tabla td:nth-child(n+3) { white-space: nowrap; }
+    @media (max-width: 700px) {
+      .api-tabla thead { display: none; } .api-tabla tr { display: grid; height: auto; grid-auto-rows: auto; align-items: start; grid-template-columns: repeat(3, 1fr); padding: 10px 0; border-bottom: 1px solid #cbd5e1; } .api-tabla td { border: 0; padding: 4px 6px; width: auto !important; height: auto; max-height: none; }
+      .api-tabla td:nth-child(-n+2) { grid-column: 1 / -1; } .api-tabla select { min-width: 0; max-width: none; font-size: 16px; }
+      .api-tabla td:nth-child(n+3)::before { display: block; font-size: 11px; color: #475569; content: 'Costo'; } .api-tabla td:nth-child(4)::before { content: 'Venta'; } .api-tabla td:nth-child(5)::before { content: 'Ganancia'; }
+    }
     /* Socio: se esconde lo que solo hace el dueño. El Worker igual lo rechaza. */
-    body.socio :is(div:has(> #boldEstado), #tab-inventario-btn, #tab-visitas-btn, #tab-saldos-btn, #chkBorrar, #chkBorrarTodo, .btn-delete, .btn-vip, [onclick^="togglePagoDespues"], [onclick^="notificarSaldo"], .auto-pie label) { display: none; }
+    body.socio :is(#tab-apis-btn, div:has(> #boldEstado), #tab-inventario-btn, #tab-visitas-btn, #tab-saldos-btn, #chkBorrar, #chkBorrarTodo, .btn-delete, .btn-vip, [onclick^="togglePagoDespues"], [onclick^="notificarSaldo"], .auto-pie label) { display: none; }
     body.socio .pago-select { pointer-events: none; }
     .vis { background: #fff; border: 1px solid #cbd5e1; padding: 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 20px 34px; }
     .vis h3 { font-size: 15px; } .vis p { font-size: 12.5px; color: #475569; line-height: 1.5; margin-top: 8px; }
@@ -249,6 +268,7 @@
       <button class="tab-btn" id="tab-inventario-btn" onclick="showTab('inventario')">Inventario E-SIM</button>
       <button class="tab-btn" id="tab-publicidad-btn" onclick="showTab('publicidad')">Publicidad</button>
       <button class="tab-btn" id="tab-online-btn" onclick="showTab('online')">Online / Offline</button>
+      <button class="tab-btn" id="tab-apis-btn" onclick="showTab('apis')">APIs</button>
       <button class="tab-btn" id="tab-checks-btn" onclick="showTab('checks')">Checks iPhone</button>
       <button class="tab-btn" id="tab-visitas-btn" onclick="showTab('visitas')">Visitas <span id="visAhora"></span></button>
       <button class="tab-btn" id="tab-saldos-btn" onclick="showTab('saldos')">Saldos <span id="salPend"></span></button>
@@ -260,6 +280,11 @@
         <div style="font-size:13px;color:#475569;line-height:1.5;margin-bottom:12px;">Toca un servicio para cambiarlo. En OFFLINE nadie lo puede pedir, ni en la web ni en la app. Los pedidos que ya entraron siguen igual.</div>
         <div id="onLista">Cargando...</div>
       </div>
+    </div>
+
+    <!-- Gestor de APIs: proveedores conectados y qué compra cada servicio -->
+    <div id="view-apis" class="hidden">
+      <div id="apiCuerpo" style="background:#fff;border:1px solid #cbd5e1;padding:15px;">Cargando...</div>
     </div>
 
     <!-- Checks gratis de iPhone (zonagsm.site/IPHONE): se guardan en el server hasta que el dueño los elimine -->
@@ -926,6 +951,9 @@
       document.getElementById('tab-online-btn').classList.toggle('active', tabName === 'online');
       document.getElementById('view-online').classList.toggle('hidden', tabName !== 'online');
       if (tabName === 'online') cargarOnline();
+      document.getElementById('tab-apis-btn').classList.toggle('active', tabName === 'apis');
+      document.getElementById('view-apis').classList.toggle('hidden', tabName !== 'apis');
+      if (tabName === 'apis') cargarApis();
       document.getElementById('tab-checks-btn').classList.toggle('active', tabName === 'checks');
       document.getElementById('view-checks').classList.toggle('hidden', tabName !== 'checks');
       if (tabName === 'checks') cargarChecks();
@@ -1064,6 +1092,55 @@
       const online = b.getAttribute('aria-pressed') !== 'true';
       b.disabled = true; b.style.opacity = '.5';
       await enviarAccion({ action: 'servicio_online', seccion: b.dataset.s, servicio: b.dataset.n, online }, cargarOnline);
+    }
+
+    // ---- Gestor de APIs: proveedores conectados y qué compra cada servicio. Solo el dueño ----
+    let apiDatos = null;
+    const usd = (n) => 'US$ ' + Number(n).toFixed(2);
+    function pintarApis() {
+      const d = apiDatos; if (!d) return;
+      const escribe = document.activeElement && document.activeElement.id === 'apiFiltro';
+      const min = Math.max(0, Math.round((Date.now() - d.t) / 60000)), filtro = document.getElementById('apiFiltro') ? document.getElementById('apiFiltro').value : '';
+      const EST = { CONECTADA: ['Conectada', 'ok'], CAIDA: ['No responde', 'mal'], APAGADA: ['Apagada', 'mal'] };
+      const tarjeta = (p) => { const bajo = p.minimo && p.saldo < p.minimo, [t, c] = EST[p.estado];
+        return `<div class="api-prov"><div><b>${esc(p.nombre)}</b><span class="api-e ${c}">${t}</span></div><div class="api-saldo${bajo ? ' bajo' : ''}">${p.saldo == null ? '—' : usd(p.saldo)}</div><small>${bajo ? 'Saldo bajo: recarga. ' : ''}Compra aquí: ${esc(p.usa)}</small></div>`; };
+      const sw = (k, t) => `<button type="button" class="api-sw${d.activo[k] ? ' on' : ''}" aria-pressed="${d.activo[k]}" data-s="${k}" onclick="cambiarCompra(this)"><b>${t}</b><span>${d.activo[k] ? 'Se compran solas' : 'Apagado: no se compra nada'}</span></button>`;
+      const gana = (venta, costo) => { const g = Math.round(venta - costo * d.rate); return `<b style="color:${g > 0 ? '#047857' : '#dc2626'}">${g < 0 ? '−' : ''}${pesos(g)}</b>`; };
+      const q = filtro.trim().toLowerCase(), auto = d.rentas.filter(r => r.sid).length;
+      const fila = (r) => {
+        const x = d.servicios.find(y => y.sid === r.sid), sirve = (y) => y.costo > 0 && y.costo * d.rate < r.venta && y.pide.every(p => r.pide.includes(p));
+        const op = (y) => `<option value="${esc(y.sid)}"${y.sid === r.sid ? ' selected' : ''}${sirve(y) || y.sid === r.sid ? '' : ' disabled'}>${esc(y.nombre)} · ${usd(y.costo)}${sirve(y) ? '' : y.pide.some(p => !r.pide.includes(p)) ? ' (pide datos)' : ' (perderías)'}</option>`;
+        const clave = r.n.split(' ')[0].toLowerCase().slice(0, 8), parecido = (y) => y.nombre.toLowerCase().replace(/[^a-z0-9]/g, '').includes(clave.replace(/[^a-z0-9]/g, ''));
+        return `<tr data-n="${esc(r.n)}"><td><b>${esc(r.n)}</b><br><small>${esc(r.dura)}${r.off ? ' · <span style="color:#dc2626">OFFLINE</span>' : ''}</small></td>
+          <td><select data-n="${esc(r.n)}" aria-label="Servicio para ${esc(r.n)}" onchange="cambiarApiRenta(this)"><option value="MANUAL"${r.sid ? '' : ' selected'}>✋ Manual: la entrego yo</option>${r.sid && !x ? `<option value="${esc(r.sid)}" selected>⚠ HeartUnlocks quitó este servicio</option>` : ''}<optgroup label="Se parecen">${d.servicios.filter(parecido).map(op).join('')}</optgroup><optgroup label="Todas las rentas de HeartUnlocks">${d.servicios.filter(y => !parecido(y)).map(op).join('')}</optgroup></select></td>
+          <td>${x ? usd(x.costo) : '—'}</td><td>${pesos(r.venta)}</td><td>${x ? gana(r.venta, x.costo) : '—'}</td></tr>`;
+      };
+      const ver = d.rentas.filter(r => !q || r.n.toLowerCase().includes(q));
+      document.getElementById('apiCuerpo').innerHTML = `<div class="api-provs">${d.provs.map(tarjeta).join('')}</div>
+        <p class="api-nota">Revisado hace ${min} min. Se actualiza cada 5.</p>
+        <h3>Compra automática</h3><div class="api-sws">${sw('RENT', 'Rentas')}${sw('ORD', 'No Registro')}${sw('ESIM', 'eSIM')}</div>
+        <h3>Rentas <small>${auto} se compran solas · ${d.rentas.length - auto} las entregas tú</small></h3>
+        <p class="api-nota">Elige qué servicio de HeartUnlocks se compra. El precio de venta se mantiene. Fíjate que las horas sean las mismas.</p>
+        <input id="apiFiltro" type="search" placeholder="Buscar renta" value="${esc(filtro)}" oninput="pintarApis()">
+        <div class="api-tabla"><table><thead><tr><th>Renta</th><th>Se compra</th><th>Costo</th><th>Venta</th><th>Ganancia</th></tr></thead><tbody>${ver.map(fila).join('') || '<tr><td colspan="5">No hay rentas con ese nombre.</td></tr>'}</tbody></table></div>
+        <h3>No Registro y eSIM</h3><div class="api-tabla"><table><thead><tr><th>Servicio</th><th>Se compra en Punto Digital</th><th>Costo</th><th>Venta</th><th>Ganancia</th></tr></thead><tbody>${d.otros.map(x => `<tr><td><b>${x.s === 'ESIM' ? 'eSIM ' : 'No Registro '}${esc(x.n)}</b>${x.off ? '<br><small style="color:#dc2626">OFFLINE</small>' : ''}</td><td>${esc(x.nombre || 'Ya no está en el proveedor')}</td><td>${usd(x.costo)}</td><td>${pesos(x.venta)}</td><td>${gana(x.venta, x.costo)}</td></tr>`).join('')}</tbody></table></div>
+        <p class="api-nota">Ganancia con el dólar de hoy (${pesos(Math.round(d.rate))}), sin descuentos VIP ni comisión del pago.</p>`;
+      if (escribe) { const f = document.getElementById('apiFiltro'); f.focus(); f.setSelectionRange(filtro.length, filtro.length); }
+    }
+    async function cargarApis() {
+      if (document.body.classList.contains('socio')) return;
+      try { const d = await adminGet('get_apis'); if (!d.success) throw new Error(d.error); apiDatos = d; pintarApis(); }
+      catch (e) { if (!apiDatos) document.getElementById('apiCuerpo').textContent = e.message || 'No se pudo cargar'; }
+    }
+    async function cambiarApiRenta(s) {
+      const n = s.dataset.n, texto = s.options[s.selectedIndex].text;
+      if (!confirm(s.value === 'MANUAL' ? n + ' deja de comprarse sola: la entregas tú. ¿Guardar?' : n + ' se comprará así:\n' + texto + '\n\nEl precio de venta no cambia. ¿Guardar?')) return pintarApis();
+      s.disabled = true; await enviarAccion({ action: 'api_renta', tool: n, sid: s.value }, cargarApis); pintarApis();
+    }
+    async function cambiarCompra(b) {
+      const on = b.getAttribute('aria-pressed') !== 'true', t = b.querySelector('b').textContent;
+      if (!confirm(on ? '¿Encender la compra automática de ' + t + '? Los pedidos pagados se compran con tu saldo.' : '¿Apagar la compra automática de ' + t + '? Los pedidos quedan esperando hasta que la enciendas.')) return;
+      b.disabled = true; autoTexto = ''; await enviarAccion({ action: 'auto_config', seccion: b.dataset.s, activo: on }, cargarApis); cargarAuto(); pintarApis();
     }
 
     // ---- Checks gratis de iPhone ----
