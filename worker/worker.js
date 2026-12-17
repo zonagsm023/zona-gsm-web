@@ -1426,7 +1426,9 @@ async function atender(request, env, ctx, interno) {
       const opc = opcionesPago(cli);
       if (usarBold && !opc.bold) return json({ success: false, error: "El pago en línea no está disponible ahora." }, 400);
       // Con saldo a favor: si alcanza se paga todo; si no, se aparta y el resto va por el pago de siempre.
-      const quiereSaldo = data.usar_saldo === true;
+      // La app Android todavía no trae la casilla «Usar mi saldo»: si el pedido llega de la app sin decir nada, el saldo se usa solo.
+      // Cuando la app mande usar_saldo (true o false), manda ella.
+      const quiereSaldo = data.usar_saldo === true || (canal === "A" && data.usar_saldo === undefined);
       if (quiereSaldo) await liberarReservas(cli.celular, 0);
       const saldo = quiereSaldo ? await saldoDe(cli.celular) : 0;
       if (!usarBold && opc.despues === null && saldo <= 0) {
