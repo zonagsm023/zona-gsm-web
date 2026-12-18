@@ -1,7 +1,7 @@
 {
-  "version": "1.5.0",
-  "notas": "Contador de visitas en Resumen (web y app) y de dónde sale cada pedido",
-  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/admin-v1.5.0/zg-admin.apk",
-  "bytes": 57236941,
-  "fecha": "2026-12-15T06:02:56Z"
+  "version": "1.6.0",
+  "notas": "En Clientes ves el saldo a favor de cada cliente y puedes sumarlo o restarlo",
+  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/admin-v1.6.0/zg-admin.apk",
+  "bytes": 57384553,
+  "fecha": "2026-12-18T01:30:51Z"
 }
