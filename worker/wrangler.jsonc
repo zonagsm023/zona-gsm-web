@@ -7,6 +7,7 @@
   // BOLD_MODO = llaves de Bold en uso. Cobrar o no con Bold lo decide el botón del admin (auto_config bold_activo).
   "vars": { "BOLD_MODO": "produccion" },
   "workers_dev": true,
+  "triggers": { "crons": ["0 * * * *"] },
   "preview_urls": false,
   "d1_databases": [{ "binding": "DB", "database_name": "zonagsm_db", "database_id": "c6d3145d-2301-4192-a53a-863aab080081" }]
 }

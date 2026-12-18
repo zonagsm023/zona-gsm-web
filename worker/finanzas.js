@@ -247,8 +247,8 @@ function mesesHasta(fecha) {
   return Math.max(1, (b - a) * 12 + (n - m) + 1);
 }
 // Cuánto falta este mes en fijos, cuotas y ahorro, y el progreso general.
-async function estadoMes(env, cfg, sal) {
-  const mes = hoyCo().slice(0, 7), dia = Number(hoyCo().slice(8));
+async function estadoMes(env, cfg, sal, mesPedido) {
+  const mes = mesPedido || hoyCo().slice(0, 7), dia = mesPedido ? 40 : Number(hoyCo().slice(8));
   const movs = (await env.DB.prepare("SELECT * FROM fin_movs WHERE anulado = 0 AND fecha LIKE ? ORDER BY fecha DESC, creado DESC").bind(mes + "%").all()).results || [];
   const gastoCat = (re) => movs.filter((m) => m.tipo === "GASTO" && re.test(sinT(m.categoria + " " + m.nota))).reduce((n, m) => n + (EN_USD(m.cuenta) ? 0 : m.monto), 0);
   const fijos = cfg.fijos.map((f) => { const pagado = Math.min(f.monto, gastoCat(new RegExp("\\b" + sinT(f.nombre).replace(/[^a-z0-9 ]/g, "") + "\\b")));
@@ -606,6 +606,89 @@ async function seguirConMovs(env, r, enviar) {
   catch (e) { return enviar("No pude anotarlo: " + e.message); }
 }
 
+// ---------------------------------------------------------------- avisos automáticos del bot
+// El Worker se despierta cada hora (cron). A la hora que eligió el dueño le manda el resumen del día; el día 1, además,
+// el cierre del mes anterior con el consejo del asesor. Cada aviso sale una sola vez por día (fin_config aviso_*).
+const AVISOS_DEF = { activo: true, hora: 7, cierre: true, consejo: true };
+async function avisosCfg(env) { return { ...AVISOS_DEF, ...(await leerJson(env, "avisos", {})) }; }
+const horaCo = (t = Date.now()) => new Date(t - 5 * 3600000).getUTCHours();
+const mesAnterior = () => { const [a, m] = hoyCo().split("-").map(Number); return new Date(Date.UTC(a, m - 2, 1)).toISOString().slice(0, 7); };
+
+// Gasto de esta semana por categoría contra el promedio de las 4 semanas anteriores.
+async function gastoRaro(env) {
+  const hoy = hoyCo(), dia = (n) => new Date(Date.parse(hoy) - n * 86400000).toISOString().slice(0, 10);
+  const filas = (await env.DB.prepare("SELECT fecha, categoria, monto, cuenta FROM fin_movs WHERE anulado = 0 AND tipo = 'GASTO' AND ambito = 'PERSONAL' AND fecha > ?").bind(dia(35)).all()).results || [];
+  const semana = {}, antes = {};
+  for (const f of filas) {
+    if (EN_USD(f.cuenta) || /^Deuda|^Arriendo$|^Internet$|^Servicios$/.test(f.categoria)) continue;
+    const c = f.categoria; if (f.fecha > dia(7)) semana[c] = (semana[c] || 0) + f.monto; else antes[c] = (antes[c] || 0) + f.monto;
+  }
+  if (!filas.some((f) => f.fecha <= dia(14))) return [];   // muy poca historia para comparar
+  return Object.entries(semana).map(([c, n]) => ({ c, n, prom: (antes[c] || 0) / 4 })).filter((x) => x.n >= 50000 && x.n > Math.max(x.prom * 1.5, x.prom + 30000))
+    .sort((a, b) => b.n - a.n).slice(0, 3)
+    .map((x) => "Ojo: esta semana llevas " + fmtMonto(x.n) + " en " + x.c + (x.prom > 0 ? " (lo normal es " + fmtMonto(x.prom) + ")" : " y casi nunca gastas en eso") + ".");
+}
+async function consejoCorto(env, pedido, presupuesto) {
+  try {
+    const mem = await memoriaIA(env);
+    const r = await pedirIA(env, "texto", { sys: sistemaAsesor({ reglas: mem.reglas, datos: await datosAsesor(env) }), turnos: [{ yo: true, texto: pedido }], json: false }, presupuesto);
+    return r.texto.replace(/\*\*/g, "").replace(/^#+\s*/gm, "").trim().slice(0, 1200);
+  } catch (_) { return ""; }
+}
+export async function textoResumenDia(env, conConsejo) {
+  const cfg = await config(env), sal = await saldos(env), est = await estadoMes(env, cfg, sal);
+  const pesos = ["NEQUI", "BANCOLOMBIA", "EFECTIVO"].reduce((n, c) => n + sal[c].monto, 0);
+  const l = ["Buenos días. Así amaneces:", "Plata en cuentas: " + fmtMonto(pesos) + (sal.BINANCE.monto ? " + " + fmtMonto(sal.BINANCE.monto, "BINANCE") : "")];
+  const pronto = [...est.fijos.filter((f) => f.falta > 0).map((f) => ({ n: f.nombre, v: f.falta, d: f.dias })), ...est.deudas.filter((d) => d.falta_mes > 0).map((d) => ({ n: "Cuota " + d.nombre, v: d.falta_mes, d: d.dias }))]
+    .filter((x) => x.d != null && x.d <= 3).sort((a, b) => a.d - b.d);
+  if (pronto.length) l.push("Vence pronto:\n" + pronto.map((x) => "• " + x.n + ": " + fmtMonto(x.v) + (x.d < 0 ? " (ya venció hace " + -x.d + (x.d === -1 ? " día)" : " días)") : x.d === 0 ? " (HOY)" : x.d === 1 ? " (mañana)" : " (en " + x.d + " días)")).join("\n"));
+  const mes = ["Gastos personales del mes: " + fmtMonto(est.gasto_personal)];
+  if (est.fijos_falta + est.cuotas_falta > 0) mes.push("Falta pagar este mes: " + fmtMonto(est.fijos_falta + est.cuotas_falta));
+  if (est.ahorro.meta) mes.push("Ahorro del mes: " + fmtMonto(est.ahorro.mes) + " de " + fmtMonto(est.ahorro.cuota_mes) + " · total " + est.ahorro.pct + " % de la meta");
+  l.push(mes.join("\n"));
+  const raro = await gastoRaro(env);
+  if (raro.length) l.push(raro.join("\n"));
+  if (conConsejo) { const c = await consejoCorto(env, "Dame UN solo consejo para hoy, de máximo 2 líneas, basado en mis números. Sin saludo.", 40000); if (c) l.push("Consejo: " + c); }
+  return l.join("\n\n");
+}
+export async function textoCierreMes(env, mes) {
+  const cfg = await config(env), sal = await saldos(env), est = await estadoMes(env, cfg, sal, mes);
+  const [a, m] = mes.split("-").map(Number), nom = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"][m - 1];
+  const l = ["Cierre de " + nom + " " + a];
+  const x = ["Gastos personales: " + fmtMonto(est.gasto_personal)];
+  if (est.ingreso_personal) x.push("Ingresos personales: " + fmtMonto(est.ingreso_personal));
+  if (est.ingreso_negocio || est.gasto_negocio) x.push("Trabajos anotados: " + fmtMonto(est.ingreso_negocio) + " de ingreso, " + fmtMonto(est.gasto_negocio) + " de costos");
+  x.push("Ahorraste: " + fmtMonto(est.ahorro.mes));
+  const sinPagar = [...est.fijos.filter((f) => f.falta > 0).map((f) => f.nombre), ...est.deudas.filter((d) => d.falta_mes > 0).map((d) => "cuota " + d.nombre)];
+  x.push(sinPagar.length ? "Quedó sin pagar (o sin anotar): " + sinPagar.join(", ") : "Fijos y cuotas: todo pagado");
+  l.push(x.join("\n"));
+  const cats = Object.entries(est.por_categoria).sort((p, q) => q[1] - p[1]).slice(0, 4);
+  if (cats.length) l.push("Donde más se fue:\n" + cats.map(([c, n]) => "• " + c + ": " + fmtMonto(n)).join("\n"));
+  const c = await consejoCorto(env, "Hoy es día 1. Haz el balance sincero del mes " + mes + " (los datos de 'mes' son del mes en curso; usa los movimientos de " + mes + ") y dime en máximo 5 líneas qué hice bien, qué hice mal y qué cambiar este mes para llegar a la meta de ahorro y bajar deudas.", 60000);
+  if (c) l.push("Tu asesor dice:\n" + c);
+  return l.join("\n\n");
+}
+// Lo llama el cron cada hora.
+export async function avisosFinanzas(env, ahora = Date.now()) {
+  await preparar(env);
+  const chat = await leer(env, "tg_chat");
+  if (!chat) return "sin bot";
+  const a = await avisosCfg(env);
+  if (!a.activo || horaCo(ahora) !== a.hora) return "no es la hora";
+  const hoy = hoyCo(), hechos = [];
+  if (await leer(env, "aviso_dia") !== hoy) {
+    await poner(env, "aviso_dia", hoy);
+    await tg(env, "sendMessage", { chat_id: chat, text: cortoTg(await textoResumenDia(env, a.consejo)) });
+    hechos.push("resumen");
+  }
+  if (a.cierre && hoy.endsWith("-01") && await leer(env, "aviso_cierre") !== hoy) {
+    await poner(env, "aviso_cierre", hoy);
+    await tg(env, "sendMessage", { chat_id: chat, text: cortoTg(await textoCierreMes(env, mesAnterior())) });
+    hechos.push("cierre");
+  }
+  return hechos.join(",") || "ya enviado";
+}
+
 // ---------------------------------------------------------------- rutas /fin/
 // h = { json, esAdmin, ip, limitado, tasa, base } (base = dirección de este Worker, para el webhook)
 export async function rutaFinanzas(request, env, url, h) {
@@ -671,6 +754,7 @@ export async function rutaFinanzas(request, env, url, h) {
     let tasa = 0; try { tasa = h.tasa ? Math.round(await h.tasa()) : 0; } catch (_) { /* sin dólar del día */ }
     return json({ success: true, config: cfg, saldos: sal, mes: { ...est, movs: undefined }, movs, tasa, cuentas: CUENTAS, categorias: CATEGORIAS,
       telegram: { bot: bot || "", unido: !!(await leer(env, "tg_chat")), codigo: bot && !(await leer(env, "tg_chat")) ? await leer(env, "tg_codigo") : "" },
+      avisos: await avisosCfg(env),
       ia: { activa: await iaActiva(env), reglas: await leerJson(env, "reglas", []), ejemplos: (await leerJson(env, "ejemplos", [])).length, chat: (await leerJson(env, "chat", [])).slice(-20), ultimo: await ultimoModelo(env) } });
   }
   if (p === "/fin/config" && request.method === "POST") {
@@ -715,6 +799,22 @@ export async function rutaFinanzas(request, env, url, h) {
     return json({ success: true, reglas: l });
   }
   if (p === "/fin/ejemplos/borrar" && request.method === "POST") { await quitar(env, "ejemplos"); return json({ success: true }); }
+  if (p === "/fin/avisos" && request.method === "POST") {
+    const hora = Math.round(Number(data.hora));
+    const a = { activo: !!data.activo, hora: hora >= 0 && hora <= 23 ? hora : 7, cierre: data.cierre !== false, consejo: data.consejo !== false };
+    await poner(env, "avisos", a);
+    return json({ success: true, avisos: a });
+  }
+  if (p === "/fin/avisos/probar" && request.method === "POST") {
+    if (h.limitado("finaviso:" + h.ip, 6, 600000)) return json({ success: false, error: "Espera unos minutos para probar otra vez." }, 429);
+    const chat = await leer(env, "tg_chat");
+    if (!chat) return json({ success: false, error: "Primero conecta tu bot de Telegram." }, 400);
+    const a = await avisosCfg(env);
+    const texto = data.tipo === "cierre" ? await textoCierreMes(env, mesAnterior()) : await textoResumenDia(env, a.consejo);
+    const r = await tg(env, "sendMessage", { chat_id: chat, text: cortoTg(texto) });
+    if (!r || !r.ok) return json({ success: false, error: "Telegram no lo recibió." }, 502);
+    return json({ success: true });
+  }
   if (p === "/fin/ia" && request.method === "POST") { await poner(env, "ia", { activa: !!data.activa }); return json({ success: true, activa: !!data.activa }); }
   if (p === "/fin/ia/probar" && request.method === "POST") {
     if (h.limitado("finprobar:" + h.ip, 6, 600000)) return json({ success: false, error: "Espera unos minutos para probar otra vez." }, 429);

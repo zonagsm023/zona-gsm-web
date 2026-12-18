@@ -21,7 +21,7 @@
 //  - El aviso de pedido nuevo a la app Admin trae celular, IMEI, link del comprobante, proveedor y si espera aprobación,
 //    para la pantalla completa con «Pedir» (auto_enviar) y «Rechazar» (update_*_status RECHAZADO, que avisa al cliente).
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { rutaFinanzas, finPermitido } from "./finanzas.js";
+import { rutaFinanzas, finPermitido, avisosFinanzas } from "./finanzas.js";
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY / NVIDIA_API_KEY / GROQ_API_KEY (secretos, opcionales: IA de Cuentas)
@@ -830,6 +830,8 @@ export class Interno extends WorkerEntrypoint {
 }
 export default {
   fetch(request, env, ctx) { return atender(request, env, ctx, false); },
+  // Cada hora: avisos del bot de finanzas del dueño (resumen del día y cierre del mes, a la hora que él eligió).
+  scheduled(controller, env, ctx) { ctx.waitUntil(avisosFinanzas(env, controller.scheduledTime).catch((e) => console.error("avisos", e))); },
 };
 
 async function atender(request, env, ctx, interno) {

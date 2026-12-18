@@ -88,6 +88,7 @@ tr:first-child td{border-top:0}
 .origen{font-size:11px;border-radius:4px;padding:1px 5px;background:#eef2ff;color:#3730a3;margin-left:4px}
 .tg ol{padding-left:18px;font-size:14px;line-height:1.7;margin:6px 0}
 .tg input{width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:8px;margin:6px 0}
+.tg input[type=checkbox]{width:auto;margin:0;padding:0}
 .btns{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .iabox{background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:8px}
 .iabox ul{margin:4px 0 0;padding-left:18px}
@@ -514,13 +515,35 @@ $('#btnProbarIA').onclick = async (e) => {
 // ---------- Telegram
 function pintarTg() {
   const T = F.telegram;
-  if (T.unido) { $('#tgBox').innerHTML = '<p class="ayuda">Conectado a <b>@' + esc(T.bot) + '</b>. Escríbele «gasolina 40 mil nequi», mándale la foto de un recibo o una nota de voz, o pregúntale «¿cómo voy?». Solo te responde a ti.</p><button class="btn" id="tgQuitar">Desconectar</button>'; return; }
+  if (T.unido) { $('#tgBox').innerHTML = '<p class="ayuda">Conectado a <b>@' + esc(T.bot) + '</b>. Escríbele «gasolina 40 mil nequi», mándale la foto de un recibo o una nota de voz, o pregúntale «¿cómo voy?». Solo te responde a ti.</p>' + avisosHtml() + '<p style="margin-top:12px"><button class="btn" id="tgQuitar">Desconectar el bot</button></p>'; return; }
   if (T.bot && T.codigo) { const link = 'https://t.me/' + encodeURIComponent(T.bot) + '?start=' + encodeURIComponent(T.codigo);
     $('#tgBox').innerHTML = '<p class="ayuda">Falta un paso: abre tu bot <b>@' + esc(T.bot) + '</b> y toca <b>Iniciar</b>. Así queda unido solo a tu Telegram.</p><a class="btn azul" style="display:inline-block;text-decoration:none" href="' + esc(link) + '" target="_blank" rel="noopener">Abrir el bot</a> <button class="btn" id="tgListo">Ya lo hice</button> <button class="btn x" id="tgQuitar">Cancelar</button>'; return; }
   $('#tgBox').innerHTML = '<p class="ayuda">Un bot nuevo, aparte del de avisos, para anotar gastos desde la calle.</p><ol><li>En Telegram abre <b>@BotFather</b> y escribe <b>/newbot</b>.</li><li>Ponle un nombre (por ejemplo «Mis cuentas ZG») y un usuario que termine en <b>bot</b>.</li><li>BotFather te da un token. Cópialo y pégalo aquí:</li></ol><input type="password" id="tgToken" autocomplete="off" placeholder="123456789:AAH…" aria-label="Token del bot"><button class="btn azul" id="tgConectar">Conectar</button><div class="err" id="errTg"></div>';
 }
+function avisosHtml() {
+  const A = F.avisos, horas = Array.from({ length: 24 }, (_, h) => [h, (h % 12 || 12) + (h < 12 ? ' a. m.' : ' p. m.')]);
+  return '<h3 style="font-size:14px;margin:12px 0 4px">Avisos automáticos</h3>' +
+    '<label class="sw" style="margin:4px 0"><input type="checkbox" id="avActivo"' + (A.activo ? ' checked' : '') + '> Mandarme un resumen cada mañana</label>' +
+    '<div class="fila-in" style="justify-content:flex-start;margin-left:24px"><span class="gris">a las</span><select id="avHora" style="border:1px solid #cbd5e1;border-radius:8px;padding:5px">' + horas.map(([h, t]) => '<option value="' + h + '"' + (h === A.hora ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>' +
+    '<p class="gris" style="margin:4px 0 0 24px">Trae lo que tienes, lo que vence en los próximos 3 días, cómo va el ahorro y si estás gastando de más en algo.</p>' +
+    '<label class="sw" style="margin:6px 0"><input type="checkbox" id="avConsejo"' + (A.consejo ? ' checked' : '') + '> Con un consejo del asesor (IA)</label>' +
+    '<label class="sw" style="margin:6px 0"><input type="checkbox" id="avCierre"' + (A.cierre ? ' checked' : '') + '> El día 1, el cierre del mes anterior</label>' +
+    '<div class="btns"><button class="btn" id="avProbar">Mandarme el resumen ahora</button><button class="btn" id="avProbarCierre">Ver el cierre del mes pasado</button></div><span class="gris" id="avOk"></span><div class="err" id="errTg"></div>';
+}
+$('#tgBox').addEventListener('change', async (e) => {
+  if (!['avActivo', 'avHora', 'avConsejo', 'avCierre'].includes(e.target.id)) return;
+  try { F.avisos = (await finPedir('avisos', { activo: $('#avActivo').checked, hora: Number($('#avHora').value), consejo: $('#avConsejo').checked, cierre: $('#avCierre').checked })).avisos; $('#avOk').textContent = 'Guardado'; setTimeout(() => { const x = $('#avOk'); if (x) x.textContent = ''; }, 2000); }
+  catch (err) { if (!(err instanceof Bloqueo)) $('#errTg').textContent = err.message; }
+});
 $('#tgBox').addEventListener('click', async (e) => {
   const id = e.target.id;
+  if (id === 'avProbar' || id === 'avProbarCierre') {
+    e.target.disabled = true; $('#errTg').textContent = ''; $('#avOk').textContent = 'Preparando… (la IA puede tardar unos segundos)';
+    try { await finPedir('avisos/probar', { tipo: id === 'avProbarCierre' ? 'cierre' : 'dia' }); $('#avOk').textContent = 'Listo, míralo en Telegram.'; }
+    catch (err) { $('#avOk').textContent = ''; if (!(err instanceof Bloqueo)) $('#errTg').textContent = err.message; }
+    finally { e.target.disabled = false; }
+    return;
+  }
   try {
     if (id === 'tgConectar') { const t = $('#tgToken').value.trim(); if (!t) { $('#errTg').textContent = 'Pega el token de BotFather.'; return; } e.target.disabled = true; await finPedir('telegram', { token: t }); }
     else if (id === 'tgQuitar') { if (!confirm('¿Desconectar el bot de tus cuentas?')) return; await finPedir('telegram/quitar', {}); }
