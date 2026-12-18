@@ -21,7 +21,7 @@
 //  - El aviso de pedido nuevo a la app Admin trae celular, IMEI, link del comprobante, proveedor y si espera aprobación,
 //    para la pantalla completa con «Pedir» (auto_enviar) y «Rechazar» (update_*_status RECHAZADO, que avisa al cliente).
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { rutaFinanzas, finPermitido, avisosFinanzas } from "./finanzas.js";
+import { rutaFinanzas, finPermitido, avisosFinanzas, prepararExcel } from "./finanzas.js";
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY / NVIDIA_API_KEY / GROQ_API_KEY (secretos, opcionales: IA de Cuentas)
@@ -735,12 +735,14 @@ function motivoError(texto) {
 let cuentasListas = false;
 const HOJAS_CUENTAS = ["deuda", "gasto", "cripto", "incobrable", "precio", "config"];
 async function prepararCuentas(env) {
+  await prepararExcel(env); // pagado_en: lo cobrado en el Excel suma en Cuentas (tiene su propia marca de listo)
   if (cuentasListas) return;
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS cuentas_registros (id TEXT PRIMARY KEY, hoja TEXT NOT NULL, fecha TEXT, datos TEXT NOT NULL, lote TEXT, creado_en TEXT DEFAULT CURRENT_TIMESTAMP)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_cuentas_registros_hoja ON cuentas_registros (hoja)").run();
   for (const col of ["proveedor TEXT", "pagado_prov TEXT", "cantidad INTEGER", "metodo TEXT", "lote TEXT"]) {
     try { await env.DB.prepare("ALTER TABLE cuentas_movimientos ADD COLUMN " + col).run(); } catch (_) { /* ya existe */ }
   }
+  await prepararExcel(env);
   cuentasListas = true;
 }
 
@@ -2008,7 +2010,11 @@ async function atender(request, env, ctx, interno) {
           const { results: movimientos } = await env.DB.prepare("SELECT * FROM cuentas_movimientos ORDER BY fecha ASC, creado_en ASC, rowid ASC").all();
           const { results: gastos } = await env.DB.prepare("SELECT * FROM cuentas_gastos ORDER BY fecha DESC, creado_en DESC").all();
           const { results: registros } = await env.DB.prepare("SELECT id, hoja, fecha, datos, lote FROM cuentas_registros ORDER BY fecha ASC, creado_en ASC, rowid ASC").all();
-          return json({ success: true, movimientos: movimientos || [], gastos: gastos || [], registros: registros || [] });
+          // Para que el Excel muestre lo anotado en Cuentas (página o Telegram) y la hoja «Panel Server».
+          let fin = [], server = null;
+          try { fin = (await env.DB.prepare("SELECT id, fecha, tipo, ambito, categoria, cuenta, destino, monto, nota, origen, creado FROM fin_movs WHERE anulado = 0 AND persona = 'dueno' ORDER BY fecha ASC, creado ASC").all()).results || []; } catch (_) { /* aún sin finanzas */ }
+          try { const x = await env.DB.prepare("SELECT v FROM auto_config WHERE k = 'server_pedidos'").first(); server = x ? JSON.parse(x.v) : null; } catch (_) { /* aún no llega */ }
+          return json({ success: true, movimientos: movimientos || [], gastos: gastos || [], registros: registros || [], fin, server });
         }
         return json({ success: false, error: "Acción no válida" }, 400);
       }

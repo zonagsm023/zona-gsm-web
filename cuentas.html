@@ -15,6 +15,8 @@ button{cursor:pointer}
 .top{background:#1e293a;color:#fff;display:flex;align-items:center;gap:10px;padding:10px 16px;position:sticky;top:0;z-index:5}
 .top img{width:30px;height:30px;border-radius:50%}
 .top b{font-size:16px}
+.pest{display:flex;gap:3px;background:#2b3a52;border-radius:9px;padding:3px;margin-left:8px}.pest a{padding:5px 14px;border-radius:7px;color:#cbd5e1;text-decoration:none;font-weight:600;font-size:13px}.pest a.on{background:#fff;color:#1e293a}
+.origen.xl{background:#e0ecff;color:#1d4ed8}
 .top .visto{font-size:12px;color:#cbd5e1;margin-left:auto}
 .top button{background:#2b3a52;color:#fff;border:0;border-radius:8px;padding:7px 12px;font-size:13px}
 main{max-width:980px;margin:0 auto;padding:16px}
@@ -109,7 +111,7 @@ tr:first-child td{border-top:0}
 </style>
 </head>
 <body>
-<div class="top"><img src="/logo_favicon.jpg" alt=""><b>Cuentas</b><span class="visto" id="visto"></span><button id="recargar" hidden>Actualizar</button><button id="salir" hidden>Salir</button></div>
+<div class="top"><img src="/logo_favicon.jpg" alt=""><b>Cuentas</b><nav class="pest" id="pest" aria-label="Vistas"><a href="/cuentas" class="on" aria-current="page">Cuentas</a><a href="/cuentas-excel.html">Excel</a></nav><span class="visto" id="visto"></span><button id="recargar" hidden>Actualizar</button><button id="salir" hidden>Salir</button></div>
 
 <form class="entrar" id="entrar" hidden>
   <h1>Cuentas de Zona GSM</h1>
@@ -229,7 +231,7 @@ tr:first-child td{border-top:0}
     <section class="card"><h2>Ganancia</h2><p class="ayuda">Las dos webs juntas, con el dólar de la Caja.</p><table id="ganancia"></table></section>
   </div>
   <section class="card" style="margin-top:12px"><h2>Lo anotado en la Caja</h2><p class="ayuda">Recargas de paneles, retiros y cobros por fuera. Se anotan en el Server.</p><table id="anotado"></table></section>
-  <div class="pie"><a href="/cuentas-excel.html">Hoja anterior (estilo Excel)</a></div>
+  
   </div>
 </main>
 
@@ -239,7 +241,7 @@ const WORKER = 'https://telegram-zonagsm.zonagsm023.workers.dev', TK = 'zg_cuent
 // Un socio llega desde el admin con su pase en la dirección: se guarda solo en esta pestaña y se borra de la barra.
 const paseSocio = /^#pase=(s_[0-9a-f]{64})$/.exec(location.hash);
 if (paseSocio) { sessionStorage.setItem('zg_socio', paseSocio[1]); history.replaceState(null, '', location.pathname); }
-const SOCIO = !!sessionStorage.getItem('zg_socio');
+const SOCIO = !!sessionStorage.getItem('zg_socio'); if (SOCIO) document.getElementById('pest').hidden = true;
 let token = sessionStorage.getItem('zg_socio') || localStorage.getItem(TK) || '', fin = SOCIO ? '' : localStorage.getItem(FK) || '', D = null, F = null, prop = [];
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -333,7 +335,7 @@ async function cargar() {
   ver('#app'); pintar();
 }
 function pintar() {
-  if (F.persona && F.persona.socio) { $('#negocio').hidden = true; document.querySelector('.top b').textContent = 'Finanzas de ' + F.persona.nombre; $('#repNeg').closest('label').hidden = true; }
+  if (F.persona && F.persona.socio) { $('#pest').hidden = true; $('#negocio').hidden = true; document.querySelector('.top b').textContent = 'Finanzas de ' + F.persona.nombre; $('#repNeg').closest('label').hidden = true; }
   pintarFin(); if (D) pintarCaja();
 }
 
@@ -367,7 +369,7 @@ function pintarMovs() {
   const [a, m] = mes.split('-').map(Number), l = F.movs.filter((x) => x.fecha.slice(0, 7) === mes);
   $('#mesNom').textContent = MESES[m - 1] + ' ' + a; $('#mesSig').disabled = mes >= hoyCo().slice(0, 7);
   $('#movs').innerHTML = l.length ? l.map((x) => { const sg = x.tipo === 'INGRESO' ? '+' : x.tipo === 'GASTO' ? '−' : '';
-    return '<tr><td><b>' + esc(x.categoria) + '</b>' + (x.origen === 'TELEGRAM' ? '<span class="origen">Telegram</span>' : '') + '<div class="gris">' + esc(x.fecha) + ' · ' + esc(F.cuentas[x.cuenta]) + (x.destino ? ' → ' + esc(F.cuentas[x.destino]) : '') + ' · ' + (x.ambito === 'NEGOCIO' ? 'negocio' : 'personal') + (x.nota ? ' · ' + esc(x.nota) : '') + '</div></td><td class="der ' + (x.tipo === 'INGRESO' ? 'verde' : '') + '">' + sg + enCuenta(x.monto, x.cuenta) + '<button class="btn x" data-anular="' + esc(x.id) + '" aria-label="Borrar">✕</button></td></tr>'; }).join('')
+    return '<tr><td><b>' + esc(x.categoria) + '</b>' + (x.origen === 'TELEGRAM' ? '<span class="origen">Telegram</span>' : x.origen === 'EXCEL' ? '<span class="origen xl" title="Viene del Excel: se cambia allá">Excel</span>' : '') + '<div class="gris">' + esc(x.fecha) + ' · ' + esc(F.cuentas[x.cuenta]) + (x.destino ? ' → ' + esc(F.cuentas[x.destino]) : '') + ' · ' + (x.ambito === 'NEGOCIO' ? 'negocio' : 'personal') + (x.nota ? ' · ' + esc(x.nota) : '') + '</div></td><td class="der ' + (x.tipo === 'INGRESO' ? 'verde' : '') + '">' + sg + enCuenta(x.monto, x.cuenta) + (x.origen === 'EXCEL' ? '' : '<button class="btn x" data-anular="' + esc(x.id) + '" aria-label="Borrar">✕</button>') + '</td></tr>'; }).join('')
     : '<tr><td class="gris">Nada anotado en este mes. Usa «Reportar» o tu bot de Telegram.</td></tr>';
 }
 $('#mesAnt').onclick = () => { const [a, m] = mes.split('-').map(Number); mes = new Date(Date.UTC(a, m - 2, 1)).toISOString().slice(0, 7); pintarMovs(); };

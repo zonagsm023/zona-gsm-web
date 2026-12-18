@@ -58,7 +58,52 @@ async function preparar(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS cuentas_saldos (cuenta TEXT PRIMARY KEY, monto REAL NOT NULL, t TEXT NOT NULL)"),
   ]);
   try { await env.DB.prepare("ALTER TABLE fin_movs ADD COLUMN persona TEXT NOT NULL DEFAULT 'dueno'").run(); } catch (_) { /* ya existe */ }
+  await prepararExcel(env);
   listo = true;
+}
+
+// ---------------------------------------------------------------- Excel (cuentas-excel) <-> Cuentas
+// Lo cobrado en el Excel (cuentas_movimientos PAGADO) suma a la cuenta donde entró (columna «cobro en») y los gastos/ingresos
+// anotados en la hoja «Gastos personales» del Excel restan o suman. Cuenta solo lo que pasó después del último cuadre de esa
+// cuenta, igual que fin_movs. pagado_en lo pone la base sola (trigger), venga el cambio de donde venga.
+let excelListo = false;
+export async function prepararExcel(env) {
+  if (excelListo) return;
+  try { await env.DB.prepare("ALTER TABLE cuentas_movimientos ADD COLUMN pagado_en TEXT").run(); } catch (_) { /* ya existe o no hay tabla aún */ }
+  try {
+    await env.DB.batch([
+      env.DB.prepare("CREATE TRIGGER IF NOT EXISTS cm_pagado_ins AFTER INSERT ON cuentas_movimientos WHEN NEW.pagado = 'PAGADO' AND NEW.pagado_en IS NULL BEGIN UPDATE cuentas_movimientos SET pagado_en = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE rowid = NEW.rowid; END"),
+      env.DB.prepare("CREATE TRIGGER IF NOT EXISTS cm_pagado_upd AFTER UPDATE OF pagado ON cuentas_movimientos WHEN NEW.pagado IS NOT OLD.pagado BEGIN UPDATE cuentas_movimientos SET pagado_en = CASE WHEN NEW.pagado = 'PAGADO' THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END WHERE rowid = NEW.rowid; END"),
+    ]);
+    excelListo = true;
+  } catch (_) { /* la tabla del Excel nace con la primera visita a la hoja */ }
+}
+const CTA_EXCEL = (m) => { const k = sinT(m || "Nequi").toUpperCase(); return k.startsWith("NEQ") ? "NEQUI" : k.startsWith("BANCO") ? "BANCOLOMBIA" : k.startsWith("EFEC") ? "EFECTIVO" : k.startsWith("BIN") ? "BINANCE" : ""; };
+// Movimientos del Excel con la forma de fin_movs (origen EXCEL). Solo los del dueño: el Excel es del negocio.
+export async function movsExcel(env, desde = "2000-01-01") {
+  if (!esDueno(env)) return [];
+  await prepararExcel(env);
+  const r = [];
+  try {
+    const cob = (await env.DB.prepare("SELECT id, fecha, cliente, operador, detalle, origen, venta, moneda, usdt, metodo, pagado_en FROM cuentas_movimientos WHERE pagado = 'PAGADO' AND estado <> 'RECHAZADO' AND venta > 0 AND pagado_en IS NOT NULL AND COALESCE(lote, '') = '' AND fecha >= ?").bind(desde).all()).results || [];
+    for (const m of cob) {
+      const cuenta = CTA_EXCEL(m.metodo); if (!cuenta) continue;
+      const monto = cuenta === "BINANCE" ? (m.moneda === "USDT" ? Number(m.usdt) || 0 : 0) : Number(m.venta) || 0; if (!monto) continue;
+      r.push({ id: "XL-" + m.id, fecha: m.fecha, tipo: "INGRESO", ambito: "NEGOCIO", categoria: "Cobro " + (m.origen === "NO REGISTRO" ? "No Registro" : m.origen === "E-SIM" ? "eSIM" : m.origen === "RENTA" ? "Renta" : "Servicio"),
+        cuenta, destino: null, monto, nota: [m.cliente, m.operador || m.detalle].filter(Boolean).join(" · ").slice(0, 120), origen: "EXCEL", creado: m.pagado_en });
+    }
+  } catch (_) { /* sin tabla del Excel */ }
+  try {
+    const gas = (await env.DB.prepare("SELECT id, fecha, datos, creado_en FROM cuentas_registros WHERE hoja = 'gasto' AND COALESCE(lote, '') = '' AND fecha >= ?").bind(desde).all()).results || [];
+    for (const g of gas) {
+      let d = {}; try { d = JSON.parse(g.datos); } catch (_) { continue; }
+      const cuenta = CTA_EXCEL(d.metodo), monto = Number(d.monto) || 0; if (!cuenta || !monto || cuenta === "BINANCE") continue;
+      const creado = String(g.creado_en || "").includes("T") ? g.creado_en : String(g.creado_en || "").replace(" ", "T") + "Z";
+      r.push({ id: "XG-" + g.id, fecha: g.fecha || hoyCo(), tipo: d.tipo === "INGRESO" ? "INGRESO" : "GASTO", ambito: "PERSONAL", categoria: str(d.cat) || (d.tipo === "INGRESO" ? "Ingreso" : "Gasto"),
+        cuenta, destino: null, monto, nota: str(d.concepto).slice(0, 120), origen: "EXCEL", creado });
+    }
+  } catch (_) { /* sin tabla del Excel */ }
+  return r;
 }
 // La persona viaja en el mismo env (una copia con __per y __pre): así cada función guarda y lee solo lo de esa persona.
 export function comoPersona(env, socio) {
@@ -244,7 +289,7 @@ async function guardarMovs(env, lista, origen) {
 async function saldos(env) {
   // El cuadre del dueño vive en cuentas_saldos (lo usan también las acciones viejas); el de un socio, en su fin_config «cuadre».
   const base = esDueno(env) ? Object.fromEntries(((await env.DB.prepare("SELECT cuenta, monto, t FROM cuentas_saldos").all()).results || []).map((x) => [x.cuenta, x])) : await leerJson(env, "cuadre", {});
-  const movs = (await env.DB.prepare("SELECT cuenta, destino, tipo, monto, creado FROM fin_movs WHERE anulado = 0 AND persona = ?").bind(per(env)).all()).results || [];
+  const movs = ((await env.DB.prepare("SELECT cuenta, destino, tipo, monto, creado FROM fin_movs WHERE anulado = 0 AND persona = ?").bind(per(env)).all()).results || []).concat(await movsExcel(env));
   const r = {};
   for (const c of Object.keys(CUENTAS)) r[c] = { monto: base[c] ? Number(base[c].monto) : 0, cuadre: base[c] ? base[c].t : null };
   for (const m of movs) {
@@ -790,7 +835,8 @@ export async function rutaFinanzas(request, env, url, h) {
   if (p === "/fin/datos") {
     const cfg = await config(env), sal = await saldos(env), est = await estadoMes(env, cfg, sal);
     const desde = new Date(Date.now() - 100 * 86400000).toISOString().slice(0, 10);
-    const movs = (await env.DB.prepare("SELECT * FROM fin_movs WHERE anulado = 0 AND persona = ? AND fecha >= ? ORDER BY fecha DESC, creado DESC LIMIT 400").bind(per(env), desde).all()).results || [];
+    const movs = ((await env.DB.prepare("SELECT * FROM fin_movs WHERE anulado = 0 AND persona = ? AND fecha >= ? ORDER BY fecha DESC, creado DESC LIMIT 400").bind(per(env), desde).all()).results || [])
+      .concat(await movsExcel(env, desde)).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado));
     const bot = await leer(env, "tg_bot");
     let tasa = 0; try { tasa = h.tasa ? Math.round(await h.tasa()) : 0; } catch (_) { /* sin dólar del día */ }
     return json({ success: true, persona: socio ? { socio: true, nombre: env.__nombre } : { socio: false }, config: cfg, saldos: sal, mes: { ...est, movs: undefined }, movs, tasa, cuentas: CUENTAS, categorias: CATEGORIAS,

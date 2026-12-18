@@ -18,7 +18,8 @@ button{cursor:pointer}
 [hidden]{display:none!important}
 
 .top{min-height:44px;background:#1e293a;color:#fff;display:flex;align-items:center;gap:10px;padding:6px 12px;flex-shrink:0;flex-wrap:wrap}
-@media (max-width:1100px){.top .marca{display:none}.buscar{width:160px}}
+@media (max-width:1100px){.buscar{width:160px}}
+.pest{display:flex;gap:3px;background:#2b3a52;border-radius:7px;padding:2px}.pest a{padding:4px 13px;border-radius:5px;color:#cbd5e1;text-decoration:none;font-weight:700;font-size:12.5px}.pest a.on{background:#fff;color:#1e293a}
 .top img{width:26px;height:26px;border-radius:50%}
 .top .marca{font-size:13.5px;font-weight:800;white-space:nowrap}
 .per{display:flex;align-items:center;background:#2b3a52;border-radius:6px;padding:2px;gap:2px}
@@ -103,6 +104,57 @@ select.cel{cursor:pointer;min-width:110px}
 .entrada button{width:100%;height:40px;border:0;border-radius:8px;background:#c81d4e;color:#fff;font-size:14px;font-weight:800;margin-top:10px}
 .entrada .err{color:#b91c1c;font-size:12px;font-weight:600;margin-top:8px;min-height:16px}
 
+/* ---- Vista tablero (como el modelo «Control Zona GSM») ---- */
+.tabl{flex:1;overflow:auto;background:#f3f6fa;padding:16px 18px 24px}
+.tb-in{max-width:1500px;margin:0 auto}
+.tb-cab{background:#fff;border:1px solid #dfe4ee;border-radius:12px;padding:14px 18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tb-cab small{display:block;font-size:10px;letter-spacing:.14em;color:#64748b;font-weight:800;text-transform:uppercase}
+.tb-cab h1{margin:2px 0 0;font-size:21px;font-weight:800;color:#1e293a}
+.tb-der{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.vista{display:inline-flex;gap:2px;border:1px solid #d6dce8;border-radius:9px;padding:2px;background:#fff}
+.vista button{border:0;background:none;padding:6px 12px;border-radius:7px;font-weight:700;font-size:12.5px;color:#5b6578;height:auto}
+.vista button.on{background:#1e3352;color:#fff}
+.vista.fija{position:fixed;right:14px;bottom:40px;z-index:6;box-shadow:0 6px 18px rgba(15,23,42,.18)}
+.tb-bt{border:1px solid #d6dce8;background:#fff;border-radius:8px;padding:7px 12px;font-weight:700;font-size:12.5px;color:#1e293a}
+.tb-bt.o{background:#1e3352;color:#fff;border-color:#1e3352}
+.tb-kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+.tb-k{background:#fff;border:1px solid #dfe4ee;border-radius:10px;padding:10px 12px;min-width:0}
+.tb-k small{display:block;font-size:10px;font-weight:800;color:#5b6578;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb-k b{display:block;font-size:18px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb-k.mal{background:#fde7e9;border-color:#f6c4c9}.tb-k.mal small,.tb-k.mal b{color:#b4232f}
+.tb-k.ok{background:#e2f6e9;border-color:#bfe8cc}.tb-k.ok small,.tb-k.ok b{color:#16794a}
+.tb-k.nar{background:#fff3df;border-color:#f8d9a6}.tb-k.nar small,.tb-k.nar b{color:#a5520b}
+.tb-k.az{background:#e8effb;border-color:#c8d7f1}.tb-k.az small,.tb-k.az b{color:#1e3a8a}
+.tb-fil{background:#fff;border:1px solid #dfe4ee;border-radius:10px;padding:8px 10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.tb-fil input[type=search]{border:1px solid #d6dce8;border-radius:8px;padding:7px 10px;width:260px;font-size:12.5px}
+.tb-fil .chip{height:28px;border:0;background:none;border-radius:7px;font-size:12px;color:#39414f}.tb-fil .chip-on{background:#1e3352;color:#fff}
+.tb-fil .cfg{font-size:11px}
+.tb-tab{margin-top:12px;background:#fff;border:1px solid #dfe4ee;border-radius:10px;overflow:auto}
+.tb-tab table{font-size:13px}
+.tb-tab th{background:#1e3352;border:0;height:34px;font-size:10.5px;padding:0 10px;position:sticky;top:0}
+.tb-tab td{border:0;border-top:1px solid #edf0f5;height:38px;padding:0 10px;max-width:320px}
+.tb-tab tr:hover td{background:#f8fafc}
+.tb-tab .tag{height:22px;border-radius:6px;font-size:11px;padding:0 8px}
+.tb-tab tr.cierre td{background:#e6eefb;font-weight:800;color:#1e3352;font-size:12.5px;white-space:normal}
+.tb-tab tr.cierre span{font-weight:600;color:#334155;margin-left:14px}
+.tb-tab tr.r-auto td{background:#fbfdf9}
+.tb-tab .acc{white-space:nowrap;text-align:right}
+.tb-tab .acc button{border:0;background:none;color:#64748b;font-size:15px;padding:4px 6px;border-radius:6px;height:auto}
+.tb-tab .acc button:hover{background:#eef2f7;color:#1e293a}
+.tb-tab tr.tot td{background:#f6f8fb;font-weight:800;border-top:2px solid #dfe4ee}
+.tb-graf{margin-top:12px;background:#fff;border:1px solid #dfe4ee;border-radius:10px;padding:12px 16px}
+.tb-gt{font-weight:800;color:#1e293a;font-size:13.5px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:10px}.tb-gt span{margin-left:auto;font-weight:600;color:#5b6578;font-size:12px}
+.tb-gt i{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 4px 0 10px;vertical-align:-1px}
+.tb-graf svg{display:block;border-bottom:1px solid #dfe4ee}.tb-gx{display:flex;font-size:11px;color:#64748b;text-align:center;margin-top:4px}
+.tb-vacio{padding:34px;text-align:center;color:#64748b;font-weight:600}
+.tb-nota{font-size:11.5px;color:#64748b;margin-top:8px}
+.ed-l{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin:12px 0}
+.ed-l label{display:flex;flex-direction:column;gap:4px;font-size:10.5px;font-weight:800;color:#475569;letter-spacing:.04em;text-transform:uppercase}
+.ed-l input,.ed-l select{height:36px;border:1px solid #cfd8e5;border-radius:8px;padding:0 10px;font-size:13.5px;text-transform:none;letter-spacing:0;font-weight:500;color:#1e293a;width:100%}
+.ed-l .tag{height:34px;border-radius:8px;font-size:12px;width:100%}
+.ed-l .ver{font-size:13.5px;font-weight:600;text-transform:none;letter-spacing:0;color:#1e293a;padding:8px 0}
+@media (max-width:700px){.ed-l{grid-template-columns:1fr}.tb-fil input[type=search]{width:100%}}
+body.tablero .panel,body.tablero .bar,body.tablero .wrap{display:none}
 .modal{position:fixed;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;z-index:40}
 .caja{background:#fff;border-radius:10px;width:520px;max-width:94vw;max-height:88vh;overflow:auto;padding:18px 20px}
 .caja h3{margin:0 0 4px;font-size:16px}
@@ -169,7 +221,7 @@ body.con-chat{padding-right:390px}
 
 <div class="top">
   <img src="/logo_favicon.jpg" alt="">
-  <span class="marca">Control Zona GSM</span>
+  <nav class="pest" aria-label="Vistas"><a href="/cuentas">Cuentas</a><a href="/cuentas-excel.html" class="on" aria-current="page">Excel</a></nav>
   <div class="per" role="group" aria-label="Periodo" id="per"></div>
   <div style="flex:1"></div>
   <span class="estado-sync" id="sync"></span>
@@ -181,8 +233,10 @@ body.con-chat{padding-right:390px}
 </div>
 
 <div class="panel"><div class="ptit" id="ptit"></div><div id="kpis"></div></div>
-<div class="bar"><span id="chips" style="display:contents"></span><span id="extra" style="display:contents"></span><div style="flex:1"></div><span class="mini" id="barTxt"></span></div>
+<div class="bar"><span id="vistaHoja" style="display:contents"></span><span id="chips" style="display:contents"></span><span id="extra" style="display:contents"></span><div style="flex:1"></div><span class="mini" id="barTxt"></span></div>
 <div class="wrap" id="wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+<div class="tabl" id="tabl" hidden></div>
+<div class="modal" id="mEdit" hidden><div class="caja" id="mEditCaja" role="dialog" aria-modal="true" aria-label="Editar fila"></div></div>
 <div class="hojas" role="tablist" id="hojas"></div>
 
 <aside class="chat" id="chat" hidden aria-label="Asistente IA">
@@ -220,7 +274,7 @@ const WORKER = 'https://telegram-zonagsm.zonagsm023.workers.dev';
 const TK = 'zg_cuentas_token';
 const VIEJO = 'control_zona_gsm_clean_v1';
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-const ORDEN = ['NO REGISTROS', 'E-SIM', 'SERVICIOS', 'EN PROCESO', 'CONSOLIDADO', 'CLIENTES', 'DEUDAS POR PAGAR', 'GASTOS PERSONALES', 'RESUMEN SEMANAL'];
+const ORDEN = ['NO REGISTROS', 'E-SIM', 'SERVICIOS', 'EN PROCESO', 'CLIENTES', 'CONSOLIDADO', 'DEUDAS POR PAGAR', 'GASTOS PERSONALES', 'RESUMEN SEMANAL', 'PANEL SERVER'];
 const METODOS = ['Nequi', 'Bancolombia', 'Efectivo', 'Binance'];
 const $ = (s) => document.querySelector(s);
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
@@ -229,8 +283,9 @@ const HOY = hoy();
 let token = localStorage.getItem(TK) || '';
 const S = {
   hoja: localStorage.getItem('zg_cuentas_hoja') || 'CONSOLIDADO', q: '', per: 'todo', mes: HOY.slice(0, 7),
-  fo: 'Todo', fp: 'Todo', fc: 'Todos', fg: 'Todo',
-  mov: [], reg: { deuda: [], gasto: [] },
+  fo: 'Todo', fp: 'Todo', fc: 'Todos', fg: 'Todo', fs: 'Todo',
+  vista: localStorage.getItem('zg_cuentas_vista') === 'hoja' ? 'hoja' : 'tablero', contraer: false,
+  mov: [], reg: { deuda: [], gasto: [] }, fin: [], server: null,
   cfg: null, cargado: false
 };
 if (!ORDEN.includes(S.hoja)) S.hoja = 'CONSOLIDADO';
@@ -315,6 +370,7 @@ async function cargar(silencioso) {
   try {
     const d = await apiGet('get_cuentas_data');
     S.mov = (d.movimientos || []).map(normMov);
+    S.fin = d.fin || []; S.server = d.server || null;
     S.reg = { deuda: [], gasto: [] };
     let cfg = null;
     for (const r of d.registros || []) {
@@ -490,7 +546,9 @@ function hojaMov(titulo, sub, keys, lista, extraK, conAdd) {
     titulo, sub,
     kpis: [K('Servicios', r.n), K('En proceso', r.pend, r.pend ? 'nar' : ''), K('Costo total', fmt(r.costo)), K('Ventas total', fmt(r.venta)), K('Ganancia total', fmt(r.gan), 'ok'), K('Por cobrar', fmt(r.cobrar), 'mal')].concat(extraK || []),
     cols: cols.map((c) => ({ t: c.t, n: c.n })),
-    rows: lista.map((x) => ({ k: 'm:' + x.id, cls: vale(x) ? '' : 'r-re', cells: cols.map((c) => c.f(x)) })),
+    rows: lista.map((x) => ({ k: 'm:' + x.id, cls: vale(x) ? '' : 'r-re', x, cells: cols.map((c) => c.f(x)) })),
+    // Tablero: fila de cierre al final de cada semana, como en el modelo.
+    semanal: (l) => { const r = resumen(l); return 'Servicios ' + r.n + ' · Costo ' + fmt(r.costo) + ' · Venta ' + fmt(r.venta) + ' · Ganancia ' + fmt(r.gan) + (r.cobrar ? ' · Por cobrar ' + fmt(r.cobrar) : ''); },
     tot: keys.map((k, j) => (k === 'costo' ? T(fmt(r.costo), 'n') : k === 'venta' ? T(fmt(r.venta), 'n') : k === 'gan' ? T(fmt(r.gan), 'n ok') : T(j === 0 ? 'TOTAL · ' + r.n : ''))),
     addTxt: conAdd === false ? '' : '+ Agregar fila',
     barTxt: 'Clic en ESTADO o PAGADO para cambiarlo · escribe costo y venta en la celda'
@@ -504,7 +562,13 @@ function hojaGastos() {
     id: 'auto-' + m.id, auto: true, mid: m.id, fecha: m.fecha, tipo: 'INGRESO', cat: 'Ganancias Negocio', concepto: m.cliente + ' - ' + detCorto(m),
     metodo: m.metodo || 'Nequi', monto: m.venta, notas: 'Automático · cobro ' + m.origen
   }));
-  const todas = manual.concat(auto);
+  // Lo anotado en Cuentas (página o Telegram) también sale aquí; se cambia allá.
+  const NOMC = { NEQUI: 'Nequi', BANCOLOMBIA: 'Bancolombia', EFECTIVO: 'Efectivo', AHORRO: 'Ahorro' };
+  const deCuentas = (S.fin || []).filter((f) => f.tipo !== 'TRASLADO' && NOMC[f.cuenta]).map((f) => ({
+    id: 'fin-' + f.id, fin: true, fecha: f.fecha, tipo: f.tipo, cat: f.categoria, concepto: f.nota || f.categoria,
+    metodo: NOMC[f.cuenta], monto: Number(f.monto) || 0, notas: 'Desde Cuentas' + (f.origen === 'TELEGRAM' ? ' · Telegram' : '') + (f.ambito === 'NEGOCIO' ? ' · negocio' : '')
+  }));
+  const todas = manual.concat(auto, deCuentas);
   const gmf = (g) => (g.tipo === 'GASTO' && g.metodo !== 'Efectivo' ? Math.round((g.monto || 0) * 0.004) : 0);
   const saldo = (met) => sum(todas.filter((g) => g.metodo === met), (g) => (g.tipo === 'INGRESO' ? g.monto : -g.monto - gmf(g)));
   // Como el Excel: el ahorro está guardado en Bancolombia, así que «Bancolombia disp.» lo descuenta.
@@ -524,15 +588,53 @@ function hojaGastos() {
     extra: [['efectivo0', 'Efectivo inicial'], ['nequi0', 'Nequi inicial'], ['banco0', 'Bancolombia inicial'], ['ahorro', 'Ahorro (en Bancolombia)']].map(([k, l]) => '<label class="cfg">' + l + '<input data-cfg="' + k + '" data-kind="num" value="' + fmt(c[k] || 0) + '"></label>').join('') +
       '<label class="cfg" title="Los cobros del negocio desde esta fecha entran solos como INGRESO">Cobros auto. desde<input type="date" data-cfg="autoDesde" data-kind="text" value="' + esc(c.autoDesde || '') + '"></label>',
     cols: [{ t: 'FECHA' }, { t: 'TIPO' }, { t: 'CATEGORÍA' }, { t: 'CONCEPTO' }, { t: 'MÉTODO' }, { t: 'MONTO', n: 1 }, { t: '4x1000', n: 1 }, { t: 'NOTAS' }],
-    rows: lista.map((g) => g.auto
+    rows: lista.map((g) => Object.assign({ x: g }, g.fin
+      ? { k: '', cls: 'r-auto', x: g, cells: [T(ddmm(g.fecha)), TAG(g.tipo, g.tipo === 'INGRESO' ? 't-ok' : 't-mal', '', '', 'Viene de Cuentas: se cambia allá'), T(g.cat), T(g.concepto, 'mu'), TAG(g.metodo, 't-az'), T(fmt(g.monto), 'n'), T(''), T(g.notas, 'mu')] }
+      : g.auto
       ? { k: '', cls: 'r-auto', cells: [T(ddmm(g.fecha)), TAG('INGRESO', 't-ok'), T(g.cat), T(g.concepto, 'mu'), TAG(g.metodo, 't-az', 'metodo', 'm:' + g.mid, 'Dónde entró el dinero (clic para cambiar)'), T(fmt(g.monto), 'n'), T(''), T(g.notas, 'mu')] }
       : { k: 'r:' + g.id, cls: '', cells: [IN('r:' + g.id, 'fecha', g.fecha, 'date'), TAG(g.tipo || 'GASTO', g.tipo === 'INGRESO' ? 't-ok' : 't-mal', 'gtipo', 'r:' + g.id),
         IN('r:' + g.id, 'cat', g.cat, 'text', '', 'Alimentación'), IN('r:' + g.id, 'concepto', g.concepto, 'text', 'cel-c', 'Concepto'), TAG(g.metodo || 'Nequi', 't-az', 'gmet', 'r:' + g.id),
-        IN('r:' + g.id, 'monto', fmt(g.monto), 'num'), T(gmf(g) ? fmt(gmf(g)) : '', 'n mu'), IN('r:' + g.id, 'notas', g.notas, 'text')] }),
+        IN('r:' + g.id, 'monto', fmt(g.monto), 'num'), T(gmf(g) ? fmt(gmf(g)) : '', 'n mu'), IN('r:' + g.id, 'notas', g.notas, 'text')] })),
+    semanal: (l) => 'Ingresos ' + fmt(sum(l.filter((g) => g.tipo === 'INGRESO'), (g) => g.monto)) + ' · Gastos ' + fmt(sum(l.filter((g) => g.tipo === 'GASTO'), (g) => g.monto)),
     tot: [T('INGRESOS ' + fmt(ing), 'ok'), T(''), T('GASTOS ' + fmt(gas), 'mal'), T(''), T(''), T(fmt(ing - gas), 'n'), T(fmt(sum(lista, gmf)), 'n'), T('')],
     addTxt: '+ Agregar ingreso o gasto',
     barTxt: ''
   };
+}
+
+// Hoja «Panel Server»: pedidos y recargas de zonagsmserver.com (en dólares). Los manda el Server cada 15 minutos; solo se ven.
+const fmtU = (n) => 'US$ ' + (Math.round((n || 0) * 100) / 100).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fechaCo = (iso) => { const t = Date.parse(iso); return isNaN(t) ? '' : new Date(t - 5 * 3600000).toISOString().slice(0, 10); };
+const estS = (e) => (e === 'EXITOSO' ? 'EXITOSO' : e === 'RECHAZADO' ? 'RECHAZADO' : 'EN PROCESO');
+function hojaServer() {
+  const sv = S.server;
+  const base = { titulo: 'Panel Server', sub: 'zonagsmserver.com · en dólares' };
+  if (!sv) return Object.assign(base, { kpis: [K('Pedidos', 0)], cols: [{ t: 'FECHA' }, { t: 'PEDIDO' }, { t: 'CLIENTE' }, { t: 'SERVICIO' }, { t: 'ESTADO' }], rows: [], barTxt: 'Los pedidos del Server llegan solos cada 15 minutos.' });
+  const q = S.q.trim().toLowerCase(), hay = (o) => !q || [o.nro, o.cliente, o.servicio, o.metodo, o.nivel].some((v) => String(v || '').toLowerCase().includes(q));
+  const ped = (sv.pedidos || []).map((p) => Object.assign({}, p, { fecha: fechaCo(p.fecha), est: estS(p.estado) })).filter((p) => enPer(p.fecha));
+  const rec = (sv.recargas || []).map((r) => Object.assign({}, r, { fecha: fechaCo(r.fecha) })).filter((r) => enPer(r.fecha));
+  const g = (p) => (p.est === 'RECHAZADO' ? 0 : p.venta - p.costo), vale2 = (p) => p.est !== 'RECHAZADO';
+  const ok = ped.filter(vale2), venta = sum(ok, (p) => p.venta), costo = sum(ok, (p) => p.costo), gan = venta - costo, recU = sum(rec, (r) => r.usd);
+  const hace = Math.max(0, Math.round((Date.now() - sv.t) / 60000));
+  const kpis = [K('Pedidos', ped.length), K('En proceso', ped.filter((p) => p.est === 'EN PROCESO').length, ped.some((p) => p.est === 'EN PROCESO') ? 'nar' : ''),
+    K('Ventas', fmtU(venta)), K('Costo', fmtU(costo)), K('Ganancia', fmtU(gan), 'ok'), K('Ganancia en pesos', sv.tasa ? fmt(gan * sv.tasa) : '—', 'az'), K('Recargas de clientes', fmtU(recU), 'ok'),
+    K('Actualizado', hace < 1 ? 'ahora' : hace < 60 ? 'hace ' + hace + ' min' : 'hace ' + Math.round(hace / 60) + ' h')];
+  const chips = [['fs', 'Todo', 'Todos'], ['fs', 'EXITOSO', 'Exitoso'], ['fs', 'EN PROCESO', 'En proceso'], ['fs', 'RECHAZADO', 'Rechazado'], ['fs', 'RECARGAS', 'Recargas', 1]];
+  if (S.fs === 'RECARGAS') {
+    const l = rec.filter(hay).sort(porFecha);
+    return Object.assign(base, { kpis, chips, cols: [{ t: 'FECHA' }, { t: 'RECARGA' }, { t: 'CLIENTE' }, { t: 'MÉTODO' }, { t: 'DÓLARES', n: 1 }, { t: 'PESOS', n: 1 }],
+      rows: l.map((r) => ({ k: '', cls: '', x: r, cells: [T(ddmm(r.fecha), '', r.fecha), T(r.nro, 'mu'), T(r.cliente, 'b'), TAG(r.metodo, 't-az'), T(fmtU(r.usd), 'n ok'), T(r.cop ? fmt(r.cop) : '', 'n mu')] })),
+      tot: [T('TOTAL · ' + l.length), T(''), T(''), T(''), T(fmtU(sum(l, (r) => r.usd)), 'n ok'), T(fmt(sum(l, (r) => r.cop)), 'n')],
+      semanal: (x) => 'Recargas ' + x.length + ' · ' + fmtU(sum(x, (r) => r.usd)), barTxt: 'Recargas aprobadas de tus clientes del Server' });
+  }
+  const l = ped.filter((p) => hay(p) && (S.fs === 'Todo' || p.est === S.fs)).sort(porFecha);
+  return Object.assign(base, { kpis, chips,
+    cols: [{ t: 'FECHA' }, { t: 'PEDIDO' }, { t: 'CLIENTE' }, { t: 'NIVEL' }, { t: 'SERVICIO' }, { t: 'ESTADO' }, { t: 'COSTO', n: 1 }, { t: 'VENTA', n: 1 }, { t: 'GANANCIA', n: 1 }],
+    rows: l.map((p) => ({ k: '', cls: vale2(p) ? '' : 'r-re', x: p, cells: [T(ddmm(p.fecha), '', p.fecha), T(p.nro, 'mu'), T(p.cliente, 'b'), T(p.nivel, 'mu'), T(p.servicio + (p.cant > 1 ? ' ×' + p.cant : ''), '', p.servicio),
+      TAG(p.est, tagEstado(p.est)), T(fmtU(p.costo), 'n'), T(fmtU(p.venta), 'n'), T(fmtU(g(p)), 'n ' + (g(p) < 0 ? 'mal' : 'ok'))] })),
+    tot: [T('TOTAL · ' + l.length), T(''), T(''), T(''), T(''), T(''), T(fmtU(sum(l.filter(vale2), (p) => p.costo)), 'n'), T(fmtU(sum(l.filter(vale2), (p) => p.venta)), 'n'), T(fmtU(sum(l, g)), 'n ok')],
+    semanal: (x) => { const v = x.filter(vale2); return 'Pedidos ' + x.length + ' · Venta ' + fmtU(sum(v, (p) => p.venta)) + ' · Ganancia ' + fmtU(sum(x, g)); },
+    barTxt: 'Llega solo desde el Server cada 15 minutos · tus pedidos como CEO no cuentan' });
 }
 
 function construir() {
@@ -609,6 +711,7 @@ function construir() {
     };
   }
   if (h === 'GASTOS PERSONALES') return hojaGastos();
+  if (h === 'PANEL SERVER') return hojaServer();
   if (h === 'RESUMEN SEMANAL') {
     const por = {};
     S.mov.forEach((x) => { const s = isoSem(x.fecha); if (s.k) (por[s.k] = por[s.k] || { s, l: [] }).l.push(x); });
@@ -626,7 +729,7 @@ function construir() {
       cols: [{ t: 'SEMANA' }, { t: 'RANGO DE FECHAS' }, { t: 'SERVICIOS', n: 1 }, { t: 'EXITOSOS', n: 1 }, { t: 'EN PROCESO', n: 1 }, { t: 'COSTO', n: 1 }, { t: 'VENTA', n: 1 }, { t: 'GANANCIA NETA', n: 1 }, { t: 'MARGEN', n: 1 }, { t: 'POR COBRAR', n: 1 }],
       rows: sem.map(({ s, l }) => {
         const r = resumen(l);
-        return { k: '', cls: '', cells: [T('Semana ' + s.w + (s.y !== SEM_HOY.y ? ' · ' + s.y : '') + (s.k === SEM_HOY.k ? ' (actual)' : ''), 'b'), T(rango(s), 'mu'), T(r.n, 'n'), T(r.exi, 'n ok'), T(r.pend, 'n' + (r.pend ? ' nar' : '')),
+        return { k: '', cls: '', g: { l: 'S' + s.w, v: r.venta, g: r.gan }, cells: [T('Semana ' + s.w + (s.y !== SEM_HOY.y ? ' · ' + s.y : '') + (s.k === SEM_HOY.k ? ' (actual)' : ''), 'b'), T(rango(s), 'mu'), T(r.n, 'n'), T(r.exi, 'n ok'), T(r.pend, 'n' + (r.pend ? ' nar' : '')),
           T(fmt(r.costo), 'n'), T(fmt(r.venta), 'n'), T(fmt(r.gan), 'n ok'), T(pct(r.gan, r.venta), 'n'), T(fmt(r.cobrar), 'n' + (r.cobrar ? ' mal' : ''))] };
       }),
       tot: [T('TOTAL'), T(''), T(rt.n, 'n'), T(rt.exi, 'n'), T(rt.pend, 'n'), T(fmt(rt.costo), 'n'), T(fmt(rt.venta), 'n'), T(fmt(rt.gan), 'n ok'), T(pct(rt.gan, rt.venta), 'n'), T(fmt(rt.cobrar), 'n mal')],
@@ -640,14 +743,18 @@ let actual = null;
 function render() {
   if (!S.cargado) return;
   const ae = document.activeElement;
+  const nuevo = enfocarTras;
   const foco = enfocarTras || (ae && ae.dataset && ae.dataset.k ? { k: ae.dataset.k, f: ae.dataset.f } : null);
   enfocarTras = null;
   const h = construir(); actual = h;
-
+  document.body.classList.toggle('tablero', S.vista === 'tablero');
+  $('#tabl').hidden = S.vista !== 'tablero';
   const mesTxt = MESES[+S.mes.slice(5, 7) - 1] + (S.mes.slice(0, 4) !== HOY.slice(0, 4) ? ' ' + S.mes.slice(0, 4) : '');
   $('#per').innerHTML = '<button class="' + (S.per === 'sem' ? 'on' : '') + '" data-per="sem">Semana ' + SEM_HOY.w + '</button>' +
     '<button class="fl" data-mes="-1" aria-label="Mes anterior">‹</button><button class="' + (S.per === 'mes' ? 'on' : '') + '" data-per="mes">' + esc(mesTxt) + '</button><button class="fl" data-mes="1" aria-label="Mes siguiente">›</button>' +
     '<button class="' + (S.per === 'todo' ? 'on' : '') + '" data-per="todo">Todo</button>';
+  if (S.vista === 'tablero') { pintarTablero(h); pintarHojas(); if (nuevo && nuevo.k) abrirEdit(nuevo.k, nuevo.f); return; }
+  pintarHojas();
 
   $('#ptit').innerHTML = '<b>' + esc(h.titulo) + '</b><span>' + esc(h.sub) + '</span>';
   $('#kpis').innerHTML = h.kpis.map((k) => '<div class="kpi' + (k.g ? ' kpi-g' : '') + '"><div class="kl" title="' + esc(k.l) + '">' + esc(k.l) + '</div><div class="kv' + (k.c ? ' kv-' + k.c : '') + '" title="' + esc(k.v) + '">' + esc(k.v) + '</div></div>').join('');
@@ -666,19 +773,101 @@ function render() {
   $('#tbody').innerHTML = html;
   if (S.bajar) { S.bajar = false; const w = $('#wrap'); w.scrollTop = w.scrollHeight; }
 
-  const nEn = S.mov.filter((x) => x.estado === 'EN PROCESO').length;
-  $('#hojas').innerHTML = ORDEN.map((k) => '<button class="hoja' + (S.hoja === k ? ' hoja-on' : '') + '" role="tab" aria-selected="' + (S.hoja === k) + '" data-hoja="' + esc(k) + '">' + esc(k === 'EN PROCESO' && nEn ? k + ' · ' + nEn : k) + '</button>').join('');
-
   if (foco) {
     const el = document.querySelector('#tbody [data-k="' + CSS.escape(foco.k) + '"][data-f="' + CSS.escape(foco.f) + '"]');
     if (el) { el.focus(); if (el.select && el.type === 'text') el.select(); }
   }
+  $('#vistaHoja').innerHTML = botonesVista();
 }
+function pintarHojas() {
+  const nEn = S.mov.filter((x) => x.estado === 'EN PROCESO').length;
+  $('#hojas').innerHTML = ORDEN.map((k) => '<button class="hoja' + (S.hoja === k ? ' hoja-on' : '') + '" role="tab" aria-selected="' + (S.hoja === k) + '" data-hoja="' + esc(k) + '">' + esc(k === 'EN PROCESO' && nEn ? k + ' · ' + nEn : k) + '</button>').join('');
+}
+
+// ---------------- vista tablero ----------------
+const botonesVista = () => '<div class="vista" role="group" aria-label="Vista"><button data-vista="tablero" class="' + (S.vista === 'tablero' ? 'on' : '') + '">▦ Tablero</button><button data-vista="hoja" class="' + (S.vista === 'hoja' ? 'on' : '') + '">☰ Hoja normal</button></div>';
+// En el tablero las celdas solo se ven; se editan con el lápiz (ventana) o en «Hoja normal».
+function celdaVer(c) {
+  if (c.t === 'in') { const v = c.kind === 'date' ? ddmm(c.v) : c.v; return '<td' + (c.kind === 'num' || c.kind === 'dec' ? ' class="n"' : '') + '>' + esc(v === '' || v == null || v === '$0' ? '—' : v) + '</td>'; }
+  if (c.t === 'sel') return '<td>' + esc(c.v) + '</td>';
+  return celdaHtml(c);
+}
+// Gráfica «Venta total vs Ganancia neta por semana» (solo en Resumen semanal).
+function grafica(h) {
+  const l = h.rows.filter((r) => r.g).map((r) => r.g).slice(-12);
+  if (l.length < 2) return '';
+  const max = Math.max(1, ...l.map((x) => x.v)), W = 100 / l.length;
+  const barras = l.map((x, i) => '<g><title>' + esc(x.l + ' · Venta ' + fmt(x.v) + ' · Ganancia ' + fmt(x.g)) + '</title>' +
+    '<rect x="' + (i * W + W * 0.18) + '%" y="' + (100 - x.v / max * 100) + '%" width="' + (W * 0.3) + '%" height="' + (x.v / max * 100) + '%" rx="3" fill="#2f5aa8"/>' +
+    '<rect x="' + (i * W + W * 0.52) + '%" y="' + (100 - Math.max(0, x.g) / max * 100) + '%" width="' + (W * 0.3) + '%" height="' + (Math.max(0, x.g) / max * 100) + '%" rx="3" fill="#16a35a"/></g>').join('');
+  const nombres = l.map((x) => '<span style="width:' + W + '%">' + esc(x.l) + '</span>').join('');
+  return '<div class="tb-graf"><div class="tb-gt">Venta total vs Ganancia neta por semana <span><i style="background:#2f5aa8"></i>Venta <i style="background:#16a35a"></i>Ganancia</span></div>' +
+    '<svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="170" role="img" aria-label="Gráfica de venta y ganancia por semana">' + barras + '</svg><div class="tb-gx">' + nombres + '</div></div>';
+}
+function pintarTablero(h) {
+  const cols = h.cols.length + 1, conCierre = !!h.semanal && h.rows.length && h.rows.every((r) => r.x && r.x.fecha);
+  let filas = '', grupo = [], semAct = null;
+  const cierre = () => {
+    if (!grupo.length) return;
+    const sm = isoSem(grupo[0].x.fecha), l = grupo.map((r) => r.x);
+    const ene4 = new Date(Date.UTC(sm.y, 0, 4)), lun = new Date(ene4); lun.setUTCDate(ene4.getUTCDate() - ((ene4.getUTCDay() + 6) % 7) + (sm.w - 1) * 7);
+    const dom = new Date(lun); dom.setUTCDate(lun.getUTCDate() + 6); const p2 = (d) => String(d.getUTCDate()).padStart(2, '0') + '/' + String(d.getUTCMonth() + 1).padStart(2, '0');
+    filas += '<tr class="cierre"><td colspan="' + cols + '">CIERRE SEMANA ' + sm.w + ' · ' + p2(lun) + ' - ' + p2(dom) + '<span>' + esc(h.semanal(l)) + '</span></td></tr>';
+    grupo = [];
+  };
+  for (const r of h.rows) {
+    if (conCierre) { const k = isoSem(r.x.fecha).k; if (semAct !== null && k !== semAct) cierre(); semAct = k; grupo.push(r); if (S.contraer) continue; }
+    filas += '<tr' + (r.cls ? ' class="' + r.cls + '"' : '') + '>' + r.cells.map(celdaVer).join('') + '<td class="acc">' +
+      (r.k ? '<button data-edit="' + esc(r.k) + '" title="Editar" aria-label="Editar">✎</button><button data-act="del" data-k="' + esc(r.k) + '" title="Borrar" aria-label="Borrar">🗑</button>' : '') + '</td></tr>';
+  }
+  if (conCierre) cierre();
+  if (!h.rows.length) filas = '<tr><td colspan="' + cols + '" class="tb-vacio">' + (S.q ? 'Nada coincide con «' + esc(S.q) + '»' : S.per !== 'todo' ? 'No hay nada en este periodo · prueba «Todo» arriba' : S.hoja === 'PANEL SERVER' && !S.server ? 'Los pedidos del Server llegan solos en unos minutos.' : 'No se encontraron registros con los filtros actuales.') + '</td></tr>';
+  if (h.tot && h.rows.length) filas += '<tr class="tot">' + h.tot.map(celdaVer).join('') + '<td></td></tr>';
+  const kc = { mal: 'mal', ok: 'ok', nar: 'nar', az: 'az' };
+  const buscar = $('#tq') && document.activeElement === $('#tq');
+  $('#tabl').innerHTML = '<div class="tb-in">' +
+    '<div class="tb-cab"><div><small>Zona GSM · ' + esc(h.sub) + '</small><h1>' + esc(h.titulo) + '</h1></div><div class="tb-der">' + botonesVista() +
+      (h.semanal ? '<button class="tb-bt" data-contraer="1">' + (S.contraer ? '⇳ Ver filas' : '⇕ Contraer semanas') + '</button>' : '') +
+      (h.addTxt ? '<button class="tb-bt o" data-act="add">＋ Nuevo</button>' : '') + '</div></div>' +
+    '<div class="tb-kp">' + h.kpis.map((k) => '<div class="tb-k ' + (kc[k.c] || '') + '"><small title="' + esc(k.l) + '">' + esc(k.l) + '</small><b title="' + esc(k.v) + '">' + esc(k.v) + '</b></div>').join('') + '</div>' +
+    '<div class="tb-fil"><input type="search" id="tq" placeholder="🔍  Buscar cliente, IMEI, servicio..." value="' + esc(S.q) + '" aria-label="Buscar">' +
+      (h.chips || []).map(([key, val, txt, sep]) => '<button class="chip' + (S[key] === val ? ' chip-on' : '') + (sep ? ' chip-sep' : '') + '" data-chip="' + key + '" data-val="' + esc(val) + '">' + esc(txt) + '</button>').join('') +
+      (h.extra ? '<span style="flex-basis:100%"></span>' + h.extra : '') + '</div>' +
+    grafica(h) +
+    '<div class="tb-tab"><table><thead><tr>' + h.cols.map((c) => '<th' + (c.n ? ' class="n"' : '') + '>' + esc(c.t) + '</th>').join('') + '<th class="n">ACCIONES</th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
+    (h.barTxt ? '<p class="tb-nota">' + esc(h.barTxt) + '</p>' : '') + '</div>';
+  if (buscar) { const t = $('#tq'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+}
+// Ventana para editar una fila desde el tablero: los mismos campos que la hoja (se guardan igual, al salir de cada campo).
+let editK = '';
+function abrirEdit(k, campo) {
+  const h = actual, r = h && h.rows.find((x) => x.k === k); if (!r) return;
+  editK = k;
+  const campos = r.cells.map((c, i) => {
+    const t = esc(h.cols[i].t);
+    if (c.t === 'in') return '<label>' + t + '<input type="' + (c.kind === 'date' ? 'date' : 'text') + '" ' + (c.kind === 'num' || c.kind === 'dec' ? 'inputmode="numeric" ' : '') + 'data-k="' + esc(c.k) + '" data-f="' + c.f + '" data-kind="' + c.kind + '" value="' + esc(c.v) + '" placeholder="' + esc(c.ph || '') + '"></label>';
+    if (c.t === 'sel') return '<label>' + t + '<select data-k="' + esc(c.k) + '" data-f="' + c.f + '" data-kind="text">' + c.opts.map((o) => '<option' + (o === c.v ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + '</select></label>';
+    if (c.t === 'tag' && c.act) return '<label>' + t + '<button type="button" class="tag ' + c.b + '" data-mact="' + c.act + '" data-k="' + esc(c.k) + '" title="Toca para cambiar">' + esc(c.v) + ' ⟳</button></label>';
+    const v = textoCelda(c); return v && h.cols[i].t ? '<label>' + t + '<span class="ver">' + esc(v) + '</span></label>' : '';
+  }).join('');
+  $('#mEditCaja').innerHTML = '<h3>Editar · ' + esc(h.titulo) + '</h3><p>Se guarda solo al salir de cada campo. Toca ESTADO o PAGADO para cambiarlos.</p><div class="ed-l">' + campos + '</div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="tb-bt o" id="mEditOk">Listo</button></div>';
+  $('#mEdit').hidden = false;
+  const p = (campo && document.querySelector('#mEditCaja [data-f="' + campo + '"]')) || $('#mEditCaja input'); if (p) p.focus();
+}
+function cerrarEdit() { editK = ''; $('#mEdit').hidden = true; if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); render(); }
+$('#mEdit').addEventListener('click', async (e) => {
+  if (e.target.id === 'mEdit' || e.target.id === 'mEditOk') return cerrarEdit();
+  const b = e.target.closest('[data-mact]'); if (!b) return;
+  await accion(b.dataset.mact, b.dataset.k); abrirEdit(editK);
+});
 
 // ---------------- eventos ----------------
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-act],[data-chip],[data-hoja],[data-per],[data-mes]');
-  if (!t) return;
+  const t = e.target.closest('[data-act],[data-chip],[data-hoja],[data-per],[data-mes],[data-vista],[data-contraer],[data-edit]');
+  if (!t || t.closest('#mEdit')) return;
+  if (t.dataset.vista) { S.vista = t.dataset.vista; localStorage.setItem('zg_cuentas_vista', S.vista); S.bajar = true; return render(); }
+  if (t.dataset.contraer) { S.contraer = !S.contraer; return render(); }
+  if (t.dataset.edit) return abrirEdit(t.dataset.edit);
   if (t.dataset.act) return accion(t.dataset.act, t.dataset.k || '');
   if (t.dataset.chip) { S[t.dataset.chip] = t.dataset.val; S.bajar = true; return render(); }
   if (t.dataset.hoja) { S.hoja = t.dataset.hoja; localStorage.setItem('zg_cuentas_hoja', S.hoja); S.bajar = true; return render(); }
@@ -701,6 +890,8 @@ document.addEventListener('keydown', (e) => {
   const t = e.target;
   if (e.key === 'Enter' && t.matches && t.matches('#tbody input, #extra input')) { e.preventDefault(); t.blur(); }
   if (e.key === 'Escape' && !$('#modal').hidden) cerrarModal();
+  if (e.key === 'Escape' && !$('#mEdit').hidden) cerrarEdit();
+  if (e.key === 'Enter' && t.matches && t.matches('#mEditCaja input')) { e.preventDefault(); t.blur(); }
 });
 document.addEventListener('focusin', (e) => {
   const t = e.target;
@@ -712,6 +903,7 @@ document.addEventListener('focusout', (e) => {
 });
 let qT = 0;
 $('#buscar').addEventListener('input', (e) => { clearTimeout(qT); qT = setTimeout(() => { S.q = e.target.value; render(); }, 150); });
+document.addEventListener('input', (e) => { if (e.target.id !== 'tq') return; clearTimeout(qT); const v = e.target.value; qT = setTimeout(() => { S.q = v; $('#buscar').value = v; render(); }, 200); });
 $('#bSalir').addEventListener('click', () => { if (confirm('¿Cerrar sesión en este navegador?')) salir(); });
 $('#bCsv').addEventListener('click', descargarCsv);
 
