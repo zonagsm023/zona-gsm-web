@@ -230,17 +230,43 @@ const redondear100 = (n) => Math.round(n / 100) * 100;
 // Aplica un descuento (%) y redondea a la centena. Sin descuento deja el precio igual.
 const conDescuento = (n, pct) => pct > 0 ? redondear100(n * (100 - pct) / 100) : n;
 
-// Alzas del proveedor desde que se fijaron los precios de arriba: { ORD: {nombre: COP}, ESIM: {nombre: COP}, RENT: {nombre: USD} }
-async function alzas(env) {
-  const r = { ORD: {}, ESIM: {}, RENT: {} };
+// Lo que se suma al precio de la lista de arriba: { ORD: {nombre: COP}, ESIM: {nombre: COP}, RENT: {nombre: USD} }
+//   - Alzas del proveedor (costo_<sección>_<nombre>): si sube un costo, el precio sube solo; nunca baja.
+//   - Precio que puso el dueño en el admin (venta_<sección>_<nombre> = { cop, alza }): manda ese precio. Si el proveedor sube
+//     después de fijarlo (más que el alza guardada), la diferencia se suma igual, para no vender a pérdida.
+// conProveedor = false deja solo el precio del dueño, sin alzas (lo usa la tolerancia de la app con precios viejos).
+async function alzas(env, conProveedor = true) {
+  const r = { ORD: {}, ESIM: {}, RENT: {} }, prov = { ORD: {}, ESIM: {}, RENT: {} }, ventas = {};
   await prepararAuto(env);
-  for (const x of (await env.DB.prepare("SELECT k, v FROM auto_config WHERE k LIKE 'costo\\_%' ESCAPE '\\'").all()).results || []) {
-    const m = /^costo_(ORD|ESIM|RENT)_(.+)$/.exec(x.k);
+  for (const x of (await env.DB.prepare("SELECT k, v FROM auto_config WHERE k LIKE 'costo\\_%' ESCAPE '\\' OR k LIKE 'venta\\_%' ESCAPE '\\'").all()).results || []) {
+    const m = /^(costo|venta)_(ORD|ESIM|RENT)_(.+)$/.exec(x.k);
     if (!m) continue;
-    const a = JSON.parse(x.v), n = Number(m[1] === "RENT" ? a.usd : a.cop);
-    if (n > 0) r[m[1]][m[2]] = n;
+    const a = JSON.parse(x.v);
+    if (m[1] === "venta") { ventas[m[2] + ":" + m[3]] = a; continue; }
+    const n = Number(m[2] === "RENT" ? a.usd : a.cop);
+    if (n > 0) prov[m[2]][m[3]] = n;
+  }
+  let rate = 0;
+  for (const pref of ["ORD", "ESIM", "RENT"]) {
+    const lista = pref === "ORD" ? PRECIOS_REGISTRO : pref === "ESIM" ? PRECIOS_ESIM : TOOLS_RENTA;
+    const nombres = new Set([...Object.keys(prov[pref]), ...Object.keys(ventas).filter(k => k.startsWith(pref + ":")).map(k => k.slice(pref.length + 1))]);
+    for (const n of nombres) {
+      const v = ventas[pref + ":" + n], p = prov[pref][n] || 0;
+      if (!v) { if (conProveedor && p) r[pref][n] = p; continue; }
+      const extra = conProveedor ? Math.max(0, p - (Number(v.alza) || 0)) : 0;
+      if (pref === "RENT") {
+        if (!lista[n] || !lista[n][0]) continue;
+        rate = rate || await tasaUsdCop();
+        r.RENT[n] = Number((v.cop / rate - lista[n][0] - RENTA_MARGEN_USD + extra).toFixed(2));
+      } else if (lista[n]) r[pref][n] = v.cop - lista[n] + extra;
+    }
   }
   return r;
+}
+// Precio de venta del dueño: { "ORD:TIGO": 26000 }. Se ve en el admin para marcar los que puso a mano.
+async function ventasDueno(env) {
+  await prepararAuto(env);
+  return Object.fromEntries(((await env.DB.prepare("SELECT k, v FROM auto_config WHERE k LIKE 'venta\\_%' ESCAPE '\\'").all()).results || []).map(x => [x.k.slice(6).replace("_", ":"), JSON.parse(x.v).cop]));
 }
 // Servicios OFFLINE (los que puso el admin y las rentas sin API): { ORD: ["TIGO"], ESIM: ["CLARO"] }. CLARO incluye la línea desactivada.
 const conPrecio = (l) => Object.keys(l).filter(n => l[n] && n !== "CLARO_LINEA");
@@ -264,8 +290,7 @@ async function mapaApis(env) {
 }
 // Devuelve { precio, duracion? } calculado en el servidor, o { error }. pct = descuento en %.
 async function calcularPrecio(env, pref, data, pct, cantidad, conAlza = true) {
-  const sube = (await alzas(env))[pref];
-  if (!conAlza) for (const n in sube) sube[n] = 0;
+  const sube = (await alzas(env, conAlza))[pref];
   if (pref === "ORD") {
     let op = sinTildes(data.operador).replace(/^NO REGISTRO\s+/, "");
     if (op === "EXITO") op = "MOVIL EXITO";
@@ -1885,10 +1910,10 @@ async function atender(request, env, ctx, interno) {
         if (action === "get_apis") {
           const { apis, cfg, rentas } = await mapaApis(env), rate = await tasaUsdCop(), off = await apagados(env);
           if (!apis) return json({ success: false, error: "Todavía no llegan los datos del proveedor. Intenta en 5 minutos." }, 503);
-          const listas = { ORD: PRECIOS_REGISTRO, ESIM: PRECIOS_ESIM }, sube = await alzas(env);
+          const listas = { ORD: PRECIOS_REGISTRO, ESIM: PRECIOS_ESIM }, sube = await alzas(env), fijos = await ventasDueno(env);
           return json({ success: true, t: apis.t, rate, provs: apis.provs, servicios: apis.servicios, activo: Object.fromEntries(Object.keys(SERVICES).map(p => [p, cfg["activo_" + p] === "1"])),
-            rentas: off.rentas.tools.map(n => ({ n, dura: TOOLS_RENTA[n][1], venta: calcularRenta(n, sube.RENT, rate), sid: rentas[n] || "", base: apis.base[n] || "", pide: apis.pide[n] || [], off: off.RENT.includes(n) })),
-            otros: ["ORD", "ESIM"].flatMap(s => apis[s].filter(x => listas[s][x.n]).map(x => ({ s, ...x, venta: listas[s][x.n] + (sube[s][x.n] || 0), off: off[s].includes(x.n) }))) });
+            rentas: off.rentas.tools.map(n => ({ n, dura: TOOLS_RENTA[n][1], venta: calcularRenta(n, sube.RENT, rate), fijo: !!fijos["RENT:" + n], sid: rentas[n] || "", base: apis.base[n] || "", pide: apis.pide[n] || [], off: off.RENT.includes(n) })),
+            otros: ["ORD", "ESIM"].flatMap(s => apis[s].filter(x => listas[s][x.n]).map(x => ({ s, ...x, venta: listas[s][x.n] + (sube[s][x.n] || 0), fijo: !!fijos[s + ":" + x.n], off: off[s].includes(x.n) }))) });
         }
         // Visitas: solo el dueño (no está en SOCIO_VE).
         if (action === "get_saldos") {
@@ -2143,6 +2168,23 @@ async function atender(request, env, ctx, interno) {
           await env.DB.batch([env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES (?, ?)").bind("api_RENT_" + n, sid),
             ...(api ? [env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES ('rent_api', ?)").bind(JSON.stringify({ ...api, tools: Object.keys(rentas) }))] : [])]);
           return json({ success: true });
+        }
+        // Precio de venta que pone el dueño (en pesos, múltiplo de 100). Vacío = vuelve al precio de la lista con sus alzas.
+        // No deja vender por debajo de lo que cuesta en el proveedor con el dólar de hoy.
+        if (action === "set_precio") {
+          const sec = str(data.seccion), n = str(data.servicio), lista = sec === "ORD" ? PRECIOS_REGISTRO : sec === "ESIM" ? PRECIOS_ESIM : sec === "RENT" ? TOOLS_RENTA : null;
+          if (!lista || !(n in lista) || !(sec === "RENT" ? lista[n][0] : lista[n])) return json({ success: false, error: "Servicio no válido." }, 400);
+          await prepararAuto(env);
+          const k = "venta_" + sec + "_" + n;
+          if (data.precio === null || data.precio === "") { await env.DB.prepare("DELETE FROM auto_config WHERE k = ?").bind(k).run(); return json({ success: true }); }
+          const cop = Number(String(data.precio).replace(/[$\s.,]/g, ""));
+          if (!Number.isInteger(cop) || cop < 1000 || cop > 5000000 || cop % 100) return json({ success: false, error: "Escribe el precio en pesos, redondo a 100. Por ejemplo 26.000." }, 400);
+          const { apis, rentas } = await mapaApis(env), rate = await tasaUsdCop();
+          const x = !apis ? null : sec === "RENT" ? apis.servicios.find(y => y.sid === rentas[n]) : (apis[sec] || []).find(y => y.n === n);
+          if (x && x.costo > 0 && x.costo * rate >= cop) return json({ success: false, error: "Perderías: te cuesta " + x.costo + " USD (unos $" + Math.ceil(x.costo * rate).toLocaleString("es-CO") + ")." }, 400);
+          const a = await env.DB.prepare("SELECT v FROM auto_config WHERE k = ?").bind("costo_" + sec + "_" + n).first(), c = a ? JSON.parse(a.v) : {};
+          await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES (?, ?)").bind(k, JSON.stringify({ cop, alza: Number(sec === "RENT" ? c.usd : c.cop) || 0, t: new Date().toISOString() })).run();
+          return json({ success: true, precio: cop });
         }
         if (action === "auto_config") {
           if (!SERVICES[str(data.seccion)]) return json({ success: false, error: "Sección no válida." }, 400);

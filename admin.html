@@ -193,6 +193,8 @@
     /* Gestor de APIs */
     #view-apis h3 { margin: 22px 0 8px; font-size: 15px; color: #0f172a; } #view-apis h3 small { font-weight: 600; color: #475569; }
     .api-nota { font-size: 12.5px; color: #475569; margin: 8px 0; }
+    .api-precio { background: none; border: 1px dashed #94a3b8; border-radius: 6px; padding: 3px 7px; cursor: pointer; font: inherit; color: inherit; text-align: left; }
+    .api-precio small { color: #2563eb; }
     .api-provs, .api-sws { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
     .api-prov, .api-sw { border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px; background: #fff; color: #0f172a; }
     .api-prov > div:first-child { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .api-prov small { color: #475569; }
@@ -1113,7 +1115,7 @@
         const clave = r.n.split(' ')[0].toLowerCase().slice(0, 8), parecido = (y) => y.nombre.toLowerCase().replace(/[^a-z0-9]/g, '').includes(clave.replace(/[^a-z0-9]/g, ''));
         return `<tr data-n="${esc(r.n)}"><td><b>${esc(r.n)}</b><br><small>${esc(r.dura)}${r.off ? ' · <span style="color:#dc2626">OFFLINE</span>' : ''}</small></td>
           <td><select data-n="${esc(r.n)}" aria-label="Servicio para ${esc(r.n)}" onchange="cambiarApiRenta(this)"><option value="MANUAL"${r.sid ? '' : ' selected'}>✋ Manual: la entrego yo</option>${r.sid && !x ? `<option value="${esc(r.sid)}" selected>⚠ HeartUnlocks quitó este servicio</option>` : ''}<optgroup label="Se parecen">${d.servicios.filter(parecido).map(op).join('')}</optgroup><optgroup label="Todas las rentas de HeartUnlocks">${d.servicios.filter(y => !parecido(y)).map(op).join('')}</optgroup></select></td>
-          <td>${x ? usd(x.costo) : '—'}</td><td>${pesos(r.venta)}</td><td>${x ? gana(r.venta, x.costo) : '—'}</td></tr>`;
+          <td>${x ? usd(x.costo) : '—'}</td><td>${ventaBtn('RENT', r)}</td><td>${x ? gana(r.venta, x.costo) : '—'}</td></tr>`;
       };
       const ver = d.rentas.filter(r => !q || r.n.toLowerCase().includes(q));
       document.getElementById('apiCuerpo').innerHTML = `<div class="api-provs">${d.provs.map(tarjeta).join('')}</div>
@@ -1123,9 +1125,18 @@
         <p class="api-nota">Elige qué servicio de HeartUnlocks se compra. El precio de venta se mantiene. Fíjate que las horas sean las mismas.</p>
         <input id="apiFiltro" type="search" placeholder="Buscar renta" value="${esc(filtro)}" oninput="pintarApis()">
         <div class="api-tabla"><table><thead><tr><th>Renta</th><th>Se compra</th><th>Costo</th><th>Venta</th><th>Ganancia</th></tr></thead><tbody>${ver.map(fila).join('') || '<tr><td colspan="5">No hay rentas con ese nombre.</td></tr>'}</tbody></table></div>
-        <h3>No Registro y eSIM</h3><div class="api-tabla"><table><thead><tr><th>Servicio</th><th>Se compra en Punto Digital</th><th>Costo</th><th>Venta</th><th>Ganancia</th></tr></thead><tbody>${d.otros.map(x => `<tr><td><b>${x.s === 'ESIM' ? 'eSIM ' : 'No Registro '}${esc(x.n)}</b>${x.off ? '<br><small style="color:#dc2626">OFFLINE</small>' : ''}</td><td>${esc(x.nombre || 'Ya no está en el proveedor')}</td><td>${usd(x.costo)}</td><td>${pesos(x.venta)}</td><td>${gana(x.venta, x.costo)}</td></tr>`).join('')}</tbody></table></div>
-        <p class="api-nota">Ganancia con el dólar de hoy (${pesos(Math.round(d.rate))}), sin descuentos VIP ni comisión del pago.</p>`;
+        <h3>No Registro y eSIM</h3><div class="api-tabla"><table><thead><tr><th>Servicio</th><th>Se compra en Punto Digital</th><th>Costo</th><th>Venta</th><th>Ganancia</th></tr></thead><tbody>${d.otros.map(x => `<tr><td><b>${x.s === 'ESIM' ? 'eSIM ' : 'No Registro '}${esc(x.n)}</b>${x.off ? '<br><small style="color:#dc2626">OFFLINE</small>' : ''}</td><td>${esc(x.nombre || 'Ya no está en el proveedor')}</td><td>${usd(x.costo)}</td><td>${ventaBtn(x.s, x)}</td><td>${gana(x.venta, x.costo)}</td></tr>`).join('')}</tbody></table></div>
+        <p class="api-nota">Ganancia con el dólar de hoy (${pesos(Math.round(d.rate))}), sin descuentos VIP ni comisión del pago. Toca un precio de venta para cambiarlo; los que pusiste tú dicen «tuyo».</p>`;
       if (escribe) { const f = document.getElementById('apiFiltro'); f.focus(); f.setSelectionRange(filtro.length, filtro.length); }
+    }
+    const ventaBtn = (s, x) => `<button type="button" class="api-precio" data-s="${s}" data-n="${esc(x.n)}" data-v="${x.venta}" data-f="${x.fijo ? 1 : ''}" onclick="cambiarPrecio(this)" title="Cambiar precio de venta">${pesos(x.venta)} ✏️${x.fijo ? '<br><small>tuyo</small>' : ''}</button>`;
+    async function cambiarPrecio(b) {
+      const n = b.dataset.n, s = b.dataset.s, txt = prompt('Precio de venta de ' + (s === 'ESIM' ? 'eSIM ' : s === 'ORD' ? 'No Registro ' : '') + n + ' en pesos (redondo a 100).' + (b.dataset.f ? '\nDéjalo vacío para volver al precio automático.' : ''), b.dataset.v);
+      if (txt === null) return;
+      const v = txt.replace(/[$\s.,]/g, '');
+      if (v === '' && !b.dataset.f) return;
+      if (v !== '' && !/^\d+$/.test(v)) return alert('Escribe solo el número, por ejemplo 26000.');
+      b.disabled = true; await enviarAccion({ action: 'set_precio', seccion: s, servicio: n, precio: v === '' ? null : Number(v) }, cargarApis);
     }
     async function cargarApis() {
       if (document.body.classList.contains('socio')) return;
