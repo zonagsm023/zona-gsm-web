@@ -21,6 +21,7 @@
 //  - El aviso de pedido nuevo a la app Admin trae celular, IMEI, link del comprobante, proveedor y si espera aprobación,
 //    para la pantalla completa con «Pedir» (auto_enviar) y «Rechazar» (update_*_status RECHAZADO, que avisa al cliente).
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { rutaFinanzas, finPermitido } from "./finanzas.js";
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY / NVIDIA_API_KEY / GROQ_API_KEY (secretos, opcionales: IA de Cuentas)
@@ -842,7 +843,7 @@ async function atender(request, env, ctx, interno) {
     } catch (_) {}
     const cors = {
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Fin",
       "Vary": "Origin",
     };
     if (okOrigin) cors["Access-Control-Allow-Origin"] = origin;
@@ -1804,6 +1805,11 @@ async function atender(request, env, ctx, interno) {
 
     // =====================================================================
     try {
+      // ------------------------ Finanzas del dueño (/fin/...) y su bot de Telegram ------------------------
+      if (!interno && url.pathname.startsWith("/fin/")) {
+        const fr = await rutaFinanzas(request, env, url, { json, esAdmin: () => esAdmin(null), ip, limitado, tasa: tasaUsdCop, base: url.origin });
+        if (fr) return fr;
+      }
       // ------------------------ Webhook de Bold ------------------------
       if (url.pathname.replace(/\/+$/, "") === "/bold/webhook") {
         if (request.method !== "POST") return new Response("ok");
@@ -1922,6 +1928,9 @@ async function atender(request, env, ctx, interno) {
             otros: ["ORD", "ESIM"].flatMap(s => apis[s].filter(x => listas[s][x.n]).map(x => ({ s, ...x, venta: listas[s][x.n] + (sube[s][x.n] || 0), fijo: !!fijos[s + ":" + x.n], off: off[s].includes(x.n) }))) });
         }
         // Cuentas: solo el dueño (no está en SOCIO_VE). La Caja la deja zona-gsm-server en "caja_server" cada 15 minutos.
+        // Con el código de Google Authenticator activo, las cuentas piden también la sesión de /fin/.
+        const CUENTAS_FIN = ["get_cuentas2", "set_cuadre", "create_cuenta_gasto", "delete_cuenta_gasto"];
+        if (CUENTAS_FIN.includes(action) && !socio && !(await finPermitido(env, request))) return json({ success: false, error: "Escribe el código de Google Authenticator.", fin: "codigo" }, 423);
         if (action === "get_cuentas2") {
           await prepararSaldo(env); await prepararCuadre(env);
           const caja = await env.DB.prepare("SELECT v FROM auto_config WHERE k = 'caja_server'").first();
@@ -2084,6 +2093,7 @@ async function atender(request, env, ctx, interno) {
         if (!esAdmin(data)) socio = await socioActual();
         if (socio && !SOCIO_HACE.includes(action)) return soloDueno();
         if (!socio && !esAdmin(data)) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
+        if (["set_cuadre", "create_cuenta_gasto", "delete_cuenta_gasto"].includes(action) && !(await finPermitido(env, request))) return json({ success: false, error: "Escribe el código de Google Authenticator.", fin: "codigo" }, 423);
 
         if (socio) {
           const nro = str(data.numero_orden), sv = SERVICES[nro.split("-")[0]];
