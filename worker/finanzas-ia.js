@@ -1,8 +1,8 @@
 // IA de las finanzas del dueño (fase 2): revisa lo que entendió el robot, contesta preguntas como asesor,
 // lee fotos de recibos y escucha notas de voz.
 //
-// Texto: primero Nemotron 3 Ultra (NVIDIA), si no responde Gemini y luego Groq. Fotos: Gemini y luego Nemotron VL.
-// Voz: Gemini y luego Whisper (Groq). Un modelo que falla se salta 30 minutos (fin_config «ia_estado»).
+// Texto: primero Nemotron 3 Ultra (NVIDIA), si no responde Gemini y luego Groq. Fotos: Nemotron VL y luego Gemini.
+// Voz: Whisper (Groq) y luego Gemini. (Orden según «Probar la IA» del 2026-12-18: Gemini tardaba más de 40 s.) Un modelo que falla se salta 30 minutos (fin_config «ia_estado»).
 // Si ninguna IA responde, queda lo del robot: nunca se pierde un movimiento por culpa de la IA.
 
 const IA_URL = { NVIDIA: "https://integrate.api.nvidia.com/v1", GEMINI: "https://generativelanguage.googleapis.com/v1beta", GROQ: "https://api.groq.com/openai/v1" };
@@ -15,12 +15,12 @@ export const MODELOS = {
     { p: "GROQ", m: "openai/gpt-oss-120b", nombre: "GPT-OSS 120B (Groq)" },
   ],
   foto: [
-    { p: "GEMINI", m: "gemini-flash-latest", nombre: "Gemini Flash" },
     { p: "NVIDIA", m: "nvidia/nemotron-3.5-super-vl-120b-a12b", nombre: "Nemotron 3.5 Super VL" },
+    { p: "GEMINI", m: "gemini-flash-latest", nombre: "Gemini Flash" },
   ],
   voz: [
-    { p: "GEMINI", m: "gemini-flash-latest", nombre: "Gemini Flash" },
     { p: "GROQ", m: "whisper-large-v3-turbo", nombre: "Whisper (Groq)", whisper: true },
+    { p: "GEMINI", m: "gemini-flash-latest", nombre: "Gemini Flash" },
   ],
 };
 const MALO_MS = 30 * 60000;
