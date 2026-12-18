@@ -88,6 +88,22 @@ tr:first-child td{border-top:0}
 .origen{font-size:11px;border-radius:4px;padding:1px 5px;background:#eef2ff;color:#3730a3;margin-left:4px}
 .tg ol{padding-left:18px;font-size:14px;line-height:1.7;margin:6px 0}
 .tg input{width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:8px;margin:6px 0}
+.btns{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.iabox{background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:8px}
+.iabox ul{margin:4px 0 0;padding-left:18px}
+.iaerr{background:#f8fafc;border:1px solid #e2e8f0;color:#64748b;border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:8px}
+.pensando{color:#64748b;font-size:13px;margin-top:8px}
+.chat{max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:4px 0;margin:8px 0}
+.burb{max-width:88%;padding:8px 12px;border-radius:12px;font-size:14px;white-space:pre-wrap;line-height:1.45}
+.burb.yo{align-self:flex-end;background:#1d4ed8;color:#fff;border-bottom-right-radius:4px}
+.burb.ia{align-self:flex-start;background:#f1f5f9;color:#1e293a;border-bottom-left-radius:4px}
+.burb .m{display:block;font-size:11px;color:#94a3b8;margin-top:4px}
+.burb.yo .m{color:#c7d2fe}
+.chatin{display:flex;gap:6px}
+.chatin textarea{flex:1;min-height:42px;border:1px solid #cbd5e1;border-radius:8px;padding:8px;font:inherit;resize:vertical}
+.regla{display:flex;justify-content:space-between;align-items:center;gap:6px;border-top:1px solid #f1f5f9;padding:6px 0;font-size:14px}
+.regla:first-child{border-top:0}
+.sw{display:flex;align-items:center;gap:8px;font-size:14px;margin:6px 0 10px}
 @media (max-width:560px){.tile .n{font-size:clamp(13px,4vw,18px);white-space:nowrap}.tile{padding:10px}.fila-in input{width:100px}}
 </style>
 </head>
@@ -145,15 +161,26 @@ tr:first-child td{border-top:0}
 
   <section class="card rep" style="margin-top:12px">
     <h2>Reportar movimiento o trabajo</h2>
-    <p class="ayuda">Escribe como hablas. El robot lo ordena y tú revisas antes de guardar. También puedes hacerlo desde tu bot de Telegram.</p>
+    <p class="ayuda">Escribe como hablas, dicta o manda la foto del recibo. El robot lo ordena, la IA lo revisa y tú confirmas antes de guardar. También desde tu bot de Telegram.</p>
     <textarea id="repTexto" maxlength="300" placeholder="Liberé un Moto G, cobré 80 mil por Nequi, la renta me costó 4 USD" aria-label="Qué pasó"></textarea>
     <div class="chips" id="chips">
       <button data-chip="gasté ">Gasto</button><button data-chip="me pagaron ">Ingreso extra</button><button data-chip="me pagaron un remoto ">Servicio remoto</button><button data-chip="cuota ">Pago de deuda</button><button data-chip="recargué heart  usd">Recarga de panel</button><button data-chip="ahorré  de nequi">Ahorro</button><button data-chip="pasé  de nequi a bancolombia">Entre cuentas</button>
     </div>
-    <button class="btn azul" id="btnEntender">Entender</button>
+    <div class="btns"><button class="btn azul" id="btnEntender">Entender</button><button class="btn" id="btnFoto">📷 Foto del recibo</button><button class="btn" id="btnDictar" hidden>🎤 Dictar</button><input type="file" id="fotoIn" accept="image/*" hidden></div>
+    <div class="pensando" id="pensando" hidden></div>
     <div class="err" id="errRep"></div>
     <div class="prop" id="prop" hidden></div>
     <div id="repResp"></div>
+  </section>
+
+  <section class="card" style="margin-top:12px" id="asesor">
+    <h2>Tu asesor <span class="etq ambar">IA</span></h2>
+    <p class="ayuda">Pregúntale lo que quieras de tu plata. Responde con tus números de verdad y te dice las cosas como son. También le puedes preguntar por Telegram.</p>
+    <div class="chips" id="chipsChat"><button>¿Cómo voy este mes?</button><button>¿Cuánto puedo gastar hoy sin dañar el mes?</button><button>¿Llego a la meta de ahorro?</button><button>¿Qué deuda pago primero?</button><button>¿En qué estoy gastando de más?</button></div>
+    <div class="chat" id="chatLog"></div>
+    <div class="chatin"><textarea id="chatTexto" maxlength="1000" placeholder="Escribe tu pregunta…" aria-label="Pregunta para el asesor"></textarea><button class="btn azul" id="btnChat">Enviar</button></div>
+    <div class="err" id="errChat"></div>
+    <button class="link" id="btnChatBorrar">Borrar la conversación</button>
   </section>
 
   <div class="dos">
@@ -179,6 +206,18 @@ tr:first-child td{border-top:0}
     <div id="cfgBox"></div>
     <div style="display:flex;gap:8px;align-items:center;margin-top:10px"><button class="btn azul" id="btnCfg">Guardar</button><span class="gris" id="cfgOk"></span></div>
     <div class="err" id="errCfg"></div>
+  </section>
+
+  <section class="card" style="margin-top:12px">
+    <h2>Enséñale a la IA</h2>
+    <p class="ayuda">Reglas que la IA siempre sigue al anotar y al aconsejarte. Ejemplos: «la gasolina siempre es de Nequi», «lo que pago a Heart es recarga de panel», «a mi mamá le doy 200 mil cada quincena». También por Telegram: «regla: …».</p>
+    <label class="sw"><input type="checkbox" id="iaActiva"> Revisar con IA lo que anota el robot</label>
+    <div id="reglasBox"></div>
+    <div class="chatin" style="margin-top:6px"><textarea id="reglaTexto" maxlength="200" placeholder="Escribe una regla…" aria-label="Regla nueva"></textarea><button class="btn azul" id="btnRegla">Agregar</button></div>
+    <div class="err" id="errRegla"></div>
+    <p class="gris" id="iaInfo" style="margin:8px 0 4px"></p>
+    <div class="btns"><button class="btn" id="btnProbarIA">Probar la IA</button><button class="link" id="btnOlvidar" hidden>Olvidar lo que aprendió de mis correcciones</button></div>
+    <div id="probarBox"></div>
   </section>
 
   <h2 style="font-size:15px;margin:20px 0 8px;color:#475569">Negocio (Caja del Server)</h2>
@@ -298,7 +337,7 @@ function pintarFin() {
     tile('Ahorro', M.ahorro.meta ? M.ahorro.pct + ' %' : cop(M.ahorro.ahorrado), M.ahorro.meta ? cop(M.ahorro.ahorrado) + ' de ' + cop(M.ahorro.meta) + '<div class="prog"><div style="width:' + M.ahorro.pct + '%"></div></div>' : 'pon tu meta abajo', M.ahorro.meta && M.ahorro.pct >= 100 ? 'ok' : ''),
     tile('Deudas', cop(M.deuda_total), M.cuotas_falta > 0 ? 'cuotas del mes: faltan ' + cop(M.cuotas_falta) : (F.config.deudas.length ? 'cuotas del mes al día' : 'anota tus deudas abajo'), M.deuda_total > 0 ? 'mal' : ''),
   ].join('');
-  pintarMes(); pintarMovs(); pintarTg(); pintarCfg(); pintarCuadre();
+  pintarMes(); pintarMovs(); pintarTg(); pintarCfg(); pintarCuadre(); pintarIA();
 }
 function pintarMes() {
   const M = F.mes, l = [];
@@ -326,17 +365,53 @@ $('#mesSig').onclick = () => { const [a, m] = mes.split('-').map(Number); mes = 
 // ---------- Reportar
 document.querySelectorAll('[data-chip]').forEach((b) => b.onclick = () => { const t = $('#repTexto'); t.value = (t.value ? t.value.trim() + ', ' : '') + b.dataset.chip; t.focus(); });
 $('#repTexto').addEventListener('input', () => { $('#errRep').textContent = ''; });
+let propTexto = '', propEditado = false, propIA = null;
+function pensando(si, txt) { $('#pensando').hidden = !si; $('#pensando').textContent = txt || ''; ['#btnEntender', '#btnFoto', '#btnDictar'].forEach((b) => { $(b).disabled = si; }); }
+function usarRespuesta(r, texto) {
+  if (r.pregunta) { prop = []; pintarProp(); preguntar(texto); return; }
+  prop = r.movs; propTexto = texto; propEditado = false; propIA = r.ia ? r.ia : r.ia_error ? { error: r.ia_error } : null; pintarProp(r.dudas);
+}
 $('#btnEntender').onclick = async () => {
   const t = $('#repTexto').value.trim(); $('#errRep').textContent = ''; $('#repResp').innerHTML = '';
   if (!t) { $('#errRep').textContent = 'Escribe qué pasó y cuánto.'; return; }
-  try { const r = await finPedir('interpretar', { texto: t }); prop = r.movs; pintarProp(r.dudas); }
+  pensando(true, F.ia.activa ? 'El robot y la IA lo están revisando… (puede tardar unos segundos)' : 'Revisando…');
+  try { usarRespuesta(await finPedir('interpretar', { texto: t }), t); }
   catch (e) { if (!(e instanceof Bloqueo)) $('#errRep').textContent = e.message; }
+  finally { pensando(false); }
 };
+// Foto del recibo: se achica en el celular antes de mandarla.
+$('#btnFoto').onclick = () => $('#fotoIn').click();
+$('#fotoIn').onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  $('#errRep').textContent = ''; $('#repResp').innerHTML = ''; pensando(true, 'La IA está leyendo la foto…');
+  try {
+    const img = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const b64 = c.toDataURL('image/jpeg', 0.85).split(',')[1], t = $('#repTexto').value.trim();
+    usarRespuesta(await finPedir('foto', { imagen: b64, mime: 'image/jpeg', texto: t }), t || 'Foto de recibo');
+  } catch (err) { if (!(err instanceof Bloqueo)) $('#errRep').textContent = err.message || 'No pude abrir la foto.'; }
+  finally { pensando(false); }
+};
+// Dictar: el navegador convierte la voz en texto (Chrome en Android y en el PC).
+const Voz = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (Voz) {
+  $('#btnDictar').hidden = false;
+  $('#btnDictar').onclick = () => {
+    const v = new Voz(); v.lang = 'es-CO'; v.interimResults = false;
+    $('#btnDictar').textContent = '🎤 Escuchando…';
+    v.onresult = (ev) => { const t = $('#repTexto'); t.value = (t.value ? t.value.trim() + ', ' : '') + ev.results[0][0].transcript; };
+    v.onerror = (ev) => { $('#errRep').textContent = ev.error === 'not-allowed' ? 'Dale permiso al micrófono.' : 'No te escuché. Intenta otra vez.'; };
+    v.onend = () => { $('#btnDictar').textContent = '🎤 Dictar'; if ($('#repTexto').value.trim()) $('#btnEntender').click(); };
+    v.start();
+  };
+}
 const opts = (lista, v) => lista.map(([k, n]) => '<option value="' + esc(k) + '"' + (k === v ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
 function pintarProp(dudas) {
   const box = $('#prop'); box.hidden = !prop.length && !(dudas || []).length;
   const C = Object.entries(F.cuentas);
-  box.innerHTML = (dudas && dudas.length ? '<div class="dudas">' + dudas.map(esc).join('<br>') + '</div>' : '') + prop.map((m, i) => {
+  const ia = propIA && prop.length ? (propIA.error ? '<div class="iaerr">' + esc(propIA.error) + '</div>' :
+    '<div class="iabox">Revisado por <b>' + esc(propIA.modelo) + '</b> (' + String(propIA.seg).replace('.', ',') + ' s)' + (propIA.comentario ? '<br>' + esc(propIA.comentario) : '') + (propIA.cambios && propIA.cambios.length ? '<br>Corrigió lo del robot:<ul>' + propIA.cambios.map((c) => '<li>' + esc(c) + '</li>').join('') + '</ul>' : (propIA.comentario ? '' : '. Está de acuerdo con el robot.')) + '</div>') : '';
+  box.innerHTML = ia + (dudas && dudas.length ? '<div class="dudas">' + dudas.map(esc).join('<br>') + '</div>' : '') + prop.map((m, i) => {
     const cats = (F.categorias[m.tipo] || {})[m.ambito] || [], lc = cats.includes(m.categoria) || !m.categoria ? cats : [m.categoria].concat(cats);
     return '<div class="pfila" data-i="' + i + '"><button class="btn x" data-quitar="' + i + '" aria-label="Quitar">✕</button>' +
       '<div><label>Tipo</label><select data-k="tipo">' + opts([['GASTO', 'Gasto'], ['INGRESO', 'Ingreso'], ['TRASLADO', 'Traslado']], m.tipo) + '</select></div>' +
@@ -350,19 +425,20 @@ function pintarProp(dudas) {
 }
 $('#prop').addEventListener('change', (e) => {
   const f = e.target.closest('.pfila'), k = e.target.dataset.k; if (!f || !k) return; const m = prop[f.dataset.i];
+  propEditado = true;
   m[k] = k === 'monto' ? (m.cuenta === 'BINANCE' ? Number(String(e.target.value).replace(',', '.')) : pesos(e.target.value)) : e.target.value;
   if (k === 'tipo' || k === 'ambito') { const cats = F.categorias[m.tipo][m.ambito]; if (!cats.includes(m.categoria)) m.categoria = cats[0]; if (m.tipo !== 'TRASLADO') m.destino = null; if (m.categoria === 'Ahorro') m.destino = 'AHORRO'; pintarProp(); }
   if (k === 'cuenta' || k === 'categoria') { if (m.categoria === 'Ahorro') m.destino = 'AHORRO'; pintarProp(); }
 });
 $('#prop').addEventListener('click', async (e) => {
-  if (e.target.dataset.quitar != null) { prop.splice(Number(e.target.dataset.quitar), 1); pintarProp(); return; }
+  if (e.target.dataset.quitar != null) { prop.splice(Number(e.target.dataset.quitar), 1); propEditado = true; pintarProp(); return; }
   if (e.target.id === 'btnCancelarRep') { prop = []; pintarProp(); return; }
   if (e.target.id !== 'btnGuardarRep') return;
   $('#errRep').textContent = '';
   for (const m of prop) { if (!m.cuenta) { $('#errRep').textContent = 'Elige la cuenta de cada movimiento.'; return; } if (!(m.monto > 0)) { $('#errRep').textContent = 'Revisa los valores.'; return; } if (m.tipo === 'TRASLADO' && !m.destino) { $('#errRep').textContent = 'Elige a qué cuenta pasa la plata.'; return; } }
   e.target.disabled = true;
   try {
-    const r = await finPedir('guardar', { movs: prop });
+    const r = await finPedir('guardar', { movs: prop, texto: propTexto, editado: propEditado });
     prop = []; pintarProp(); $('#repTexto').value = '';
     $('#repResp').innerHTML = '<div class="resp">' + esc(r.texto.split('\n\nSugerencia')[0]) + '</div>' + (r.reparto ? pintarReparto(r.reparto) : '');
     F = await finPedir('datos'); pintarFin();
@@ -382,10 +458,63 @@ $('#btnRepartir').onclick = async () => {
 };
 $('#repMonto').addEventListener('input', () => { if ($('#repartoBox .err')) $('#repartoBox').innerHTML = ''; });
 
+// ---------- Asesor (IA)
+const horaCorta = (t) => t ? new Date(t).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+function pintarChat(extra) {
+  const l = (F.ia.chat || []).concat(extra || []);
+  $('#chatLog').innerHTML = l.length ? l.map((x) => '<div class="burb ' + (x.yo ? 'yo' : 'ia') + '">' + esc(x.texto) + '<span class="m">' + (x.yo ? (x.origen === 'TELEGRAM' ? 'por Telegram · ' : '') : esc(x.modelo || '') + ' · ') + esc(x.pensando ? 'pensando…' : horaCorta(x.t)) + '</span></div>').join('')
+    : '<p class="gris">Todavía no le has preguntado nada.</p>';
+  $('#chatLog').scrollTop = $('#chatLog').scrollHeight;
+}
+async function preguntar(texto) {
+  texto = String(texto || '').trim(); $('#errChat').textContent = '';
+  if (!texto) { $('#errChat').textContent = 'Escribe tu pregunta.'; return; }
+  $('#asesor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('#btnChat').disabled = true; $('#chatTexto').value = '';
+  pintarChat([{ yo: true, texto, t: new Date().toISOString() }, { yo: false, texto: '…', pensando: true, modelo: 'IA' }]);
+  try { await finPedir('chat', { mensaje: texto }); F = await finPedir('datos'); pintarChat(); }
+  catch (e) { pintarChat(); $('#chatTexto').value = texto; if (!(e instanceof Bloqueo)) $('#errChat').textContent = e.message; }
+  finally { $('#btnChat').disabled = false; }
+}
+$('#btnChat').onclick = () => preguntar($('#chatTexto').value);
+$('#chatTexto').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); preguntar($('#chatTexto').value); } });
+$('#chipsChat').onclick = (e) => { if (e.target.tagName === 'BUTTON') preguntar(e.target.textContent); };
+$('#btnChatBorrar').onclick = async () => { if (!confirm('¿Borrar toda la conversación con el asesor?')) return; try { await finPedir('chat/borrar', {}); F.ia.chat = []; pintarChat(); } catch (e) { if (!(e instanceof Bloqueo)) alert(e.message); } };
+
+// ---------- Enseñarle a la IA
+function pintarIA() {
+  const I = F.ia;
+  $('#iaActiva').checked = I.activa;
+  $('#reglasBox').innerHTML = I.reglas.length ? I.reglas.map((r, i) => '<div class="regla"><span>' + (i + 1) + '. ' + esc(r.texto) + '</span><button class="btn x" data-borrar-regla="' + i + '" aria-label="Borrar regla">✕</button></div>').join('') : '<p class="gris">Todavía no hay reglas.</p>';
+  $('#iaInfo').textContent = (I.ultimo ? 'Última respuesta: ' + I.ultimo.modelo + ' (' + String(I.ultimo.seg).replace('.', ',') + ' s, ' + hace(I.ultimo.t) + '). ' : 'La IA todavía no ha respondido. ') + (I.ejemplos ? 'Aprendió de ' + I.ejemplos + (I.ejemplos === 1 ? ' corrección tuya.' : ' correcciones tuyas.') : '');
+  $('#btnOlvidar').hidden = !I.ejemplos;
+  pintarChat();
+}
+$('#iaActiva').onchange = async (e) => { try { await finPedir('ia', { activa: e.target.checked }); F.ia.activa = e.target.checked; } catch (err) { e.target.checked = !e.target.checked; if (!(err instanceof Bloqueo)) alert(err.message); } };
+$('#btnRegla').onclick = async () => {
+  const t = $('#reglaTexto').value.trim(); $('#errRegla').textContent = '';
+  if (!t) { $('#errRegla').textContent = 'Escribe la regla.'; return; }
+  try { F.ia.reglas = (await finPedir('reglas', { agregar: t })).reglas; $('#reglaTexto').value = ''; pintarIA(); }
+  catch (e) { if (!(e instanceof Bloqueo)) $('#errRegla').textContent = e.message; }
+};
+$('#reglasBox').onclick = async (e) => {
+  const i = e.target.dataset.borrarRegla; if (i == null) return;
+  try { F.ia.reglas = (await finPedir('reglas', { borrar: Number(i) })).reglas; pintarIA(); } catch (err) { if (!(err instanceof Bloqueo)) alert(err.message); }
+};
+$('#btnOlvidar').onclick = async () => { if (!confirm('¿Olvidar los ejemplos que aprendió de tus correcciones? Las reglas se quedan.')) return; try { await finPedir('ejemplos/borrar', {}); F.ia.ejemplos = 0; pintarIA(); } catch (e) { if (!(e instanceof Bloqueo)) alert(e.message); } };
+$('#btnProbarIA').onclick = async (e) => {
+  e.target.disabled = true; $('#probarBox').innerHTML = '<p class="pensando">Probando cada IA… (hasta 40 segundos)</p>';
+  const USO = { texto: 'anotar y asesor', foto: 'fotos', voz: 'notas de voz' };
+  try { const r = await finPedir('ia/probar', {});
+    $('#probarBox').innerHTML = '<table style="margin-top:6px">' + r.modelos.map((m) => '<tr><td>' + esc(m.modelo) + '<div class="gris">' + esc(USO[m.uso] || m.uso) + (m.detalle ? ' · ' + esc(m.detalle) : '') + '</div></td><td class="der ' + (m.ok ? 'verde' : 'rojo') + '">' + (m.ok ? '✓ ' + String(m.seg).replace('.', ',') + ' s' : '✗') + '</td></tr>').join('') + '</table>'; }
+  catch (err) { $('#probarBox').innerHTML = err instanceof Bloqueo ? '' : '<div class="err">' + esc(err.message) + '</div>'; }
+  finally { e.target.disabled = false; }
+};
+
 // ---------- Telegram
 function pintarTg() {
   const T = F.telegram;
-  if (T.unido) { $('#tgBox').innerHTML = '<p class="ayuda">Conectado a <b>@' + esc(T.bot) + '</b>. Escríbele «gasolina 40 mil nequi» o «saldo». Solo te responde a ti.</p><button class="btn" id="tgQuitar">Desconectar</button>'; return; }
+  if (T.unido) { $('#tgBox').innerHTML = '<p class="ayuda">Conectado a <b>@' + esc(T.bot) + '</b>. Escríbele «gasolina 40 mil nequi», mándale la foto de un recibo o una nota de voz, o pregúntale «¿cómo voy?». Solo te responde a ti.</p><button class="btn" id="tgQuitar">Desconectar</button>'; return; }
   if (T.bot && T.codigo) { const link = 'https://t.me/' + encodeURIComponent(T.bot) + '?start=' + encodeURIComponent(T.codigo);
     $('#tgBox').innerHTML = '<p class="ayuda">Falta un paso: abre tu bot <b>@' + esc(T.bot) + '</b> y toca <b>Iniciar</b>. Así queda unido solo a tu Telegram.</p><a class="btn azul" style="display:inline-block;text-decoration:none" href="' + esc(link) + '" target="_blank" rel="noopener">Abrir el bot</a> <button class="btn" id="tgListo">Ya lo hice</button> <button class="btn x" id="tgQuitar">Cancelar</button>'; return; }
   $('#tgBox').innerHTML = '<p class="ayuda">Un bot nuevo, aparte del de avisos, para anotar gastos desde la calle.</p><ol><li>En Telegram abre <b>@BotFather</b> y escribe <b>/newbot</b>.</li><li>Ponle un nombre (por ejemplo «Mis cuentas ZG») y un usuario que termine en <b>bot</b>.</li><li>BotFather te da un token. Cópialo y pégalo aquí:</li></ol><input type="password" id="tgToken" autocomplete="off" placeholder="123456789:AAH…" aria-label="Token del bot"><button class="btn azul" id="tgConectar">Conectar</button><div class="err" id="errTg"></div>';

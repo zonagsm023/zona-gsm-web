@@ -8,11 +8,15 @@
 // (cuentas_saldos) + lo que se movió después. Nada mueve dinero de verdad: solo se anota y se sugiere.
 //
 // El "robot" entiende textos como «gasolina 40 mil nequi» con reglas fijas (interpretar) y propone cómo repartir la plata
-// que entra (repartir). La revisión con IA llega en la fase 2.
+// que entra (repartir). La IA (finanzas-ia.js) revisa lo del robot, contesta preguntas, lee fotos de recibos y escucha
+// notas de voz. Si la IA no responde, queda lo del robot.
+
+import { pedirIA, probarIA, ultimoModelo, leerJson as leerJsonIA, sistemaRevisar, sistemaAsesor } from "./finanzas-ia.js";
 
 const enc = new TextEncoder();
 const hex = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
-const b64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
+const b64 = (b) => { const u = new Uint8Array(b); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+const TG_API = "https://api.telegram.org";
 const de64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const sha = async (s) => hex(await crypto.subtle.digest("SHA-256", enc.encode(s)));
 const azar = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
@@ -327,17 +331,141 @@ function textoSaldo(sal, est) {
   return l.join("\n\n");
 }
 
+// ---------------------------------------------------------------- IA: revisar, asesorar y aprender
+const corto = (s, n = 160) => str(s).replace(/\s+/g, " ").slice(0, n);
+async function iaActiva(env) { return (await leerJson(env, "ia", {})).activa !== false; }
+async function memoriaIA(env) { return { reglas: (await leerJson(env, "reglas", [])).map((r) => r.texto), ejemplos: await leerJson(env, "ejemplos", []) }; }
+const esPregunta = (t) => /[?¿]/.test(t) || /^(cuanto|como|que |qué|puedo|deberia|me alcanza|en que|cual|por que|dame|ayudame|analiza|consejo|explicame|dime)/.test(sinT(t));
+
+// Lo que dice la IA se revisa como si lo hubiera escrito una persona: solo cuentas y categorías que existen.
+function normalizarIA(lista, cfg) {
+  const out = [], manana = new Date(Date.now() + 19 * 3600000).toISOString().slice(0, 10), haceUnAno = new Date(Date.now() - 366 * 86400000).toISOString().slice(0, 10);
+  for (const x of (Array.isArray(lista) ? lista : []).slice(0, 10)) {
+    if (!x || typeof x !== "object") continue;
+    let tipo = CATEGORIAS[str(x.tipo).toUpperCase()] ? str(x.tipo).toUpperCase() : "GASTO", ambito = str(x.ambito).toUpperCase() === "NEGOCIO" ? "NEGOCIO" : "PERSONAL";
+    let cuenta = CUENTAS[str(x.cuenta).toUpperCase()] ? str(x.cuenta).toUpperCase() : null, destino = CUENTAS[str(x.destino).toUpperCase()] ? str(x.destino).toUpperCase() : null;
+    let categoria = limpio(x.categoria, 60);
+    if (/^deuda/i.test(categoria)) {
+      const d = cfg.deudas.find((d) => sinT(categoria).includes(sinT(d.nombre)));
+      tipo = "GASTO"; ambito = "PERSONAL"; categoria = d ? "Deuda: " + d.nombre : "Deuda";
+    } else {
+      const l = CATEGORIAS[tipo][ambito];
+      if (!l.includes(categoria)) categoria = l.find((c) => sinT(c) === sinT(categoria)) || l.find((c) => /^Otros/.test(c)) || l[l.length - 1];
+    }
+    if (tipo === "TRASLADO" && categoria === "Ahorro") { destino = "AHORRO"; ambito = "PERSONAL"; }
+    if (tipo !== "TRASLADO") destino = null;
+    if (tipo !== "TRASLADO" && cuenta === "AHORRO") cuenta = null;
+    const monto = Number(x.monto);
+    if (!(monto > 0) || monto > 1e10) continue;
+    const f = str(x.fecha), fecha = /^\d{4}-\d{2}-\d{2}$/.test(f) && f <= manana && f >= haceUnAno ? f : hoyCo();
+    out.push({ tipo, ambito, categoria, cuenta, destino, monto: EN_USD(cuenta) ? Math.round(monto * 100) / 100 : Math.round(monto), nota: limpio(x.nota, 120), fecha });
+  }
+  return out;
+}
+function cambiosIA(a, b) {
+  if (a.length !== b.length) return ["El robot vio " + a.length + " y la IA " + b.length + (b.length === 1 ? " movimiento." : " movimientos.")];
+  const nom = { tipo: "Tipo", ambito: "De", categoria: "Categoría", cuenta: "Cuenta", monto: "Valor" };
+  const v = (k, x, m) => x == null || x === "" ? "sin " + nom[k].toLowerCase() : k === "monto" ? fmtMonto(x, m.cuenta) : k === "cuenta" ? CUENTAS[x] : k === "tipo" ? NOM_TIPO[x] : k === "ambito" ? (x === "NEGOCIO" ? "negocio" : "personal") : x;
+  const l = [];
+  a.forEach((x, i) => { for (const k of Object.keys(nom)) if (String(x[k] == null ? "" : x[k]) !== String(b[i][k] == null ? "" : b[i][k])) l.push(nom[k] + ": " + v(k, x[k], x) + " → " + v(k, b[i][k], b[i])); });
+  return l.slice(0, 8);
+}
+
+// Entender un texto o una foto: el robot primero; la IA revisa (si está prendida). Devuelve lo mismo que interpretar + ia.
+async function entender(env, texto, imagen) {
+  const cfg = await config(env);
+  const robot = imagen ? { movs: [], dudas: [] } : interpretar(texto, cfg.deudas);
+  const res = { movs: robot.movs, dudas: robot.dudas, pregunta: false, ia: null, ia_error: "" };
+  if (!imagen && !(await iaActiva(env))) { res.pregunta = !robot.movs.length && esPregunta(texto); return res; }
+  const mem = await memoriaIA(env);
+  const sys = sistemaRevisar({ categorias: CATEGORIAS, deudas: cfg.deudas.map((d) => d.nombre), ...mem, foto: !!imagen });
+  const pide = imagen ? "Foto del recibo." + (str(texto) ? " Texto que mandó con la foto: «" + limpio(texto, 300) + "»" : "")
+    : "Escribió: «" + limpio(texto, 300) + "»\nEl robot entendió: " + JSON.stringify(robot.movs.map(({ nota, ...m }) => m));
+  try {
+    const r = await pedirIA(env, imagen ? "foto" : "texto", { sys, turnos: [{ yo: true, texto: pide }], json: true, imagen }, imagen ? 55000 : 40000,
+      (t) => { const o = leerJsonIA(t); return !!o && (Array.isArray(o.movimientos) || o.pregunta === true); });
+    const o = leerJsonIA(r.texto), movs = o.pregunta === true ? [] : normalizarIA(o.movimientos, cfg);
+    res.ia = { modelo: r.modelo, seg: r.seg, comentario: corto(o.comentario, 220), cambios: [] };
+    if (o.pregunta === true && !imagen) { res.pregunta = true; res.movs = []; res.dudas = []; return res; }
+    if (!movs.length) { res.dudas = [corto(o.duda, 200) || (imagen ? "No pude leer un valor en la foto. Escríbelo o manda otra más clara." : robot.dudas[0] || "No encontré el valor.")]; if (!imagen) res.movs = robot.movs; return res; }
+    res.ia.cambios = imagen ? [] : cambiosIA(robot.movs, movs);
+    res.movs = movs;
+    res.dudas = [];
+    if (corto(o.duda)) res.dudas.push(corto(o.duda, 200));
+    if (movs.some((m) => !m.cuenta)) res.dudas.push("¿De qué cuenta salió o a cuál entró?");
+  } catch (e) {
+    if (imagen) throw new Error("No pude leer la foto (" + corto(e.message, 200) + ").");
+    res.ia_error = "La IA no respondió (" + corto(e.message, 200) + "). Quedó lo que entendió el robot.";
+    res.pregunta = !robot.movs.length && esPregunta(texto);
+  }
+  return res;
+}
+
+async function datosAsesor(env, tasa) {
+  const cfg = await config(env), sal = await saldos(env), est = await estadoMes(env, cfg, sal);
+  const movs = (await env.DB.prepare("SELECT fecha, tipo, ambito, categoria, cuenta, destino, monto, nota FROM fin_movs WHERE anulado = 0 ORDER BY fecha DESC, creado DESC LIMIT 80").all()).results || [];
+  let caja = await cajaServer(env);
+  if (caja && JSON.stringify(caja).length > 8000) caja = { tasa: caja.tasa, paneles: caja.paneles, resumen: caja.resumen };
+  return { saldos: Object.fromEntries(Object.entries(sal).map(([k, v]) => [k, v.monto])), dolar_hoy: tasa || (caja && caja.tasa) || null, config: cfg, mes: { ...est, movs: undefined }, movs, caja };
+}
+// Asesor: contesta con los datos de verdad. La conversación (app y Telegram juntas) se guarda corta.
+async function asesor(env, mensaje, origen, tasa) {
+  mensaje = str(mensaje).slice(0, 1000);
+  if (!mensaje) throw new Error("Escribe tu pregunta.");
+  if (!(await iaActiva(env))) throw new Error("La IA está apagada. Préndela en la página de cuentas.");
+  const hist = await leerJson(env, "chat", []), mem = await memoriaIA(env);
+  const turnos = hist.slice(-8).map((x) => ({ yo: !!x.yo, texto: str(x.texto).slice(0, 1500) }));
+  while (turnos.length && !turnos[0].yo) turnos.shift();
+  turnos.push({ yo: true, texto: mensaje });
+  const r = await pedirIA(env, "texto", { sys: sistemaAsesor({ reglas: mem.reglas, datos: await datosAsesor(env, tasa) }), turnos, json: false }, 60000);
+  const resp = r.texto.replace(/\*\*/g, "").replace(/^#+\s*/gm, "").slice(0, 3500);
+  const t = new Date().toISOString();
+  hist.push({ yo: true, texto: mensaje, t, origen }, { yo: false, texto: resp, t, modelo: r.modelo });
+  await poner(env, "chat", hist.slice(-30));
+  return { respuesta: resp, modelo: r.modelo, seg: r.seg };
+}
+async function agregarRegla(env, texto) {
+  texto = str(texto).replace(/[<>`\\]/g, "").slice(0, 200);
+  if (texto.length < 4) throw new Error("Escribe la regla completa.");
+  const l = await leerJson(env, "reglas", []);
+  if (l.length >= 40) throw new Error("Ya tienes 40 reglas. Borra alguna primero.");
+  l.push({ texto, t: new Date().toISOString() });
+  await poner(env, "reglas", l);
+  return l;
+}
+async function aprenderEjemplo(env, texto, movs) {
+  texto = limpio(texto, 200);
+  if (!texto || !movs.length) return;
+  const l = (await leerJson(env, "ejemplos", [])).filter((e) => e.texto !== texto);
+  l.push({ texto, movs: movs.map((m) => ({ tipo: m.tipo, ambito: m.ambito, categoria: m.categoria, cuenta: m.cuenta, destino: m.destino || undefined, monto: m.monto })) });
+  await poner(env, "ejemplos", l.slice(-20));
+}
+
 // ---------------------------------------------------------------- Telegram (bot aparte)
 async function tg(env, metodo, cuerpo, token) {
   token = token || await descifrar(env, await leer(env, "tg_token"));
   if (!token) return null;
-  const r = await fetch("https://api.telegram.org/bot" + token + "/" + metodo, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+  const r = await fetch(TG_API + "/bot" + token + "/" + metodo, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
   return r.json().catch(() => null);
 }
 const BOTONES_CUENTA = (pre) => ({ inline_keyboard: [[{ text: "Nequi", callback_data: pre + "NEQUI" }, { text: "Bancolombia", callback_data: pre + "BANCOLOMBIA" }], [{ text: "Efectivo", callback_data: pre + "EFECTIVO" }, { text: "Binance", callback_data: pre + "BINANCE" }], [{ text: "Cancelar", callback_data: "x" }]] });
 // Telegram deja máximo 64 letras por botón: se manda el primero y se deshace todo lo que se anotó junto con él.
 const BOTON_DESHACER = (ids) => ({ inline_keyboard: [[{ text: "Deshacer", callback_data: "u:" + ids[0] }]] });
-const AYUDA = "Escríbeme como hablas y lo anoto en tus cuentas:\n• gasolina 40 mil nequi\n• almuerzo 15 efectivo\n• me pagaron un remoto 60 mil nequi\n• cuota del carro 850 bancolombia\n• ahorré 100 mil de nequi\n• recargué heart 50 usd\n\nPalabras: «saldo» (resumen), «deshacer» (borra lo último), «ayuda».";
+const AYUDA = "Escríbeme como hablas y lo anoto en tus cuentas:\n• gasolina 40 mil nequi\n• almuerzo 15 efectivo\n• me pagaron un remoto 60 mil nequi\n• cuota del carro 850 bancolombia\n• ahorré 100 mil de nequi\n• recargué heart 50 usd\n\nTambién puedes:\n• mandarme la foto de un recibo o pantallazo de Nequi\n• mandarme una nota de voz\n• preguntarme: «¿cómo voy este mes?», «¿cuánto puedo gastar?»\n• enseñarme: «regla: la gasolina siempre es de Nequi»\n\nPalabras: «saldo» (resumen), «deshacer» (borra lo último), «reglas», «ayuda».";
+// Baja un archivo que mandaron al bot (foto o nota de voz).
+async function bajarTg(env, fileId) {
+  const f = await tg(env, "getFile", { file_id: fileId });
+  if (!f || !f.ok || !f.result || !f.result.file_path) throw new Error("Telegram no me dio el archivo.");
+  const token = await descifrar(env, await leer(env, "tg_token"));
+  const r = await fetch(TG_API + "/file/bot" + token + "/" + f.result.file_path);
+  if (!r.ok) throw new Error("No pude bajar el archivo.");
+  const buf = await r.arrayBuffer();
+  if (buf.byteLength > 8e6) throw new Error("El archivo es muy pesado.");
+  const ext = f.result.file_path.split(".").pop().toLowerCase();
+  const mime = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", oga: "audio/ogg", ogg: "audio/ogg", opus: "audio/ogg", mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav" }[ext] || "application/octet-stream";
+  return { mime, b64: b64(buf) };
+}
+const cortoTg = (t) => t.length > 4000 ? t.slice(0, 3990) + "…" : t;
 
 async function anotarYResponder(env, movs, origen) {
   const filas = await guardarMovs(env, movs, origen);
@@ -356,6 +484,12 @@ async function webhookTelegram(request, env) {
   const secreto = await leer(env, "tg_secreto");
   if (!secreto || !iguales(str(request.headers.get("X-Telegram-Bot-Api-Secret-Token")), secreto)) return new Response("no", { status: 403 });
   const u = await request.json().catch(() => ({}));
+  // Si la IA tarda, Telegram puede mandar lo mismo otra vez: cada aviso se atiende una sola vez.
+  if (u.update_id) {
+    const ult = Number(await leer(env, "tg_ult")) || 0;
+    if (Number(u.update_id) <= ult) return new Response("ok");
+    await poner(env, "tg_ult", String(u.update_id));
+  }
   const chat = await leer(env, "tg_chat");
   // Botones
   if (u.callback_query) {
@@ -391,32 +525,85 @@ async function webhookTelegram(request, env) {
     return new Response("ok");
   }
   if (de !== chat) return new Response("ok");
-  const enviar = (text, reply_markup) => tg(env, "sendMessage", { chat_id: chat, text, reply_markup });
-  if (!texto) { await enviar("Por ahora entiendo solo texto. Las fotos de recibos y las notas de voz llegan con la IA (fase 2)."); return new Response("ok"); }
+  const enviar = (text, reply_markup) => tg(env, "sendMessage", { chat_id: chat, text: cortoTg(text), reply_markup });
+  const escribiendo = () => tg(env, "sendChatAction", { chat_id: chat, action: "typing" });
+  try {
+    // Foto de un recibo
+    const foto = msg.photo && msg.photo.length ? msg.photo[msg.photo.length - 1] : msg.document && /^image\//.test(str(msg.document.mime_type)) ? msg.document : null;
+    if (foto) {
+      if (foto.file_size > 8e6) { await enviar("La foto es muy pesada. Mándala como foto normal, no como archivo."); return new Response("ok"); }
+      await escribiendo();
+      const r = await entender(env, str(msg.caption), await bajarTg(env, foto.file_id));
+      await seguirConMovs(env, r, enviar);
+      return new Response("ok");
+    }
+    // Nota de voz
+    const voz = msg.voice || msg.audio;
+    if (voz) {
+      if (voz.duration > 180) { await enviar("La nota es muy larga. Mándame notas de máximo 3 minutos."); return new Response("ok"); }
+      await escribiendo();
+      const audio = await bajarTg(env, voz.file_id);
+      if (!/^audio\//.test(audio.mime)) audio.mime = "audio/ogg";
+      const r = await pedirIA(env, "voz", { sys: "Transcribes notas de voz en español de Colombia.", turnos: [{ yo: true, texto: "Escribe exactamente lo que dice este audio, en español. Solo el texto, sin comillas ni explicaciones." }], audio }, 50000);
+      const dicho = str(r.texto).replace(/^["«]|["»]$/g, "").slice(0, 600);
+      if (!dicho) { await enviar("No entendí la nota. Intenta otra vez, más despacio."); return new Response("ok"); }
+      await enviar("Escuché: «" + dicho + "»");
+      await procesarTexto(env, dicho, enviar, escribiendo);
+      return new Response("ok");
+    }
+    if (!texto) { await enviar("Mándame texto, una foto de un recibo o una nota de voz."); return new Response("ok"); }
+    await procesarTexto(env, texto, enviar, escribiendo);
+  } catch (e) { await enviar("No pude: " + corto(e.message, 300)); }
+  return new Response("ok");
+}
+
+async function procesarTexto(env, texto, enviar, escribiendo) {
   const t = sinT(texto);
-  if (/^\/?(start|ayuda|help)\b/.test(t)) { await enviar(AYUDA); return new Response("ok"); }
-  if (/^\/?(saldo|resumen|cuentas|como voy)\b/.test(t)) {
+  if (/^\/?(start|ayuda|help)\b/.test(t)) return enviar(AYUDA);
+  if (/^\/?(saldo|resumen|cuentas|como voy)$/.test(t.replace(/[?¿!.]/g, "").trim())) {
     const cfg = await config(env), sal = await saldos(env);
-    await enviar(textoSaldo(sal, await estadoMes(env, cfg, sal))); return new Response("ok");
+    return enviar(textoSaldo(sal, await estadoMes(env, cfg, sal)));
   }
   if (/^\/?(deshacer|borrar lo ultimo)\b/.test(t)) {
     const ult = await env.DB.prepare("SELECT * FROM fin_movs WHERE anulado = 0 AND origen = 'TELEGRAM' ORDER BY creado DESC LIMIT 1").first();
-    if (!ult) { await enviar("No hay nada tuyo de Telegram para deshacer."); return new Response("ok"); }
+    if (!ult) return enviar("No hay nada tuyo de Telegram para deshacer.");
     await env.DB.prepare("UPDATE fin_movs SET anulado = 1 WHERE id = ?").bind(ult.id).run();
-    await enviar("Deshecho: " + lineaMov(ult)); return new Response("ok");
+    return enviar("Deshecho: " + lineaMov(ult));
   }
-  const cfg = await config(env), r = interpretar(texto, cfg.deudas);
-  if (!r.movs.length) { await enviar(r.dudas[0] || AYUDA); return new Response("ok"); }
+  if (/^\/?reglas$/.test(t)) {
+    const l = await leerJson(env, "reglas", []);
+    return enviar(l.length ? "Tus reglas para la IA:\n" + l.map((r, i) => (i + 1) + ". " + r.texto).join("\n") + "\n\nPara borrar una: «borra la regla 2»." : "Todavía no tienes reglas. Ejemplo: «regla: la gasolina siempre es de Nequi».");
+  }
+  const borra = t.match(/^(borra|quita|olvida)( la)? regla (\d+)/);
+  if (borra) {
+    const l = await leerJson(env, "reglas", []), i = Number(borra[3]) - 1;
+    if (!l[i]) return enviar("No hay regla " + (i + 1) + ". Escribe «reglas» para verlas.");
+    const [x] = l.splice(i, 1); await poner(env, "reglas", l);
+    return enviar("Borré la regla: " + x.texto);
+  }
+  const regla = str(texto).match(/^\s*(regla|recuerda que|aprende que|ten en cuenta que)\s*[:,]?\s*([\s\S]+)/i);
+  if (regla) { const l = await agregarRegla(env, regla[2]); return enviar("Aprendido. Regla " + l.length + ": " + l[l.length - 1].texto); }
+  await escribiendo();
+  const r = await entender(env, texto);
+  if (r.pregunta) {
+    try { const a = await asesor(env, texto, "TELEGRAM"); return enviar(a.respuesta); }
+    catch (e) { return enviar(corto(e.message, 300)); }
+  }
+  return seguirConMovs(env, r, enviar);
+}
+
+// Después de entender: pide la cuenta si falta, pregunta lo que no está claro o anota con botón para deshacer.
+async function seguirConMovs(env, r, enviar) {
+  const nota = r.ia && r.ia.comentario ? "\n\nIA: " + r.ia.comentario : "";
+  if (!r.movs.length) return enviar((r.dudas[0] || AYUDA) + nota);
   if (r.movs.some((m) => !m.cuenta)) {
     await poner(env, "tg_pend", { movs: r.movs, t: Date.now() });
-    await enviar("Entendí: " + r.movs.map((m) => NOM_TIPO[m.tipo] + " " + m.categoria + " " + fmtMonto(m.monto, m.cuenta || "NEQUI")).join(" y ") + ".\n¿De qué cuenta?", BOTONES_CUENTA("c:"));
-    return new Response("ok");
+    return enviar("Entendí: " + r.movs.map((m) => NOM_TIPO[m.tipo] + " " + m.categoria + " " + fmtMonto(m.monto, m.cuenta || "NEQUI")).join(" y ") + "." + nota + "\n¿De qué cuenta?", BOTONES_CUENTA("c:"));
   }
   const otras = r.dudas.filter((d) => !/cuenta/.test(d));
-  if (otras.length) { await enviar(otras[0]); return new Response("ok"); }
-  try { const a = await anotarYResponder(env, r.movs, "TELEGRAM"); await enviar(a.texto, BOTON_DESHACER(a.filas.map((f) => f.id))); }
-  catch (e) { await enviar("No pude anotarlo: " + e.message); }
-  return new Response("ok");
+  if (otras.length) return enviar(otras[0] + nota);
+  try { const a = await anotarYResponder(env, r.movs, "TELEGRAM"); return enviar(a.texto + nota, BOTON_DESHACER(a.filas.map((f) => f.id))); }
+  catch (e) { return enviar("No pude anotarlo: " + e.message); }
 }
 
 // ---------------------------------------------------------------- rutas /fin/
@@ -483,7 +670,8 @@ export async function rutaFinanzas(request, env, url, h) {
     const bot = await leer(env, "tg_bot");
     let tasa = 0; try { tasa = h.tasa ? Math.round(await h.tasa()) : 0; } catch (_) { /* sin dólar del día */ }
     return json({ success: true, config: cfg, saldos: sal, mes: { ...est, movs: undefined }, movs, tasa, cuentas: CUENTAS, categorias: CATEGORIAS,
-      telegram: { bot: bot || "", unido: !!(await leer(env, "tg_chat")), codigo: bot && !(await leer(env, "tg_chat")) ? await leer(env, "tg_codigo") : "" } });
+      telegram: { bot: bot || "", unido: !!(await leer(env, "tg_chat")), codigo: bot && !(await leer(env, "tg_chat")) ? await leer(env, "tg_codigo") : "" },
+      ia: { activa: await iaActiva(env), reglas: await leerJson(env, "reglas", []), ejemplos: (await leerJson(env, "ejemplos", [])).length, chat: (await leerJson(env, "chat", [])).slice(-20), ultimo: await ultimoModelo(env) } });
   }
   if (p === "/fin/config" && request.method === "POST") {
     const n = (v) => Math.round(num(v)) || 0, dia = (v) => { const d = Math.round(num(v)); return d >= 1 && d <= 31 ? d : null; };
@@ -495,12 +683,42 @@ export async function rutaFinanzas(request, env, url, h) {
     return json({ success: true, config: { fijos, deudas, ahorro } });
   }
   if (p === "/fin/interpretar" && request.method === "POST") {
-    const cfg = await config(env);
-    return json({ success: true, ...interpretar(data.texto, cfg.deudas) });
+    if (h.limitado("finia:" + h.ip, 60, 600000)) return json({ success: false, error: "Muchos pedidos seguidos. Espera unos minutos." }, 429);
+    return json({ success: true, ...(await entender(env, data.texto)) });
+  }
+  if (p === "/fin/foto" && request.method === "POST") {
+    if (h.limitado("finia:" + h.ip, 60, 600000)) return json({ success: false, error: "Muchos pedidos seguidos. Espera unos minutos." }, 429);
+    const mime = str(data.mime), img = str(data.imagen);
+    if (!/^image\/(jpeg|png|webp)$/.test(mime) || !/^[A-Za-z0-9+/=]{100,}$/.test(img) || img.length > 8e6) return json({ success: false, error: "Manda una foto JPG o PNG de menos de 6 MB." }, 400);
+    try { return json({ success: true, ...(await entender(env, data.texto, { mime, b64: img })) }); }
+    catch (e) { return json({ success: false, error: e.message }, 503); }
   }
   if (p === "/fin/guardar" && request.method === "POST") {
-    try { const r = await anotarYResponder(env, Array.isArray(data.movs) ? data.movs : [], "APP"); return json({ success: true, filas: r.filas, reparto: r.reparto, texto: r.texto }); }
-    catch (e) { return json({ success: false, error: e.message }, 400); }
+    try {
+      const movs = Array.isArray(data.movs) ? data.movs : [];
+      const r = await anotarYResponder(env, movs, "APP");
+      if (data.editado && str(data.texto)) await aprenderEjemplo(env, data.texto, r.filas);   // lo que corrigió a mano le enseña a la IA
+      return json({ success: true, filas: r.filas, reparto: r.reparto, texto: r.texto });
+    } catch (e) { return json({ success: false, error: e.message }, 400); }
+  }
+  if (p === "/fin/chat" && request.method === "POST") {
+    if (h.limitado("finia:" + h.ip, 60, 600000)) return json({ success: false, error: "Muchos pedidos seguidos. Espera unos minutos." }, 429);
+    let tasa = 0; try { tasa = h.tasa ? Math.round(await h.tasa()) : 0; } catch (_) { /* sin dólar */ }
+    try { return json({ success: true, ...(await asesor(env, data.mensaje, "APP", tasa)) }); }
+    catch (e) { return json({ success: false, error: corto(e.message, 300) }, 503); }
+  }
+  if (p === "/fin/chat/borrar" && request.method === "POST") { await quitar(env, "chat"); return json({ success: true }); }
+  if (p === "/fin/reglas" && request.method === "POST") {
+    if (str(data.agregar)) { try { return json({ success: true, reglas: await agregarRegla(env, data.agregar) }); } catch (e) { return json({ success: false, error: e.message }, 400); } }
+    const l = await leerJson(env, "reglas", []), i = Number(data.borrar);
+    if (Number.isInteger(i) && l[i]) { l.splice(i, 1); await poner(env, "reglas", l); }
+    return json({ success: true, reglas: l });
+  }
+  if (p === "/fin/ejemplos/borrar" && request.method === "POST") { await quitar(env, "ejemplos"); return json({ success: true }); }
+  if (p === "/fin/ia" && request.method === "POST") { await poner(env, "ia", { activa: !!data.activa }); return json({ success: true, activa: !!data.activa }); }
+  if (p === "/fin/ia/probar" && request.method === "POST") {
+    if (h.limitado("finprobar:" + h.ip, 6, 600000)) return json({ success: false, error: "Espera unos minutos para probar otra vez." }, 429);
+    return json({ success: true, modelos: await probarIA(env) });
   }
   if (p === "/fin/anular" && request.method === "POST") {
     const r = await env.DB.prepare("UPDATE fin_movs SET anulado = 1 WHERE id = ? AND anulado = 0").bind(str(data.id)).run();
@@ -526,7 +744,7 @@ export async function rutaFinanzas(request, env, url, h) {
   }
   if (p === "/fin/telegram/quitar" && request.method === "POST") {
     await tg(env, "deleteWebhook", {});
-    await quitar(env, "tg_token", "tg_secreto", "tg_codigo", "tg_bot", "tg_chat", "tg_pend");
+    await quitar(env, "tg_token", "tg_secreto", "tg_codigo", "tg_bot", "tg_chat", "tg_pend", "tg_ult");
     return json({ success: true });
   }
   return json({ success: false, error: "No existe." }, 404);
