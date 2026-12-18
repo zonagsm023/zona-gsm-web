@@ -142,7 +142,7 @@ async function cargar() {
 function pintar() {
   const c = D.caja, t = c ? c.tasa : 0, sal = Object.fromEntries((D.saldos || []).map((x) => [x.cuenta, x]));
   $('#sinCaja').hidden = !!c;
-  $('#sinCaja').textContent = 'Todavía no llega el resumen de la Caja del Server. Si ya la empezaste, llega en máximo 15 minutos.';
+  $('#sinCaja').textContent = 'Todavía no llega el resumen de la Caja. Para verlo aquí, entra al admin del Server, abre la pestaña Caja y dale «Empezar» con los saldos que tienes hoy. Llega en máximo 15 minutos.';
   $('#visto').textContent = c ? 'Caja ' + hace(c.t) : '';
   // Resumen
   const clientes = (c ? c.clientes * t : 0) + (D.favor || 0);
