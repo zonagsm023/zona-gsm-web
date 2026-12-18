@@ -1809,7 +1809,7 @@ async function atender(request, env, ctx, interno) {
     try {
       // ------------------------ Finanzas del dueño (/fin/...) y su bot de Telegram ------------------------
       if (!interno && url.pathname.startsWith("/fin/")) {
-        const fr = await rutaFinanzas(request, env, url, { json, esAdmin: () => esAdmin(null), ip, limitado, tasa: tasaUsdCop, base: url.origin });
+        const fr = await rutaFinanzas(request, env, url, { json, esAdmin: () => esAdmin(null), socio: socioActual, ip, limitado, tasa: tasaUsdCop, base: url.origin });
         if (fr) return fr;
       }
       // ------------------------ Webhook de Bold ------------------------
@@ -1931,7 +1931,8 @@ async function atender(request, env, ctx, interno) {
         }
         // Cuentas: solo el dueño (no está en SOCIO_VE). La Caja la deja zona-gsm-server en "caja_server" cada 15 minutos.
         // Con el código de Google Authenticator activo, las cuentas piden también la sesión de /fin/.
-        const CUENTAS_FIN = ["get_cuentas2", "set_cuadre", "create_cuenta_gasto", "delete_cuenta_gasto"];
+        // También la hoja vieja (cuentas-excel): con el código activo, todo pide la sesión de Authenticator.
+        const CUENTAS_FIN = ["get_cuentas2", "set_cuadre", "create_cuenta_gasto", "delete_cuenta_gasto", "get_cuentas_data"];
         if (CUENTAS_FIN.includes(action) && !socio && !(await finPermitido(env, request))) return json({ success: false, error: "Escribe el código de Google Authenticator.", fin: "codigo" }, 423);
         if (action === "get_cuentas2") {
           await prepararSaldo(env); await prepararCuadre(env);
@@ -2095,7 +2096,7 @@ async function atender(request, env, ctx, interno) {
         if (!esAdmin(data)) socio = await socioActual();
         if (socio && !SOCIO_HACE.includes(action)) return soloDueno();
         if (!socio && !esAdmin(data)) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
-        if (["set_cuadre", "create_cuenta_gasto", "delete_cuenta_gasto"].includes(action) && !(await finPermitido(env, request))) return json({ success: false, error: "Escribe el código de Google Authenticator.", fin: "codigo" }, 423);
+        if (["set_cuadre", "create_cuenta_gasto", "delete_cuenta_gasto", "add_cuenta_movimiento", "patch_cuenta_movimiento", "delete_cuenta_movimiento", "save_cuenta_registro", "delete_cuenta_registro", "delete_cuentas_lote", "import_cuentas", "reset_cuentas", "asistente_cuentas"].includes(action) && !(await finPermitido(env, request))) return json({ success: false, error: "Escribe el código de Google Authenticator.", fin: "codigo" }, 423);
 
         if (socio) {
           const nro = str(data.numero_orden), sv = SERVICES[nro.split("-")[0]];

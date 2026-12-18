@@ -926,6 +926,11 @@
       if (d.rol !== 'SOCIO') return;
       document.body.classList.add('socio');
       document.querySelector('.header-left h1').textContent = 'Hola, ' + d.nombre;
+      // Sus finanzas personales: su propio espacio en cuentas.zonagsm.site (el dueño no lo ve, él no ve lo del dueño).
+      const f = document.createElement('a');
+      f.className = 'btn-refresh'; f.textContent = '💰 Mis finanzas'; f.target = '_blank'; f.rel = 'noopener'; f.style.textDecoration = 'none';
+      f.href = 'https://cuentas.zonagsm.site/cuentas#pase=' + adminToken();
+      document.querySelector('.header-botones').prepend(f);
     }
     if (adminToken()) {
       fetch(WORKER_URL + '?action=admin_check', { headers: adminHeaders() })

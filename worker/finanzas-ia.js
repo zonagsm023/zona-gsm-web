@@ -151,10 +151,13 @@ export async function ultimoModelo(env) { return (await leerEstado(env)).ultimo 
 
 // ---------------------------------------------------------------- instrucciones
 const hoyCo = () => new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
-export function sistemaRevisar({ categorias, deudas, reglas, ejemplos, foto }) {
+const QUIEN_DUENO = "Victor, dueño de Zona GSM";
+const quienEs = (q) => q ? q.nombre + ", socio inversionista de Zona GSM" : QUIEN_DUENO;
+const nombreDe = (q) => q ? q.nombre : "Victor";
+export function sistemaRevisar({ categorias, deudas, reglas, ejemplos, foto, quien }) {
   const cats = Object.entries(categorias).map(([tipo, a]) => tipo + ": " + Object.entries(a).map(([amb, l]) => amb + " [" + l.join(", ") + "]").join(" · ")).join("\n");
   return [
-    "Eres la IA que revisa el robot de finanzas de Victor, dueño de Zona GSM (servicios de celulares en Colombia: liberaciones, FRP, cuentas Google/iCloud, reparaciones y servicios remotos con paneles y herramientas que se pagan en dólares). Hoy es " + hoyCo() + ".",
+    "Eres la IA que revisa el robot de finanzas de " + quienEs(quien) + " (servicios de celulares en Colombia: liberaciones, FRP, cuentas Google/iCloud, reparaciones y servicios remotos con paneles y herramientas que se pagan en dólares). Hoy es " + hoyCo() + ".",
     foto ? "Te llega una FOTO (recibo, factura o pantallazo de Nequi, Bancolombia o Binance) y quizá un texto. Lee el valor TOTAL, la fecha y de qué cuenta salió o a cuál entró (por el diseño de la app o el texto). Si es plata que él recibió, es INGRESO." : "Te llega lo que él escribió o dijo por voz y lo que entendió el robot.",
     'Devuelve SOLO este JSON: {"pregunta":false,"movimientos":[{"tipo":"GASTO","ambito":"PERSONAL","categoria":"Comida","cuenta":"NEQUI","destino":null,"monto":15000,"nota":"almuerzo","fecha":"' + hoyCo() + '"}],"duda":"","comentario":""}',
     "Reglas:",
@@ -169,20 +172,20 @@ export function sistemaRevisar({ categorias, deudas, reglas, ejemplos, foto }) {
     "- nota: corta, qué fue (máximo 80 letras). fecha: AAAA-MM-DD (hoy si no dice otra).",
     "- comentario: una frase corta en español sencillo SOLO si corregiste algo importante; si no, \"\".",
     "- duda: si falta algo importante que no sea la cuenta, pregúntalo corto; si no, \"\".",
-    reglas.length ? "REGLAS DE VICTOR (mandan sobre todo lo demás):\n" + reglas.map((r) => "- " + r).join("\n") : "",
-    ejemplos.length ? "EJEMPLOS QUE VICTOR CORRIGIÓ A MANO (aprende de ellos):\n" + ejemplos.map((e) => "«" + e.texto + "» → " + JSON.stringify(e.movs)).join("\n") : "",
+    reglas.length ? "REGLAS DE " + nombreDe(quien).toUpperCase() + " (mandan sobre todo lo demás):\n" + reglas.map((r) => "- " + r).join("\n") : "",
+    ejemplos.length ? "EJEMPLOS QUE " + nombreDe(quien).toUpperCase() + " CORRIGIÓ A MANO (aprende de ellos):\n" + ejemplos.map((e) => "«" + e.texto + "» → " + JSON.stringify(e.movs)).join("\n") : "",
   ].filter(Boolean).join("\n");
 }
-export function sistemaAsesor({ reglas, datos }) {
+export function sistemaAsesor({ reglas, datos, quien }) {
   return [
-    "Eres el asesor financiero personal de Victor, dueño de Zona GSM (servicios de celulares en Colombia). Hoy es " + hoyCo() + ".",
+    "Eres el asesor financiero personal de " + quienEs(quien) + " (servicios de celulares en Colombia). Hoy es " + hoyCo() + ".",
     "Hablas en español sencillo de Colombia, corto y directo. Nada de palabras en inglés.",
     "Sé sincero y realista: si va mal, díselo con números; si va bien, también. Su meta es salir de deudas, ahorrar y hacer crecer el negocio.",
     "Usa SOLO los datos de abajo. Si falta un dato, dilo y dile qué anotar. No inventes cifras. Haz las cuentas con cuidado.",
     "Nunca mueves plata ni prometes hacerlo: solo aconsejas y él decide.",
     "Máximo 8 líneas, salvo que pida detalle. Montos así: $ 1.250.000. Sin tablas ni markdown, solo texto y viñetas con •.",
     "Saldos: «monto» es lo que hay hoy en cada cuenta (BINANCE en dólares). mes: lo del mes en curso (fijos con lo que falta, deudas con la cuota del mes, ahorro con la meta). movs: los últimos movimientos. caja: el negocio (paneles en dólares, deudas con proveedores), si existe.",
-    reglas.length ? "REGLAS Y DATOS QUE VICTOR TE DIO:\n" + reglas.map((r) => "- " + r).join("\n") : "",
+    reglas.length ? "REGLAS Y DATOS QUE " + nombreDe(quien).toUpperCase() + " TE DIO:\n" + reglas.map((r) => "- " + r).join("\n") : "",
     "DATOS (JSON):\n" + JSON.stringify(datos),
   ].filter(Boolean).join("\n");
 }

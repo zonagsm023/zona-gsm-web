@@ -272,16 +272,18 @@ function toast(t) {
 
 // ---------------- servidor ----------------
 async function apiGet(action) {
-  const r = await fetch(WORKER + '?action=' + action, { headers: { Authorization: 'Bearer ' + token } });
+  const r = await fetch(WORKER + '?action=' + action, { headers: { Authorization: 'Bearer ' + token, 'X-Fin': localStorage.getItem('zg_cuentas_fin') || '' } });
   const d = await r.json().catch(() => ({}));
   if (r.status === 401) throw Object.assign(new Error('Clave incorrecta.'), { auth: true });
+  if (r.status === 423) { location.href = '/cuentas'; throw new Error('Primero escribe tu código de Google Authenticator en la página de cuentas.'); }
   if (!d.success) throw new Error(d.error || 'Error del servidor.');
   return d;
 }
 async function apiPost(action, data) {
-  const r = await fetch(WORKER, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(Object.assign({ action }, data)) });
+  const r = await fetch(WORKER, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, 'X-Fin': localStorage.getItem('zg_cuentas_fin') || '' }, body: JSON.stringify(Object.assign({ action }, data)) });
   const d = await r.json().catch(() => ({}));
   if (r.status === 401) throw Object.assign(new Error('Clave incorrecta.'), { auth: true });
+  if (r.status === 423) { location.href = '/cuentas'; throw new Error('Primero escribe tu código de Google Authenticator en la página de cuentas.'); }
   if (!d.success) throw new Error(d.error || 'No se pudo guardar.');
   return d;
 }

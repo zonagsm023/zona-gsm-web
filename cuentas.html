@@ -221,6 +221,7 @@ tr:first-child td{border-top:0}
     <div id="probarBox"></div>
   </section>
 
+  <div id="negocio">
   <h2 style="font-size:15px;margin:20px 0 8px;color:#475569">Negocio (Caja del Server)</h2>
   <div class="grid" id="resumen"></div>
   <div class="dos">
@@ -229,12 +230,17 @@ tr:first-child td{border-top:0}
   </div>
   <section class="card" style="margin-top:12px"><h2>Lo anotado en la Caja</h2><p class="ayuda">Recargas de paneles, retiros y cobros por fuera. Se anotan en el Server.</p><table id="anotado"></table></section>
   <div class="pie"><a href="/cuentas-excel.html">Hoja anterior (estilo Excel)</a></div>
+  </div>
 </main>
 
 <script src="/js/qr-cuentas.js"></script>
 <script>
 const WORKER = 'https://telegram-zonagsm.zonagsm023.workers.dev', TK = 'zg_cuentas_token', FK = 'zg_cuentas_fin';
-let token = localStorage.getItem(TK) || '', fin = localStorage.getItem(FK) || '', D = null, F = null, prop = [];
+// Un socio llega desde el admin con su pase en la dirección: se guarda solo en esta pestaña y se borra de la barra.
+const paseSocio = /^#pase=(s_[0-9a-f]{64})$/.exec(location.hash);
+if (paseSocio) { sessionStorage.setItem('zg_socio', paseSocio[1]); history.replaceState(null, '', location.pathname); }
+const SOCIO = !!sessionStorage.getItem('zg_socio');
+let token = sessionStorage.getItem('zg_socio') || localStorage.getItem(TK) || '', fin = SOCIO ? '' : localStorage.getItem(FK) || '', D = null, F = null, prop = [];
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cop = (n) => '$ ' + Math.round(Number(n) || 0).toLocaleString('es-CO');
@@ -264,6 +270,7 @@ const pedir = (action, data) => llamar(WORKER + (data ? '' : '?action=' + action
 const finPedir = (ruta, data) => llamar(WORKER + '/fin/' + ruta, data);
 
 function salir() {
+  if (SOCIO) { sessionStorage.removeItem('zg_socio'); document.body.innerHTML = '<div style="font:16px system-ui;padding:40px;text-align:center;">Tu acceso venció. Vuelve a zonagsmserver y entra otra vez.</div>'; return; }
   if (token && fin) fetch(WORKER + '/fin/salir', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'X-Fin': fin } }).catch(() => {});
   token = ''; fin = ''; localStorage.removeItem(TK); localStorage.removeItem(FK); ver('#entrar');
 }
@@ -321,16 +328,19 @@ $('#btnRecuperar').onclick = async () => {
 
 // ---------- Cargar todo
 async function cargar() {
-  try { [D, F] = await Promise.all([pedir('get_cuentas2'), finPedir('datos')]); }
+  try { if (SOCIO) { D = null; F = await finPedir('datos'); } else [D, F] = await Promise.all([pedir('get_cuentas2'), finPedir('datos')]); }
   catch (e) { if (!(e instanceof Bloqueo)) { ver('#app'); $('#sinCaja').hidden = false; $('#sinCaja').textContent = e.message; } return; }
   ver('#app'); pintar();
 }
-function pintar() { pintarFin(); pintarCaja(); }
+function pintar() {
+  if (F.persona && F.persona.socio) { $('#negocio').hidden = true; document.querySelector('.top b').textContent = 'Finanzas de ' + F.persona.nombre; $('#repNeg').closest('label').hidden = true; }
+  pintarFin(); if (D) pintarCaja();
+}
 
 // ---------- Finanzas personales
 const tile = (l, n, s, cl) => '<div class="tile ' + (cl || '') + '"><div class="l">' + esc(l) + '</div><div class="n">' + n + '</div>' + (s ? '<div class="s">' + s + '</div>' : '') + '</div>';
 function pintarFin() {
-  const S = F.saldos, M = F.mes, tasa = D.caja ? D.caja.tasa : F.tasa || 0;
+  const S = F.saldos, M = F.mes, tasa = D && D.caja ? D.caja.tasa : F.tasa || 0;
   const pesosT = ['NEQUI', 'BANCOLOMBIA', 'EFECTIVO'].reduce((n, c) => n + S[c].monto, 0);
   $('#finRes').innerHTML = [
     tile('Plata en tus cuentas', cop(pesosT + (tasa ? S.BINANCE.monto * tasa : 0)), cop(pesosT) + ' en pesos' + (S.BINANCE.monto ? ' + ' + usd(S.BINANCE.monto) + (tasa ? ' (dólar a ' + cop(tasa) + ')' : '') : '')),
@@ -589,9 +599,9 @@ $('#btnCfg').onclick = async () => {
 
 // ---------- Cuadre de cuentas
 function pintarCuadre() {
-  const c = D.caja, sal = Object.fromEntries((D.saldos || []).map((x) => [x.cuenta, x])), S = F.saldos;
+  const c = D ? D.caja : null, S = F.saldos;
   const CU = [['NEQUI', 'Nequi'], ['BANCOLOMBIA', 'Bancolombia'], ['EFECTIVO', 'Efectivo'], ['BINANCE', 'Binance']];
-  $('#cuadre').innerHTML = CU.map(([k, n]) => { const s = sal[k], v = S[k].monto;
+  $('#cuadre').innerHTML = CU.map(([k, n]) => { const s = S[k].cuadre ? { t: S[k].cuadre } : null, v = S[k].monto;
     return '<tr><td><b>' + n + '</b> <span style="font-weight:800">' + enCuenta(v, k) + '</span><div class="gris">' + (s ? 'cuadrado ' + hace(s.t) : 'sin cuadrar') + '</div></td><td class="der"><div class="fila-in"><input data-cuenta="' + k + '" inputmode="decimal" placeholder="lo que ves" aria-label="Saldo real en ' + n + '"><button class="btn" data-guardar="' + k + '">Cuadrar</button></div></td></tr>'; }).join('') +
     (S.AHORRO.monto ? '<tr><td><b>Ahorro</b> <span style="font-weight:800">' + cop(S.AHORRO.monto) + '</span><div class="gris">lo que has apartado aquí</div></td><td></td></tr>' : '');
   let r = '';
@@ -641,7 +651,7 @@ document.addEventListener('click', async (e) => {
     if (b.dataset.guardar) {
       const k = b.dataset.guardar, inp = document.querySelector('[data-cuenta="' + k + '"]'), v = k === 'BINANCE' ? Number(String(inp.value).replace(',', '.')) : pesos(inp.value);
       if (!(v >= 0) || inp.value.trim() === '') { alert('Escribe el saldo que ves en la cuenta.'); return; }
-      b.disabled = true; await pedir('set_cuadre', { cuenta: k, monto: v });
+      b.disabled = true; await finPedir('cuadrar', { cuenta: k, monto: v });
     } else {
       if (!confirm('¿Borrar este movimiento?')) return;
       b.disabled = true; await finPedir('anular', { id: b.dataset.anular });

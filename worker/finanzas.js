@@ -4,6 +4,10 @@
 // se guardan cifrados con una llave que sale de ADMIN_TOKEN: si se cambia esa clave hay que volver a activar el código
 // (con el código de recuperación que se muestra una sola vez).
 //
+// Cada persona tiene lo suyo: el dueño (claves sin prefijo, movimientos con persona 'dueno') y cada socio inversionista
+// (claves «s<id>:…», persona 's<id>'). Un socio entra con su pase de zonagsmserver.com (ya pasó su Authenticator allá) y
+// nunca ve lo del dueño ni lo de otro socio. Ver comoPersona().
+//
 // Libro: fin_movs (gastos, ingresos, traslados). El saldo de cada cuenta = lo último que anotó el dueño en el cuadre
 // (cuentas_saldos) + lo que se movió después. Nada mueve dinero de verdad: solo se anota y se sugiere.
 //
@@ -44,19 +48,31 @@ const hoyCo = () => new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10
 let listo = false;
 async function preparar(env) {
   if (listo) return;
+  try { await env.DB.prepare("ALTER TABLE fin_movs ADD COLUMN persona TEXT NOT NULL DEFAULT 'dueno'").run(); } catch (_) { /* ya existe o la tabla nace abajo */ }
   await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS fin_config (k TEXT PRIMARY KEY, v TEXT NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS fin_sesiones (hash TEXT PRIMARY KEY, vence INTEGER NOT NULL)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS fin_movs (id TEXT PRIMARY KEY, fecha TEXT NOT NULL, tipo TEXT NOT NULL, ambito TEXT NOT NULL, categoria TEXT NOT NULL, cuenta TEXT NOT NULL, destino TEXT, monto REAL NOT NULL, nota TEXT, origen TEXT NOT NULL, creado TEXT NOT NULL, anulado INTEGER NOT NULL DEFAULT 0)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS fin_movs (id TEXT PRIMARY KEY, fecha TEXT NOT NULL, tipo TEXT NOT NULL, ambito TEXT NOT NULL, categoria TEXT NOT NULL, cuenta TEXT NOT NULL, destino TEXT, monto REAL NOT NULL, nota TEXT, origen TEXT NOT NULL, creado TEXT NOT NULL, anulado INTEGER NOT NULL DEFAULT 0, persona TEXT NOT NULL DEFAULT 'dueno')"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS fin_movs_fecha ON fin_movs (fecha)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS fin_movs_persona ON fin_movs (persona, fecha)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS cuentas_saldos (cuenta TEXT PRIMARY KEY, monto REAL NOT NULL, t TEXT NOT NULL)"),
   ]);
+  try { await env.DB.prepare("ALTER TABLE fin_movs ADD COLUMN persona TEXT NOT NULL DEFAULT 'dueno'").run(); } catch (_) { /* ya existe */ }
   listo = true;
 }
-const leer = async (env, k) => { const r = await env.DB.prepare("SELECT v FROM fin_config WHERE k = ?").bind(k).first(); return r ? r.v : null; };
+// La persona viaja en el mismo env (una copia con __per y __pre): así cada función guarda y lee solo lo de esa persona.
+export function comoPersona(env, socio) {
+  if (!socio) return env;
+  const e = Object.create(env);
+  e.__per = "s" + Number(socio.socio_id); e.__pre = e.__per + ":"; e.__nombre = str(socio.usuario).slice(0, 40) || "Socio";
+  return e;
+}
+const per = (env) => env.__per || "dueno";
+const esDueno = (env) => !env.__per;
+const leer = async (env, k) => { const r = await env.DB.prepare("SELECT v FROM fin_config WHERE k = ?").bind((env.__pre || "") + k).first(); return r ? r.v : null; };
 const leerJson = async (env, k, def) => { try { const v = await leer(env, k); return v ? JSON.parse(v) : def; } catch (_) { return def; } };
-const poner = (env, k, v) => env.DB.prepare("INSERT OR REPLACE INTO fin_config (k, v) VALUES (?, ?)").bind(k, typeof v === "string" ? v : JSON.stringify(v)).run();
-const quitar = (env, ...ks) => env.DB.batch(ks.map((k) => env.DB.prepare("DELETE FROM fin_config WHERE k = ?").bind(k)));
+const poner = (env, k, v) => env.DB.prepare("INSERT OR REPLACE INTO fin_config (k, v) VALUES (?, ?)").bind((env.__pre || "") + k, typeof v === "string" ? v : JSON.stringify(v)).run();
+const quitar = (env, ...ks) => env.DB.batch(ks.map((k) => env.DB.prepare("DELETE FROM fin_config WHERE k = ?").bind((env.__pre || "") + k)));
 
 // ---------------------------------------------------------------- cifrado y código de 6 números
 async function llave(env) {
@@ -219,15 +235,16 @@ async function guardarMovs(env, lista, origen) {
   if (!ok.length || ok.length > 10) throw new Error("No hay nada para anotar.");
   const creado = new Date().toISOString();
   const filas = ok.map((m, i) => ({ id: "FM-" + Date.now().toString(36) + "-" + azar(3) + i, ...m, origen, creado }));
-  await env.DB.batch(filas.map((m) => env.DB.prepare("INSERT INTO fin_movs (id, fecha, tipo, ambito, categoria, cuenta, destino, monto, nota, origen, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
-    .bind(m.id, m.fecha, m.tipo, m.ambito, m.categoria, m.cuenta, m.destino, m.monto, m.nota, m.origen, m.creado)));
+  await env.DB.batch(filas.map((m) => env.DB.prepare("INSERT INTO fin_movs (id, fecha, tipo, ambito, categoria, cuenta, destino, monto, nota, origen, creado, persona) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+    .bind(m.id, m.fecha, m.tipo, m.ambito, m.categoria, m.cuenta, m.destino, m.monto, m.nota, m.origen, m.creado, per(env))));
   return filas;
 }
 
 // ---------------------------------------------------------------- saldos y resumen
 async function saldos(env) {
-  const base = Object.fromEntries(((await env.DB.prepare("SELECT cuenta, monto, t FROM cuentas_saldos").all()).results || []).map((x) => [x.cuenta, x]));
-  const movs = (await env.DB.prepare("SELECT cuenta, destino, tipo, monto, creado FROM fin_movs WHERE anulado = 0").all()).results || [];
+  // El cuadre del dueño vive en cuentas_saldos (lo usan también las acciones viejas); el de un socio, en su fin_config «cuadre».
+  const base = esDueno(env) ? Object.fromEntries(((await env.DB.prepare("SELECT cuenta, monto, t FROM cuentas_saldos").all()).results || []).map((x) => [x.cuenta, x])) : await leerJson(env, "cuadre", {});
+  const movs = (await env.DB.prepare("SELECT cuenta, destino, tipo, monto, creado FROM fin_movs WHERE anulado = 0 AND persona = ?").bind(per(env)).all()).results || [];
   const r = {};
   for (const c of Object.keys(CUENTAS)) r[c] = { monto: base[c] ? Number(base[c].monto) : 0, cuadre: base[c] ? base[c].t : null };
   for (const m of movs) {
@@ -249,7 +266,7 @@ function mesesHasta(fecha) {
 // Cuánto falta este mes en fijos, cuotas y ahorro, y el progreso general.
 async function estadoMes(env, cfg, sal, mesPedido) {
   const mes = mesPedido || hoyCo().slice(0, 7), dia = mesPedido ? 40 : Number(hoyCo().slice(8));
-  const movs = (await env.DB.prepare("SELECT * FROM fin_movs WHERE anulado = 0 AND fecha LIKE ? ORDER BY fecha DESC, creado DESC").bind(mes + "%").all()).results || [];
+  const movs = (await env.DB.prepare("SELECT * FROM fin_movs WHERE anulado = 0 AND persona = ? AND fecha LIKE ? ORDER BY fecha DESC, creado DESC").bind(per(env), mes + "%").all()).results || [];
   const gastoCat = (re) => movs.filter((m) => m.tipo === "GASTO" && re.test(sinT(m.categoria + " " + m.nota))).reduce((n, m) => n + (EN_USD(m.cuenta) ? 0 : m.monto), 0);
   const fijos = cfg.fijos.map((f) => { const pagado = Math.min(f.monto, gastoCat(new RegExp("\\b" + sinT(f.nombre).replace(/[^a-z0-9 ]/g, "") + "\\b")));
     return { ...f, pagado, falta: Math.max(0, f.monto - pagado), dias: f.dia ? f.dia - dia : null }; });
@@ -257,7 +274,7 @@ async function estadoMes(env, cfg, sal, mesPedido) {
     const total_pagado = 0; return { ...d, pagado_mes: pagado, falta_mes: Math.max(0, (d.cuota || 0) - pagado), dias: d.dia ? d.dia - dia : null, total_pagado }; });
   // Lo que ya se pagó de cada deuda desde que se anotó (para mostrar cuánto queda).
   for (const d of deudas) {
-    const r = await env.DB.prepare("SELECT COALESCE(SUM(monto), 0) AS n FROM fin_movs WHERE anulado = 0 AND tipo = 'GASTO' AND categoria = ? AND fecha >= ?").bind("Deuda: " + d.nombre, d.desde || "2000-01-01").first();
+    const r = await env.DB.prepare("SELECT COALESCE(SUM(monto), 0) AS n FROM fin_movs WHERE anulado = 0 AND persona = ? AND tipo = 'GASTO' AND categoria = ? AND fecha >= ?").bind(per(env), "Deuda: " + d.nombre, d.desde || "2000-01-01").first();
     d.total_pagado = r ? r.n : 0; d.queda = Math.max(0, (d.total || 0) - d.total_pagado);
   }
   const ahorrado = (cfg.ahorro.inicial || 0) + (sal.AHORRO ? sal.AHORRO.monto : 0);
@@ -333,6 +350,7 @@ function textoSaldo(sal, est) {
 
 // ---------------------------------------------------------------- IA: revisar, asesorar y aprender
 const corto = (s, n = 160) => str(s).replace(/\s+/g, " ").slice(0, n);
+const quien = (env) => esDueno(env) ? null : { nombre: env.__nombre };
 async function iaActiva(env) { return (await leerJson(env, "ia", {})).activa !== false; }
 async function memoriaIA(env) { return { reglas: (await leerJson(env, "reglas", [])).map((r) => r.texto), ejemplos: await leerJson(env, "ejemplos", []) }; }
 const esPregunta = (t) => /[?¿]/.test(t) || /^(cuanto|como|que |qué|puedo|deberia|me alcanza|en que|cual|por que|dame|ayudame|analiza|consejo|explicame|dime)/.test(sinT(t));
@@ -378,7 +396,7 @@ async function entender(env, texto, imagen) {
   const res = { movs: robot.movs, dudas: robot.dudas, pregunta: false, ia: null, ia_error: "" };
   if (!imagen && !(await iaActiva(env))) { res.pregunta = !robot.movs.length && esPregunta(texto); return res; }
   const mem = await memoriaIA(env);
-  const sys = sistemaRevisar({ categorias: CATEGORIAS, deudas: cfg.deudas.map((d) => d.nombre), ...mem, foto: !!imagen });
+  const sys = sistemaRevisar({ categorias: CATEGORIAS, deudas: cfg.deudas.map((d) => d.nombre), ...mem, foto: !!imagen, quien: quien(env) });
   const pide = imagen ? "Foto del recibo." + (str(texto) ? " Texto que mandó con la foto: «" + limpio(texto, 300) + "»" : "")
     : "Escribió: «" + limpio(texto, 300) + "»\nEl robot entendió: " + JSON.stringify(robot.movs.map(({ nota, ...m }) => m));
   try {
@@ -403,7 +421,7 @@ async function entender(env, texto, imagen) {
 
 async function datosAsesor(env, tasa) {
   const cfg = await config(env), sal = await saldos(env), est = await estadoMes(env, cfg, sal);
-  const movs = (await env.DB.prepare("SELECT fecha, tipo, ambito, categoria, cuenta, destino, monto, nota FROM fin_movs WHERE anulado = 0 ORDER BY fecha DESC, creado DESC LIMIT 80").all()).results || [];
+  const movs = (await env.DB.prepare("SELECT fecha, tipo, ambito, categoria, cuenta, destino, monto, nota FROM fin_movs WHERE anulado = 0 AND persona = ? ORDER BY fecha DESC, creado DESC LIMIT 80").bind(per(env)).all()).results || [];
   let caja = await cajaServer(env);
   if (caja && JSON.stringify(caja).length > 8000) caja = { tasa: caja.tasa, paneles: caja.paneles, resumen: caja.resumen };
   return { saldos: Object.fromEntries(Object.entries(sal).map(([k, v]) => [k, v.monto])), dolar_hoy: tasa || (caja && caja.tasa) || null, config: cfg, mes: { ...est, movs: undefined }, movs, caja };
@@ -417,7 +435,7 @@ async function asesor(env, mensaje, origen, tasa) {
   const turnos = hist.slice(-8).map((x) => ({ yo: !!x.yo, texto: str(x.texto).slice(0, 1500) }));
   while (turnos.length && !turnos[0].yo) turnos.shift();
   turnos.push({ yo: true, texto: mensaje });
-  const r = await pedirIA(env, "texto", { sys: sistemaAsesor({ reglas: mem.reglas, datos: await datosAsesor(env, tasa) }), turnos, json: false }, 60000);
+  const r = await pedirIA(env, "texto", { sys: sistemaAsesor({ reglas: mem.reglas, datos: await datosAsesor(env, tasa), quien: quien(env) }), turnos, json: false }, 60000);
   const resp = r.texto.replace(/\*\*/g, "").replace(/^#+\s*/gm, "").slice(0, 3500);
   const t = new Date().toISOString();
   hist.push({ yo: true, texto: mensaje, t, origen }, { yo: false, texto: resp, t, modelo: r.modelo });
@@ -478,9 +496,13 @@ async function anotarYResponder(env, movs, origen) {
   }
   return { filas, sal, est, reparto, texto: textoAnotado(filas, sal, est, reparto) };
 }
-async function cajaServer(env) { try { const r = await env.DB.prepare("SELECT v FROM auto_config WHERE k = 'caja_server'").first(); return r ? JSON.parse(r.v) : null; } catch (_) { return null; } }
+async function nombreSocio(env, id) {
+  try { const r = await env.DB.prepare("SELECT usuario FROM socios_pases WHERE socio_id = ? ORDER BY vence DESC LIMIT 1").bind(Number(id)).first(); return r ? r.usuario : "Socio"; } catch (_) { return "Socio"; }
+}
+async function cajaServer(env) { if (!esDueno(env)) return null; try { const r = await env.DB.prepare("SELECT v FROM auto_config WHERE k = 'caja_server'").first(); return r ? JSON.parse(r.v) : null; } catch (_) { return null; } }
 
 async function webhookTelegram(request, env) {
+  // El dueño usa /fin/tg; un socio, /fin/tg/s<id> (su propio bot).
   const secreto = await leer(env, "tg_secreto");
   if (!secreto || !iguales(str(request.headers.get("X-Telegram-Bot-Api-Secret-Token")), secreto)) return new Response("no", { status: 403 });
   const u = await request.json().catch(() => ({}));
@@ -507,7 +529,7 @@ async function webhookTelegram(request, env) {
       catch (e) { await editar("No pude anotarlo: " + e.message); }
     } else if (d.startsWith("u:")) {
       const id = d.slice(2);
-      if (/^FM-[a-z0-9-]+$/i.test(id)) await env.DB.prepare("UPDATE fin_movs SET anulado = 1 WHERE creado = (SELECT creado FROM fin_movs WHERE id = ?) AND origen = 'TELEGRAM'").bind(id).run();
+      if (/^FM-[a-z0-9-]+$/i.test(id)) await env.DB.prepare("UPDATE fin_movs SET anulado = 1 WHERE creado = (SELECT creado FROM fin_movs WHERE id = ?1 AND persona = ?2) AND persona = ?2 AND origen = 'TELEGRAM'").bind(id, per(env)).run();
       await editar("Deshecho. Lo borré de tus cuentas.");
     }
     return new Response("ok");
@@ -565,7 +587,7 @@ async function procesarTexto(env, texto, enviar, escribiendo) {
     return enviar(textoSaldo(sal, await estadoMes(env, cfg, sal)));
   }
   if (/^\/?(deshacer|borrar lo ultimo)\b/.test(t)) {
-    const ult = await env.DB.prepare("SELECT * FROM fin_movs WHERE anulado = 0 AND origen = 'TELEGRAM' ORDER BY creado DESC LIMIT 1").first();
+    const ult = await env.DB.prepare("SELECT * FROM fin_movs WHERE anulado = 0 AND persona = ? AND origen = 'TELEGRAM' ORDER BY creado DESC LIMIT 1").bind(per(env)).first();
     if (!ult) return enviar("No hay nada tuyo de Telegram para deshacer.");
     await env.DB.prepare("UPDATE fin_movs SET anulado = 1 WHERE id = ?").bind(ult.id).run();
     return enviar("Deshecho: " + lineaMov(ult));
@@ -617,7 +639,7 @@ const mesAnterior = () => { const [a, m] = hoyCo().split("-").map(Number); retur
 // Gasto de esta semana por categoría contra el promedio de las 4 semanas anteriores.
 async function gastoRaro(env) {
   const hoy = hoyCo(), dia = (n) => new Date(Date.parse(hoy) - n * 86400000).toISOString().slice(0, 10);
-  const filas = (await env.DB.prepare("SELECT fecha, categoria, monto, cuenta FROM fin_movs WHERE anulado = 0 AND tipo = 'GASTO' AND ambito = 'PERSONAL' AND fecha > ?").bind(dia(35)).all()).results || [];
+  const filas = (await env.DB.prepare("SELECT fecha, categoria, monto, cuenta FROM fin_movs WHERE anulado = 0 AND persona = ? AND tipo = 'GASTO' AND ambito = 'PERSONAL' AND fecha > ?").bind(per(env), dia(35)).all()).results || [];
   const semana = {}, antes = {};
   for (const f of filas) {
     if (EN_USD(f.cuenta) || /^Deuda|^Arriendo$|^Internet$|^Servicios$/.test(f.categoria)) continue;
@@ -631,7 +653,7 @@ async function gastoRaro(env) {
 async function consejoCorto(env, pedido, presupuesto) {
   try {
     const mem = await memoriaIA(env);
-    const r = await pedirIA(env, "texto", { sys: sistemaAsesor({ reglas: mem.reglas, datos: await datosAsesor(env) }), turnos: [{ yo: true, texto: pedido }], json: false }, presupuesto);
+    const r = await pedirIA(env, "texto", { sys: sistemaAsesor({ reglas: mem.reglas, datos: await datosAsesor(env), quien: quien(env) }), turnos: [{ yo: true, texto: pedido }], json: false }, presupuesto);
     return r.texto.replace(/\*\*/g, "").replace(/^#+\s*/gm, "").trim().slice(0, 1200);
   } catch (_) { return ""; }
 }
@@ -668,9 +690,17 @@ export async function textoCierreMes(env, mes) {
   if (c) l.push("Tu asesor dice:\n" + c);
   return l.join("\n\n");
 }
-// Lo llama el cron cada hora.
+// Lo llama el cron cada hora: el dueño y cada socio que tenga su bot.
 export async function avisosFinanzas(env, ahora = Date.now()) {
   await preparar(env);
+  const socios = ((await env.DB.prepare("SELECT k FROM fin_config WHERE k LIKE 's%:tg_chat'").all()).results || []).map((r) => r.k.split(":")[0]).filter((x) => /^s\d+$/.test(x));
+  const res = [await avisosDe(env, ahora)];
+  for (const sx of socios) {
+    try { res.push(await avisosDe(comoPersona(env, { socio_id: sx.slice(1), usuario: await nombreSocio(env, sx.slice(1)) }), ahora)); } catch (e) { res.push("error " + sx); }
+  }
+  return res.join(" | ");
+}
+async function avisosDe(env, ahora) {
   const chat = await leer(env, "tg_chat");
   if (!chat) return "sin bot";
   const a = await avisosCfg(env);
@@ -695,13 +725,24 @@ export async function rutaFinanzas(request, env, url, h) {
   const p = url.pathname.replace(/\/+$/, "");
   if (!p.startsWith("/fin/")) return null;
   await preparar(env);
-  if (p === "/fin/tg") return request.method === "POST" ? webhookTelegram(request, env) : new Response("ok");
+  const tgSocio = p.match(/^\/fin\/tg\/s(\d{1,9})$/);
+  if (p === "/fin/tg" || tgSocio) {
+    if (request.method !== "POST") return new Response("ok");
+    return webhookTelegram(request, tgSocio ? comoPersona(env, { socio_id: tgSocio[1], usuario: await nombreSocio(env, tgSocio[1]) }) : env);
+  }
   const { json } = h;
-  if (!h.esAdmin()) { if (h.limitado("finadm:" + h.ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return json({ success: false, error: "No autorizado" }, 401); }
+  // Dueño: clave del admin + Authenticator. Socio: su pase de zonagsmserver.com (ya pasó su Authenticator allá).
+  const socio = !h.esAdmin() && h.socio ? await h.socio() : null;
+  if (!h.esAdmin() && !socio) { if (h.limitado("finadm:" + h.ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return json({ success: false, error: "No autorizado" }, 401); }
+  env = comoPersona(env, socio);
   const data = request.method === "POST" ? await request.json().catch(() => ({})) : {};
-  const totp = await leer(env, "totp");
+  if (socio) {
+    if (p === "/fin/estado") return json({ success: true, totp: true, sesion: true, socio: true, nombre: env.__nombre });
+    if (/^\/fin\/(totp|entrar|recuperar|salir)/.test(p)) return json({ success: false, error: "Esto es solo del dueño." }, 403);
+  }
+  const totp = socio ? "socio" : await leer(env, "totp");
 
-  // --- Código de Google Authenticator
+  // --- Código de Google Authenticator (solo el dueño)
   if (p === "/fin/estado") return json({ success: true, totp: !!totp, sesion: await sesionValida(env, request) });
   if (p === "/fin/totp/nuevo" && request.method === "POST") {
     if (totp) return json({ success: false, error: "El código ya está activo." }, 409);
@@ -744,15 +785,15 @@ export async function rutaFinanzas(request, env, url, h) {
 
   // --- Lo demás pide el código activo y la sesión
   if (!totp) return json({ success: false, error: "Primero activa el código de Google Authenticator.", fin: "activar" }, 423);
-  if (!await sesionValida(env, request)) return json({ success: false, error: "Escribe el código de Google Authenticator.", fin: "codigo" }, 423);
+  if (!socio && !await sesionValida(env, request)) return json({ success: false, error: "Escribe el código de Google Authenticator.", fin: "codigo" }, 423);
 
   if (p === "/fin/datos") {
     const cfg = await config(env), sal = await saldos(env), est = await estadoMes(env, cfg, sal);
     const desde = new Date(Date.now() - 100 * 86400000).toISOString().slice(0, 10);
-    const movs = (await env.DB.prepare("SELECT * FROM fin_movs WHERE anulado = 0 AND fecha >= ? ORDER BY fecha DESC, creado DESC LIMIT 400").bind(desde).all()).results || [];
+    const movs = (await env.DB.prepare("SELECT * FROM fin_movs WHERE anulado = 0 AND persona = ? AND fecha >= ? ORDER BY fecha DESC, creado DESC LIMIT 400").bind(per(env), desde).all()).results || [];
     const bot = await leer(env, "tg_bot");
     let tasa = 0; try { tasa = h.tasa ? Math.round(await h.tasa()) : 0; } catch (_) { /* sin dólar del día */ }
-    return json({ success: true, config: cfg, saldos: sal, mes: { ...est, movs: undefined }, movs, tasa, cuentas: CUENTAS, categorias: CATEGORIAS,
+    return json({ success: true, persona: socio ? { socio: true, nombre: env.__nombre } : { socio: false }, config: cfg, saldos: sal, mes: { ...est, movs: undefined }, movs, tasa, cuentas: CUENTAS, categorias: CATEGORIAS,
       telegram: { bot: bot || "", unido: !!(await leer(env, "tg_chat")), codigo: bot && !(await leer(env, "tg_chat")) ? await leer(env, "tg_codigo") : "" },
       avisos: await avisosCfg(env),
       ia: { activa: await iaActiva(env), reglas: await leerJson(env, "reglas", []), ejemplos: (await leerJson(env, "ejemplos", [])).length, chat: (await leerJson(env, "chat", [])).slice(-20), ultimo: await ultimoModelo(env) } });
@@ -820,8 +861,16 @@ export async function rutaFinanzas(request, env, url, h) {
     if (h.limitado("finprobar:" + h.ip, 6, 600000)) return json({ success: false, error: "Espera unos minutos para probar otra vez." }, 429);
     return json({ success: true, modelos: await probarIA(env) });
   }
+  if (p === "/fin/cuadrar" && request.method === "POST") {
+    const cuenta = str(data.cuenta).toUpperCase(), monto = num(data.monto);
+    if (!CUENTAS[cuenta] || cuenta === "AHORRO" || !Number.isFinite(monto) || Math.abs(monto) > 1e11) return json({ success: false, error: "Escribe lo que ves en esa cuenta." }, 400);
+    const v = EN_USD(cuenta) ? Math.round(monto * 100) / 100 : Math.round(monto), t = new Date().toISOString();
+    if (esDueno(env)) await env.DB.prepare("INSERT OR REPLACE INTO cuentas_saldos (cuenta, monto, t) VALUES (?, ?, ?)").bind(cuenta, v, t).run();
+    else { const c = await leerJson(env, "cuadre", {}); c[cuenta] = { cuenta, monto: v, t }; await poner(env, "cuadre", c); }
+    return json({ success: true });
+  }
   if (p === "/fin/anular" && request.method === "POST") {
-    const r = await env.DB.prepare("UPDATE fin_movs SET anulado = 1 WHERE id = ? AND anulado = 0").bind(str(data.id)).run();
+    const r = await env.DB.prepare("UPDATE fin_movs SET anulado = 1 WHERE id = ? AND persona = ? AND anulado = 0").bind(str(data.id), per(env)).run();
     return json({ success: !!r.meta.changes, error: r.meta.changes ? undefined : "Ya estaba borrado." }, r.meta.changes ? 200 : 404);
   }
   if (p === "/fin/reparto" && request.method === "POST") {
@@ -836,7 +885,7 @@ export async function rutaFinanzas(request, env, url, h) {
     const viejo = await leer(env, "tg_token");
     if (viejo && await descifrar(env, viejo) === token && await leer(env, "tg_chat")) return json({ success: true, bot: yo.result.username, unido: true });
     const secreto = azar(24), codigo = azar(8);
-    const w = await tg(env, "setWebhook", { url: h.base + "/fin/tg", secret_token: secreto, allowed_updates: ["message", "callback_query"], drop_pending_updates: true }, token);
+    const w = await tg(env, "setWebhook", { url: h.base + "/fin/tg" + (esDueno(env) ? "" : "/" + per(env)), secret_token: secreto, allowed_updates: ["message", "callback_query"], drop_pending_updates: true }, token);
     if (!w || !w.ok) return json({ success: false, error: "No pude conectar el bot: " + ((w && w.description) || "sin respuesta") }, 502);
     await poner(env, "tg_token", await cifrar(env, token)); await poner(env, "tg_secreto", secreto); await poner(env, "tg_codigo", codigo); await poner(env, "tg_bot", yo.result.username);
     await quitar(env, "tg_chat", "tg_pend");
