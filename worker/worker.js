@@ -409,6 +409,12 @@ async function verVisitas(env) {
 // saldo_movs es el libro: el saldo es la suma de sus movimientos. ref = pedido, devolución o ajuste.
 //   ABONO: pedido pagado que se rechazó · USO: se gastó en un pedido · DEVOLUCION: dinero que se le manda al cliente · AJUSTE: lo cambió el dueño.
 let saldoListo = false;
+// Cuadre de la página de cuentas: el último saldo que el dueño vio en cada cuenta (BINANCE en USD, las demás en pesos).
+const CUENTAS_CUADRE = ["NEQUI", "BANCOLOMBIA", "EFECTIVO", "BINANCE"];
+async function prepararCuadre(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS cuentas_saldos (cuenta TEXT PRIMARY KEY, monto REAL NOT NULL, t TEXT NOT NULL)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS cuentas_gastos (id TEXT PRIMARY KEY, fecha TEXT NOT NULL, descripcion TEXT NOT NULL, monto REAL NOT NULL, creado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP)").run();
+}
 async function prepararSaldo(env) {
   if (saldoListo) return;
   await env.DB.batch([
@@ -1915,6 +1921,15 @@ async function atender(request, env, ctx, interno) {
             rentas: off.rentas.tools.map(n => ({ n, dura: TOOLS_RENTA[n][1], venta: calcularRenta(n, sube.RENT, rate), fijo: !!fijos["RENT:" + n], sid: rentas[n] || "", base: apis.base[n] || "", pide: apis.pide[n] || [], off: off.RENT.includes(n) })),
             otros: ["ORD", "ESIM"].flatMap(s => apis[s].filter(x => listas[s][x.n]).map(x => ({ s, ...x, venta: listas[s][x.n] + (sube[s][x.n] || 0), fijo: !!fijos[s + ":" + x.n], off: off[s].includes(x.n) }))) });
         }
+        // Cuentas: solo el dueño (no está en SOCIO_VE). La Caja la deja zona-gsm-server en "caja_server" cada 15 minutos.
+        if (action === "get_cuentas2") {
+          await prepararSaldo(env); await prepararCuadre(env);
+          const caja = await env.DB.prepare("SELECT v FROM auto_config WHERE k = 'caja_server'").first();
+          const favor = await env.DB.prepare("SELECT COALESCE(SUM(n), 0) AS n FROM (SELECT SUM(monto) AS n FROM saldo_movs GROUP BY celular HAVING n > 0)").first();
+          return json({ success: true, caja: caja ? JSON.parse(caja.v) : null, favor: favor ? favor.n : 0,
+            saldos: await filas("SELECT cuenta, monto, t FROM cuentas_saldos"),
+            gastos: await filas("SELECT id, fecha, descripcion, monto FROM cuentas_gastos WHERE fecha >= ? ORDER BY fecha DESC, creado_en DESC", new Date(Date.now() - 100 * 86400000).toISOString().slice(0, 10)) });
+        }
         // Visitas: solo el dueño (no está en SOCIO_VE).
         if (action === "get_saldos") {
           await prepararSaldo(env);
@@ -2308,12 +2323,23 @@ async function atender(request, env, ctx, interno) {
           return json({ success: true });
         }
         if (action === "delete_cuenta_movimiento") { await borrarMov(str(data.id)); return json({ success: true }); }
+        if (action === "set_cuadre") {
+          const cuenta = str(data.cuenta).toUpperCase(), monto = num(data.monto);
+          if (!CUENTAS_CUADRE.includes(cuenta)) return json({ success: false, error: "Cuenta no válida." }, 400);
+          if (!(monto >= 0) || monto > 1e10) return json({ success: false, error: "Escribe el saldo que ves en la cuenta." }, 400);
+          await prepararCuadre(env);
+          await env.DB.prepare("INSERT OR REPLACE INTO cuentas_saldos (cuenta, monto, t) VALUES (?, ?, ?)").bind(cuenta, cuenta === "BINANCE" ? Math.round(monto * 100) / 100 : Math.round(monto), new Date().toISOString()).run();
+          return json({ success: true });
+        }
         if (action === "create_cuenta_gasto") {
-          const g = { id: "EXP-" + Date.now(), fecha: str(data.fecha) || hoy(), descripcion: str(data.descripcion), monto: num(data.monto) };
+          await prepararCuadre(env);
+          const g = { id: "EXP-" + Date.now(), fecha: /^\d{4}-\d{2}-\d{2}$/.test(str(data.fecha)) ? str(data.fecha) : hoy(), descripcion: limpio(data.descripcion), monto: Math.round(num(data.monto)) };
+          if (!g.descripcion || !(g.monto > 0)) return json({ success: false, error: "Escribe qué fue y cuánto costó." }, 400);
           await env.DB.prepare("INSERT INTO cuentas_gastos (id, fecha, descripcion, monto) VALUES (?,?,?,?)").bind(g.id, g.fecha, g.descripcion, g.monto).run();
           return json({ success: true, gasto: g });
         }
         if (action === "delete_cuenta_gasto") {
+          await prepararCuadre(env);
           await env.DB.prepare("DELETE FROM cuentas_gastos WHERE id = ?").bind(str(data.id)).run();
           return json({ success: true });
         }
