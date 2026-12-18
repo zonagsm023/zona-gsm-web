@@ -1,7 +1,7 @@
 {
-  "version": "1.6.0",
-  "notas": "En Clientes ves el saldo a favor de cada cliente y puedes sumarlo o restarlo",
-  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/admin-v1.6.0/zg-admin.apk",
-  "bytes": 57384553,
-  "fecha": "2026-12-18T01:30:51Z"
+  "version": "1.7.0",
+  "notas": "En Ajustes puedes ver y cambiar los precios de venta de No Registro, eSIM y rentas",
+  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/admin-v1.7.0/zg-admin.apk",
+  "bytes": 57433813,
+  "fecha": "2026-12-18T03:50:16Z"
 }
