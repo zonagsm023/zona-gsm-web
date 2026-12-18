@@ -1,7 +1,7 @@
 {
-  "version": "1.7.0",
-  "notas": "En Ajustes puedes ver y cambiar los precios de venta de No Registro, eSIM y rentas",
-  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/admin-v1.7.0/zg-admin.apk",
-  "bytes": 57433813,
-  "fecha": "2026-12-18T03:50:16Z"
+  "version": "1.8.0",
+  "notas": "Nueva pestaña Finanzas: con tu código de Google Authenticator reportas gastos (también con foto del recibo), hablas con tu asesor y ves lo que vence",
+  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/admin-v1.8.0/zg-admin.apk",
+  "bytes": 57565117,
+  "fecha": "2026-12-18T13:24:38Z"
 }
