@@ -1,7 +1,7 @@
 {
-  "version": "1.8.0",
-  "notas": "Nueva pestaña Finanzas: con tu código de Google Authenticator reportas gastos (también con foto del recibo), hablas con tu asesor y ves lo que vence",
-  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/admin-v1.8.0/zg-admin.apk",
+  "version": "1.9.0",
+  "notas": "En Ajustes → Precios ahora pones cada servicio ONLINE u OFFLINE con un toque",
+  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/admin-v1.9.0/zg-admin.apk",
   "bytes": 57565117,
-  "fecha": "2026-12-18T13:24:38Z"
+  "fecha": "2026-12-20T20:26:10Z"
 }
