@@ -1933,6 +1933,40 @@ async function atender(request, env, ctx, interno) {
             rentas: off.rentas.tools.map(n => ({ n, dura: TOOLS_RENTA[n][1], venta: calcularRenta(n, sube.RENT, rate), fijo: !!fijos["RENT:" + n], sid: rentas[n] || "", base: apis.base[n] || "", pide: apis.pide[n] || [], off: off.RENT.includes(n) })),
             otros: ["ORD", "ESIM"].flatMap(s => apis[s].filter(x => listas[s][x.n]).map(x => ({ s, ...x, venta: listas[s][x.n] + (sube[s][x.n] || 0), fijo: !!fijos[s + ":" + x.n], off: off[s].includes(x.n) }))) });
         }
+        // Resumen del admin: qué se pidió y quién, lo que hay que devolver a cada proveedor y la ganancia. Solo el dueño (no está en SOCIO_VE).
+        // El costo es el real cuando el pedido pasó por la API (o está en Cuentas); si no, el del proveedor de hoy («aprox.»).
+        if (action === "get_resumen") {
+          const hoyB = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10), dias = url.searchParams.get("mes") === "1" ? Number(hoyB.slice(8, 10)) : Math.min(31, Math.max(1, Math.round(num(url.searchParams.get("dias"))) || 1));
+          const desde = new Date(Date.parse(hoyB + "T05:00:00Z") - (dias - 1) * 86400000).toISOString().slice(0, 19).replace("T", " ");
+          const [{ apis }, rate] = await Promise.all([mapaApis(env), tasaUsdCop()]), provs = (apis && apis.provs) || [];
+          const provDe = (pref) => (provs.find(p => pref === "RENT" ? p.id === apis.rentas_de : /registro|esim/i.test(p.usa || "")) || {}).nombre || (pref === "RENT" ? "Rentas" : "No Registro y eSIM");
+          const costoApi = (pref, o) => {
+            if (!apis) return 0;
+            const cant = Math.max(1, Math.round(num(o.cantidad)) || 1);
+            if (pref === "RENT") { const sid = (apis.base || {})[sinTildes(o.tool)], x = (apis.servicios || []).find(v => String(v.sid) === String(sid)); return x ? x.costo * cant : 0; }
+            let op = sinTildes(o.operador).replace(/^(NO REGISTRO|E-?SIM)\s+/, ""); if (op === "EXITO") op = "MOVIL EXITO"; if (op === "CLARO_LINEA") op = "CLARO";
+            const x = (apis[pref] || []).find(v => v.n === op); return x ? x.costo * cant : 0;
+          };
+          const NOM = { ORD: "No Registro", ESIM: "eSIM", RENT: "" }, lista = [];
+          for (const [pref, sv] of Object.entries(SERVICES)) {
+            let rows = [];
+            try {
+              rows = await filas(`SELECT o.*, a.estado auto, a.costo_cop, m.costo m_costo, (SELECT nombre FROM clientes c WHERE c.celular = o.celular) cli FROM ${sv.table} o
+                LEFT JOIN auto_pedidos a ON a.numero_orden = o.numero_orden LEFT JOIN cuentas_movimientos m ON m.external_key = ? || o.numero_orden
+                WHERE o.fecha >= ? AND COALESCE(o.bold_estado, '') NOT IN ('PENDIENTE', 'RECHAZADO') AND LOWER(COALESCE(o.estado, '')) NOT LIKE 'rechaz%'`, pref + ":", desde);
+            } catch (_) { continue; }
+            for (const o of rows) {
+              const real = (o.auto === "LISTO" && num(o.costo_cop)) || num(o.m_costo), costo = Math.round(real || costoApi(pref, o) * rate);
+              lista.push({ nro: o.numero_orden, fecha: o.fecha, cliente: o.cli || o.nombre || o.celular || "", servicio: (NOM[pref] ? NOM[pref] + " " : "") + String(sv.op(o)).replace(/^(no registro|e-?sim)\s+/i, "") + (pref === "RENT" && o.duracion ? " " + o.duracion : ""),
+                venta: Math.round(num(o.precio)), costo, aprox: !real, proveedor: provDe(pref), pagado: /^pagado$/i.test(o.pago || ""), estado: o.estado || "" });
+            }
+          }
+          lista.sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
+          const suma = (l, k) => l.reduce((n, x) => n + x[k], 0), por = {};
+          for (const x of lista) por[x.proveedor] = (por[x.proveedor] || 0) + x.costo;
+          return json({ success: true, dias, desde, rate: Math.round(rate), pedidos: lista, venta: suma(lista, "venta"), costo: suma(lista, "costo"), ganancia: suma(lista, "venta") - suma(lista, "costo"),
+            por_proveedor: Object.entries(por).map(([nombre, costo]) => ({ nombre, costo })).sort((a, b) => b.costo - a.costo) });
+        }
         // Cuentas: solo el dueño (no está en SOCIO_VE). La Caja la deja zona-gsm-server en "caja_server" cada 15 minutos.
         // Con el código de Google Authenticator activo, las cuentas piden también la sesión de /fin/.
         // También la hoja vieja (cuentas-excel): con el código activo, todo pide la sesión de Authenticator.
