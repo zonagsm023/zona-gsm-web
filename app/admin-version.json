@@ -1,7 +1,7 @@
 {
-  "version": "1.9.0",
-  "notas": "En Ajustes → Precios ahora pones cada servicio ONLINE u OFFLINE con un toque",
-  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/admin-v1.9.0/zg-admin.apk",
+  "version": "1.10.0",
+  "notas": "En Resumen ahora ves qué pidió cada cliente, lo que devuelves al proveedor y tu ganancia",
+  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/admin-v1.10.0/zg-admin.apk",
   "bytes": 57565117,
-  "fecha": "2026-12-20T20:26:10Z"
+  "fecha": "2026-12-20T21:27:48Z"
 }
