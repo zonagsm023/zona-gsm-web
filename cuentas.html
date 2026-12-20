@@ -38,7 +38,9 @@ tr:first-child td{border-top:0}
 .gris{color:#64748b;font-size:12px}
 .verde{color:#047857}.rojo{color:#b91c1c}.ambar{color:#b45309}
 .etq{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:2px 8px}
-.etq.ok{background:#ecfdf5;color:#047857}.etq.mal{background:#fef2f2;color:#b91c1c}.etq.ambar{background:#fffbeb;color:#b45309}
+.gk{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:10px}.gk div{background:#f6f8fb;border-radius:10px;padding:9px 11px}.gk small{display:block;font-size:11px;color:#64748b;font-weight:700}.gk b{font-size:17px}.gk .v{background:#ecfdf5}.gk .v b,.gk .v small{color:#047857}
+#ganBox input.pct{width:64px;text-align:right}#ganBox .pagar{font-size:12px;padding:4px 9px}
+.etq.ok{background:#ecfdf5;color:#047857}.etq.az{background:#e8effb;color:#1e3a8a}.etq.mal{background:#fef2f2;color:#b91c1c}.etq.ambar{background:#fffbeb;color:#b45309}
 .fila-in{display:flex;gap:6px;align-items:center;justify-content:flex-end}
 .fila-in input{width:130px;text-align:right;border:1px solid #cbd5e1;border-radius:8px;padding:6px 8px}
 .fila-in input[type=checkbox]{width:auto;padding:0}
@@ -196,6 +198,11 @@ tr:first-child td{border-top:0}
     <table id="movs" style="margin-top:8px"></table>
   </section>
 
+  <section class="card" style="margin-top:12px" id="gan">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0" id="ganTit">Reparto de ganancias</h2><div class="mes"><button id="ganAnt" aria-label="Mes anterior">‹</button><b id="ganMes"></b><button id="ganSig" aria-label="Mes siguiente">›</button></div></div>
+    <div id="ganBox" style="margin-top:8px"><p class="gris">Cargando…</p></div>
+  </section>
+
   <div class="dos">
     <section class="card"><h2>¿Entró plata? El robot la reparte</h2><p class="ayuda">Te dice cuánto va a cada cosa. Es una sugerencia: tú decides y nada se mueve solo.</p>
       <div class="fila-in" style="justify-content:flex-start;flex-wrap:wrap"><input id="repMonto" inputmode="numeric" placeholder="500.000" aria-label="Cuánto entró" style="width:150px"><label class="gris"><input type="checkbox" id="repNeg"> es del negocio</label><button class="btn azul" id="btnRepartir">Repartir</button></div>
@@ -336,14 +343,14 @@ async function cargar() {
 }
 function pintar() {
   if (F.persona && F.persona.socio) { $('#pest').hidden = true; $('#negocio').hidden = true; document.querySelector('.top b').textContent = 'Finanzas de ' + F.persona.nombre; $('#repNeg').closest('label').hidden = true; }
-  pintarFin(); if (D) pintarCaja();
+  pintarFin(); if (D) pintarCaja(); cargarGan();
 }
 
 // ---------- Finanzas personales
 const tile = (l, n, s, cl) => '<div class="tile ' + (cl || '') + '"><div class="l">' + esc(l) + '</div><div class="n">' + n + '</div>' + (s ? '<div class="s">' + s + '</div>' : '') + '</div>';
 function pintarFin() {
   const S = F.saldos, M = F.mes, tasa = D && D.caja ? D.caja.tasa : F.tasa || 0;
-  const pesosT = ['NEQUI', 'BANCOLOMBIA', 'EFECTIVO'].reduce((n, c) => n + S[c].monto, 0);
+  const pesosT = ['BOLD', 'NEQUI', 'BANCOLOMBIA', 'EFECTIVO'].reduce((n, c) => n + S[c].monto, 0);
   $('#finRes').innerHTML = [
     tile('Plata en tus cuentas', cop(pesosT + (tasa ? S.BINANCE.monto * tasa : 0)), cop(pesosT) + ' en pesos' + (S.BINANCE.monto ? ' + ' + usd(S.BINANCE.monto) + (tasa ? ' (dólar a ' + cop(tasa) + ')' : '') : '')),
     tile('Gastaste este mes', cop(M.gasto_personal), M.fijos_falta > 0 ? 'faltan ' + cop(M.fijos_falta) + ' de fijos' : (F.config.fijos.length ? 'fijos al día' : 'personal')),
@@ -600,15 +607,64 @@ $('#btnCfg').onclick = async () => {
 };
 
 // ---------- Cuadre de cuentas
+// ---------- Reparto de ganancias entre socios
+let ganMes = hoyCo().slice(0, 7), G = null;
+async function cargarGan() {
+  const [a, m] = ganMes.split('-').map(Number); $('#ganMes').textContent = MESES[m - 1] + ' ' + a; $('#ganSig').disabled = ganMes >= hoyCo().slice(0, 7);
+  try { G = await finPedir('ganancias', { mes: ganMes }); pintarGan(); }
+  catch (e) { if (!(e instanceof Bloqueo)) $('#ganBox').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+function pintarGan() {
+  const g = G, k = (l, v, cl) => '<div class="' + (cl || '') + '"><small>' + esc(l) + '</small><b>' + v + '</b></div>';
+  if (F.persona && F.persona.socio) {
+    $('#ganTit').textContent = 'Tu parte de la ganancia';
+    $('#ganBox').innerHTML = '<div class="gk">' + k('Ganancia del negocio', cop(g.ganancia)) + k('Tu porcentaje', g.yo.pct + ' %') + k('Te toca', cop(g.yo.toca), 'v') + k('Ya te pagaron', cop(g.yo.pagado)) + k('Falta', cop(g.yo.falta)) + '</div>' +
+      '<p class="gris">La ganancia es lo vendido en las dos webs menos el costo de los servicios y los gastos del negocio.</p>';
+    return;
+  }
+  const C = [['BOLD', 'Bold'], ['BANCOLOMBIA', 'Bancolombia'], ['NEQUI', 'Nequi'], ['EFECTIVO', 'Efectivo']];
+  let h = '<div class="gk">' + k('Vendido (dos webs)', cop(g.ventas)) + k('Costo de servicios', cop(g.costos)) + k('Gastos del negocio', cop(g.gastos)) + k('Ganancia a repartir', cop(Math.max(0, g.ganancia)), 'v') + '</div>';
+  h += '<p class="gris" style="margin-top:-4px">zonagsm.site: ' + g.web.n + ' servicios, ' + cop(g.web.venta) + ' · zonagsmserver.com: ' + g.server.n + ' pedidos, ' + cop(g.server.venta) + (g.otros ? ' · trabajos anotados aquí: ' + cop(g.otros) : '') + (g.ganancia < 0 ? ' · <span class="rojo">este mes va en pérdida, no hay qué repartir</span>' : '') + '</p>';
+  h += '<table><tr><th>Persona</th><th class="der">%</th><th class="der">Le toca</th><th class="der">Pagado</th><th class="der">Falta</th><th></th></tr>';
+  h += g.socios.map((x) => '<tr><td><b>' + esc(x.nombre) + '</b></td><td class="der"><input class="pct" inputmode="decimal" data-pct="' + esc(x.id) + '" value="' + x.pct + '" aria-label="Porcentaje de ' + esc(x.nombre) + '"> %</td><td class="der">' + cop(x.toca) + '</td><td class="der">' + cop(x.pagado) + '</td><td class="der">' + (x.falta ? '<b class="ambar">' + cop(x.falta) + '</b>' : '<span class="verde">al día</span>') + '</td><td class="der">' + (x.falta ? '<button class="btn pagar" data-pagar="' + esc(x.id) + '">Anotar pago</button>' : '') + '</td></tr>').join('');
+  h += '<tr><td><b>Tú (CEO)</b></td><td class="der">' + g.dueno.pct + ' %</td><td class="der"><b class="verde">' + cop(g.dueno.toca) + '</b></td><td></td><td></td><td></td></tr></table>';
+  if (!g.socios.length) h += '<p class="gris">Todavía no hay socios. Cuando un socio entre una vez con su pase de zonagsmserver.com, aparece aquí para ponerle su %.</p>';
+  h += '<div id="ganPago"></div><div id="ganMsg"></div>';
+  h += '<details style="margin-top:10px"><summary class="gris">Comisión de Bold</summary><p class="ayuda">Lo que cobra Bold por cada pago. A la cuenta Bold entra lo cobrado menos esto.</p><div class="fila-in"><input id="boldPct" inputmode="decimal" value="' + g.bold.pct + '" style="width:70px" aria-label="Porcentaje de Bold"> % + $ <input id="boldFijo" inputmode="numeric" value="' + g.bold.fijo + '" style="width:90px" aria-label="Valor fijo de Bold"> <button class="btn" id="boldOk">Guardar</button></div></details>';
+  $('#ganBox').innerHTML = h;
+}
+$('#ganAnt').addEventListener('click', () => { const [a, m] = ganMes.split('-').map(Number); const d = new Date(Date.UTC(a, m - 2, 1)); ganMes = d.toISOString().slice(0, 7); cargarGan(); });
+$('#ganSig').addEventListener('click', () => { const [a, m] = ganMes.split('-').map(Number); const d = new Date(Date.UTC(a, m, 1)); ganMes = d.toISOString().slice(0, 7); cargarGan(); });
+$('#ganBox').addEventListener('change', async (e) => {
+  const i = e.target.closest('[data-pct]'); if (!i) return;
+  try { await finPedir('ganancias/pct', { socio: i.dataset.pct, pct: i.value }); await cargarGan(); $('#ganMsg').innerHTML = '<div class="gris">Guardado</div>'; }
+  catch (er) { if (!(er instanceof Bloqueo)) { $('#ganMsg').innerHTML = '<div class="err">' + esc(er.message) + '</div>'; } }
+});
+$('#ganBox').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-pagar]');
+  if (b) { const x = G.socios.find((s) => s.id === b.dataset.pagar);
+    $('#ganPago').innerHTML = '<div class="card" style="margin-top:10px;background:#f8fafc"><b>Pago a ' + esc(x.nombre) + '</b><p class="ayuda">Anótalo cuando ya le hayas pasado la plata. Sale de la cuenta que elijas.</p><div class="fila-in"><input id="pgMonto" inputmode="numeric" value="' + x.falta + '" style="width:120px" aria-label="Valor"> <select id="pgCta">' + [['BOLD', 'Bold'], ['BANCOLOMBIA', 'Bancolombia'], ['NEQUI', 'Nequi'], ['EFECTIVO', 'Efectivo']].map(([v, n]) => '<option value="' + v + '">' + n + '</option>').join('') + '</select> <button class="btn" id="pgOk" data-socio="' + esc(x.id) + '">Anotar</button></div></div>';
+    $('#pgMonto').focus(); return; }
+  if (e.target.id === 'pgOk') {
+    try { e.target.disabled = true; await finPedir('ganancias/pagar', { socio: e.target.dataset.socio, mes: ganMes, monto: $('#pgMonto').value.replace(/\D/g, ''), cuenta: $('#pgCta').value }); F = await finPedir('datos'); pintarFin(); await cargarGan(); }
+    catch (er) { e.target.disabled = false; if (!(er instanceof Bloqueo)) $('#ganMsg').innerHTML = '<div class="err">' + esc(er.message) + '</div>'; }
+    return;
+  }
+  if (e.target.id === 'boldOk') {
+    try { await finPedir('bold', { pct: $('#boldPct').value.replace(',', '.'), fijo: $('#boldFijo').value.replace(/\D/g, '') || 0 }); F = await finPedir('datos'); pintarFin(); await cargarGan(); $('#ganMsg').innerHTML = '<div class="gris">Comisión guardada</div>'; }
+    catch (er) { if (!(er instanceof Bloqueo)) $('#ganMsg').innerHTML = '<div class="err">' + esc(er.message) + '</div>'; }
+  }
+});
+
 function pintarCuadre() {
   const c = D ? D.caja : null, S = F.saldos;
-  const CU = [['NEQUI', 'Nequi'], ['BANCOLOMBIA', 'Bancolombia'], ['EFECTIVO', 'Efectivo'], ['BINANCE', 'Binance']];
-  $('#cuadre').innerHTML = CU.map(([k, n]) => { const s = S[k].cuadre ? { t: S[k].cuadre } : null, v = S[k].monto;
-    return '<tr><td><b>' + n + '</b> <span style="font-weight:800">' + enCuenta(v, k) + '</span><div class="gris">' + (s ? 'cuadrado ' + hace(s.t) : 'sin cuadrar') + '</div></td><td class="der"><div class="fila-in"><input data-cuenta="' + k + '" inputmode="decimal" placeholder="lo que ves" aria-label="Saldo real en ' + n + '"><button class="btn" data-guardar="' + k + '">Cuadrar</button></div></td></tr>'; }).join('') +
+  const CU = [['BOLD', 'Bold', 'negocio'], ['BANCOLOMBIA', 'Bancolombia', 'negocio'], ['BINANCE', 'Binance', 'negocio'], ['NEQUI', 'Nequi', 'personal'], ['EFECTIVO', 'Efectivo', 'personal']];
+  $('#cuadre').innerHTML = CU.map(([k, n, amb]) => { const s = S[k].cuadre ? { t: S[k].cuadre } : null, v = S[k].monto;
+    return '<tr><td><b>' + n + '</b> <span class="etq ' + (amb === 'negocio' ? 'az' : '') + '">' + amb + '</span> <span style="font-weight:800">' + enCuenta(v, k) + '</span><div class="gris">' + (s ? 'cuadrado ' + hace(s.t) : 'sin cuadrar') + '</div></td><td class="der"><div class="fila-in"><input data-cuenta="' + k + '" inputmode="decimal" placeholder="lo que ves" aria-label="Saldo real en ' + n + '"><button class="btn" data-guardar="' + k + '">Cuadrar</button></div></td></tr>'; }).join('') +
     (S.AHORRO.monto ? '<tr><td><b>Ahorro</b> <span style="font-weight:800">' + cop(S.AHORRO.monto) + '</span><div class="gris">lo que has apartado aquí</div></td><td></td></tr>' : '');
   let r = '';
   if (c) {
-    const p = ['NEQUI', 'BANCOLOMBIA', 'EFECTIVO'].reduce((n, k) => n + S[k].monto, 0);
+    const p = ['BOLD', 'NEQUI', 'BANCOLOMBIA', 'EFECTIVO'].reduce((n, k) => n + S[k].monto, 0);
     const dif = (d, tol, f) => Math.abs(d) <= tol ? '<span class="etq ok">Cuadra</span>' : d > 0 ? '<span class="etq ambar">Sobran ' + f(d) + '</span>' : '<span class="etq mal">Faltan ' + f(-d) + '</span>';
     r += '<div class="res"><span>Pesos: ' + cop(p) + ' · la Caja dice ' + cop(c.cop) + '</span>' + dif(p - c.cop, 1000, cop) + '</div>';
     r += '<div class="res" style="border-top:0;margin-top:0"><span>Binance: ' + usd(S.BINANCE.monto) + ' · la Caja dice ' + usd(c.binance) + '</span>' + dif(S.BINANCE.monto - c.binance, 1, usd) + '</div>';

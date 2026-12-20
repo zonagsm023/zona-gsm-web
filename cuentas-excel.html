@@ -275,7 +275,7 @@ const TK = 'zg_cuentas_token';
 const VIEJO = 'control_zona_gsm_clean_v1';
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const ORDEN = ['NO REGISTROS', 'E-SIM', 'SERVICIOS', 'EN PROCESO', 'CLIENTES', 'CONSOLIDADO', 'DEUDAS POR PAGAR', 'GASTOS PERSONALES', 'RESUMEN SEMANAL', 'PANEL SERVER'];
-const METODOS = ['Nequi', 'Bancolombia', 'Efectivo', 'Binance'];
+const METODOS = ['Bold', 'Nequi', 'Bancolombia', 'Efectivo', 'Binance'];
 const $ = (s) => document.querySelector(s);
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
 const HOY = hoy();
@@ -563,7 +563,7 @@ function hojaGastos() {
     metodo: m.metodo || 'Nequi', monto: m.venta, notas: 'Automático · cobro ' + m.origen
   }));
   // Lo anotado en Cuentas (página o Telegram) también sale aquí; se cambia allá.
-  const NOMC = { NEQUI: 'Nequi', BANCOLOMBIA: 'Bancolombia', EFECTIVO: 'Efectivo', AHORRO: 'Ahorro' };
+  const NOMC = { BOLD: 'Bold', NEQUI: 'Nequi', BANCOLOMBIA: 'Bancolombia', EFECTIVO: 'Efectivo', AHORRO: 'Ahorro' };
   const deCuentas = (S.fin || []).filter((f) => f.tipo !== 'TRASLADO' && NOMC[f.cuenta]).map((f) => ({
     id: 'fin-' + f.id, fin: true, fecha: f.fecha, tipo: f.tipo, cat: f.categoria, concepto: f.nota || f.categoria,
     metodo: NOMC[f.cuenta], monto: Number(f.monto) || 0, notas: 'Desde Cuentas' + (f.origen === 'TELEGRAM' ? ' · Telegram' : '') + (f.ambito === 'NEGOCIO' ? ' · negocio' : '')

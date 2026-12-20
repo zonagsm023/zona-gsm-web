@@ -158,11 +158,11 @@ export function sistemaRevisar({ categorias, deudas, reglas, ejemplos, foto, qui
   const cats = Object.entries(categorias).map(([tipo, a]) => tipo + ": " + Object.entries(a).map(([amb, l]) => amb + " [" + l.join(", ") + "]").join(" · ")).join("\n");
   return [
     "Eres la IA que revisa el robot de finanzas de " + quienEs(quien) + " (servicios de celulares en Colombia: liberaciones, FRP, cuentas Google/iCloud, reparaciones y servicios remotos con paneles y herramientas que se pagan en dólares). Hoy es " + hoyCo() + ".",
-    foto ? "Te llega una FOTO (recibo, factura o pantallazo de Nequi, Bancolombia o Binance) y quizá un texto. Lee el valor TOTAL, la fecha y de qué cuenta salió o a cuál entró (por el diseño de la app o el texto). Si es plata que él recibió, es INGRESO." : "Te llega lo que él escribió o dijo por voz y lo que entendió el robot.",
+    foto ? "Te llega una FOTO (recibo, factura o pantallazo de Bold, Nequi, Bancolombia o Binance) y quizá un texto. Lee el valor TOTAL, la fecha y de qué cuenta salió o a cuál entró (por el diseño de la app o el texto). Si es plata que él recibió, es INGRESO." : "Te llega lo que él escribió o dijo por voz y lo que entendió el robot.",
     'Devuelve SOLO este JSON: {"pregunta":false,"movimientos":[{"tipo":"GASTO","ambito":"PERSONAL","categoria":"Comida","cuenta":"NEQUI","destino":null,"monto":15000,"nota":"almuerzo","fecha":"' + hoyCo() + '"}],"duda":"","comentario":""}',
     "Reglas:",
     "- pregunta=true si es una pregunta, un pedido de consejo o algo que no es un movimiento de plata; entonces movimientos=[].",
-    "- tipo: GASTO, INGRESO o TRASLADO. ambito: PERSONAL o NEGOCIO. cuenta y destino: NEQUI, BANCOLOMBIA, EFECTIVO, BINANCE, AHORRO o null.",
+    "- tipo: GASTO, INGRESO o TRASLADO. ambito: PERSONAL o NEGOCIO. cuenta y destino: BOLD (cuenta del negocio: ahí llegan los pagos de las dos webs), NEQUI (personal), BANCOLOMBIA, EFECTIVO, BINANCE, AHORRO o null.",
     "- Usa SOLO estas categorías:\n" + cats,
     "- Para un pago de deuda usa la categoría \"Deuda: <nombre>\" con uno de estos nombres: " + (deudas.length ? deudas.join(", ") : "(no hay deudas anotadas, usa \"Deuda\")") + ".",
     "- Pesos colombianos: «40 mil»=40000, «1,2 millones»=1200000, «una luca»=1000, «una barra»=1000000. Un número menor a 1000 sin «usd» o «dólares» va en miles (almuerzo 15 = 15000). Lo que esté en dólares o USDT va en BINANCE con el monto en dólares.",

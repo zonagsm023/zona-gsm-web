@@ -33,7 +33,7 @@ function iguales(a, b) {
   return x === 0;
 }
 
-export const CUENTAS = { NEQUI: "Nequi", BANCOLOMBIA: "Bancolombia", EFECTIVO: "Efectivo", BINANCE: "Binance", AHORRO: "Ahorro" };
+export const CUENTAS = { BOLD: "Bold", NEQUI: "Nequi", BANCOLOMBIA: "Bancolombia", EFECTIVO: "Efectivo", BINANCE: "Binance", AHORRO: "Ahorro" };
 const EN_USD = (c) => c === "BINANCE";
 export const CATEGORIAS = {
   GASTO: { PERSONAL: ["Comida", "Transporte", "Arriendo", "Internet", "Servicios", "Salud", "Ropa", "Familia", "Diversión", "Deuda", "Otros"],
@@ -78,17 +78,31 @@ export async function prepararExcel(env) {
     excelListo = true;
   } catch (_) { /* la tabla del Excel nace con la primera visita a la hoja */ }
 }
-const CTA_EXCEL = (m) => { const k = sinT(m || "Nequi").toUpperCase(); return k.startsWith("NEQ") ? "NEQUI" : k.startsWith("BANCO") ? "BANCOLOMBIA" : k.startsWith("EFEC") ? "EFECTIVO" : k.startsWith("BIN") ? "BINANCE" : ""; };
+const CTA_EXCEL = (m) => { const k = sinT(m || "Nequi").toUpperCase(); return k.startsWith("BOLD") ? "BOLD" : k.startsWith("NEQ") ? "NEQUI" : k.startsWith("BANCO") ? "BANCOLOMBIA" : k.startsWith("EFEC") ? "EFECTIVO" : k.startsWith("BIN") ? "BINANCE" : ""; };
 // Movimientos del Excel con la forma de fin_movs (origen EXCEL). Solo los del dueño: el Excel es del negocio.
+// Bold cobra comisión: a la cuenta Bold entra lo cobrado menos su % y su valor fijo (los pone el dueño en Cuentas).
+export async function boldCfg(env) { const b = await leerJson({ DB: env.DB }, "bold", {}); return { pct: Math.min(20, Math.max(0, num(b.pct) || 0)), fijo: Math.max(0, Math.round(num(b.fijo)) || 0) }; }
+const netoBold = (monto, b) => Math.max(0, Math.round(monto - monto * b.pct / 100 - b.fijo));
+const fechaBog = (iso) => { const t = Date.parse(iso); return isNaN(t) ? "" : new Date(t - 5 * 3600000).toISOString().slice(0, 10); };
 export async function movsExcel(env, desde = "2000-01-01") {
   if (!esDueno(env)) return [];
   await prepararExcel(env);
-  const r = [];
+  const r = [], bold = await boldCfg(env);
+  // Recargas de zonagsmserver.com pagadas con Bold: esa plata llega a la cuenta Bold.
+  try {
+    const sv = await env.DB.prepare("SELECT v FROM auto_config WHERE k = 'server_pedidos'").first();
+    for (const x of (sv ? JSON.parse(sv.v).recargas || [] : [])) {
+      const f = fechaBog(x.fecha), monto = netoBold(Number(x.cop) || 0, bold);
+      if (str(x.metodo).toUpperCase() !== "BOLD" || !monto || f < desde) continue;
+      r.push({ id: "SV-" + x.nro, fecha: f, tipo: "INGRESO", ambito: "NEGOCIO", categoria: "Recarga Server", cuenta: "BOLD", destino: null, monto,
+        nota: (str(x.cliente) + " · " + str(x.nro)).slice(0, 120), origen: "SERVER", creado: new Date(Date.parse(x.fecha)).toISOString() });
+    }
+  } catch (_) { /* sin datos del Server */ }
   try {
     const cob = (await env.DB.prepare("SELECT id, fecha, cliente, operador, detalle, origen, venta, moneda, usdt, metodo, pagado_en FROM cuentas_movimientos WHERE pagado = 'PAGADO' AND estado <> 'RECHAZADO' AND venta > 0 AND pagado_en IS NOT NULL AND COALESCE(lote, '') = '' AND fecha >= ?").bind(desde).all()).results || [];
     for (const m of cob) {
       const cuenta = CTA_EXCEL(m.metodo); if (!cuenta) continue;
-      const monto = cuenta === "BINANCE" ? (m.moneda === "USDT" ? Number(m.usdt) || 0 : 0) : Number(m.venta) || 0; if (!monto) continue;
+      const bruto = cuenta === "BINANCE" ? (m.moneda === "USDT" ? Number(m.usdt) || 0 : 0) : Number(m.venta) || 0, monto = cuenta === "BOLD" ? netoBold(bruto, bold) : bruto; if (!monto) continue;
       r.push({ id: "XL-" + m.id, fecha: m.fecha, tipo: "INGRESO", ambito: "NEGOCIO", categoria: "Cobro " + (m.origen === "NO REGISTRO" ? "No Registro" : m.origen === "E-SIM" ? "eSIM" : m.origen === "RENTA" ? "Renta" : "Servicio"),
         cuenta, destino: null, monto, nota: [m.cliente, m.operador || m.detalle].filter(Boolean).join(" · ").slice(0, 120), origen: "EXCEL", creado: m.pagado_en });
     }
@@ -105,6 +119,43 @@ export async function movsExcel(env, desde = "2000-01-01") {
   } catch (_) { /* sin tabla del Excel */ }
   return r;
 }
+// ---------------------------------------------------------------- reparto de ganancia entre socios
+// Ganancia a repartir del mes = lo vendido en las dos webs − su costo − gastos del negocio. El dueño pone el % de cada socio;
+// lo que sobra es del dueño. Los pagos a un socio son gastos «Reparto socio» con «[sN] AAAA-MM» en la nota (no cuentan como gasto).
+const G_INGRESO = ["Servicio remoto", "Servicio en local", "Venta", "Otros del negocio"];
+const G_GASTO_FUERA = ["Recarga de panel", "Reparto socio"]; // recargar un panel no es gasto: el costo ya va en cada servicio
+async function sociosLista(env) {
+  try { return ((await env.DB.prepare("SELECT socio_id, usuario FROM socios_pases p WHERE vence = (SELECT MAX(vence) FROM socios_pases q WHERE q.socio_id = p.socio_id) GROUP BY socio_id ORDER BY socio_id").all()).results || [])
+    .map((r) => ({ id: "s" + Number(r.socio_id), nombre: str(r.usuario).slice(0, 40) || "Socio " + r.socio_id })); } catch (_) { return []; }
+}
+export async function ganancias(env, mes) {
+  mes = /^\d{4}-\d{2}$/.test(str(mes)) ? str(mes) : hoyCo().slice(0, 7);
+  const base = { DB: env.DB }, q = async (sql, ...b) => { try { return (await env.DB.prepare(sql).bind(...b).all()).results || []; } catch (_) { return []; } };
+  const web = (await q("SELECT COUNT(*) n, COALESCE(SUM(venta), 0) venta, COALESCE(SUM(costo), 0) costo FROM cuentas_movimientos WHERE fecha LIKE ? AND estado <> 'RECHAZADO'", mes + "%"))[0] || { n: 0, venta: 0, costo: 0 };
+  let sv = { n: 0, venta: 0, costo: 0, tasa: 0 };
+  try {
+    const r = await env.DB.prepare("SELECT v FROM auto_config WHERE k = 'server_pedidos'").first(), d = r ? JSON.parse(r.v) : null;
+    if (d) { const l = (d.pedidos || []).filter((x) => fechaBog(x.fecha).startsWith(mes) && x.estado !== "RECHAZADO"), t = Number(d.tasa) || 0;
+      sv = { n: l.length, venta: Math.round(l.reduce((a, x) => a + (Number(x.venta) || 0), 0) * t), costo: Math.round(l.reduce((a, x) => a + (Number(x.costo) || 0), 0) * t), tasa: t }; }
+  } catch (_) { /* sin datos del Server */ }
+  const fm = await q("SELECT tipo, categoria, cuenta, monto, nota FROM fin_movs WHERE persona = 'dueno' AND anulado = 0 AND ambito = 'NEGOCIO' AND fecha LIKE ? AND cuenta <> 'BINANCE'", mes + "%");
+  const otros = fm.filter((m) => m.tipo === "INGRESO" && G_INGRESO.includes(m.categoria)).reduce((a, m) => a + Number(m.monto), 0);
+  const gastos = fm.filter((m) => m.tipo === "GASTO" && !G_GASTO_FUERA.includes(m.categoria)).reduce((a, m) => a + Number(m.monto), 0);
+  const ventas = Math.round(Number(web.venta) + sv.venta + otros), costos = Math.round(Number(web.costo) + sv.costo);
+  const ganancia = ventas - costos - Math.round(gastos), aRepartir = Math.max(0, ganancia);
+  const pct = await leerJson(base, "socios_pct", {}), pagos = {};
+  for (const m of await q("SELECT nota, monto FROM fin_movs WHERE persona = 'dueno' AND anulado = 0 AND categoria = 'Reparto socio' AND nota LIKE ?", "%] " + mes + "%")) {
+    const k = (/^\[(s\d+)\]/.exec(str(m.nota)) || [])[1]; if (k) pagos[k] = (pagos[k] || 0) + Number(m.monto);
+  }
+  const lista = await sociosLista(env);
+  for (const k of Object.keys(pct)) if (!lista.some((x) => x.id === k)) lista.push({ id: k, nombre: "Socio " + k.slice(1) });
+  const socios = lista.map((x) => { const p = Math.min(100, Math.max(0, Number(pct[x.id]) || 0)), toca = Math.round(aRepartir * p / 100), pagado = Math.round(pagos[x.id] || 0);
+    return { ...x, pct: p, toca, pagado, falta: Math.max(0, toca - pagado) }; });
+  const pctSocios = socios.reduce((a, x) => a + x.pct, 0);
+  return { mes, web: { n: web.n, venta: Math.round(web.venta), costo: Math.round(web.costo) }, server: sv, otros: Math.round(otros), gastos: Math.round(gastos),
+    ventas, costos, ganancia, socios, dueno: { pct: Math.max(0, 100 - pctSocios), toca: Math.round(aRepartir * Math.max(0, 100 - pctSocios) / 100) } };
+}
+
 // La persona viaja en el mismo env (una copia con __per y __pre): así cada función guarda y lee solo lo de esa persona.
 export function comoPersona(env, socio) {
   if (!socio) return env;
@@ -199,7 +250,7 @@ const CAT_REGLAS = [
   [/\b(mama|papa|hijo|hija|familia|esposa|novia|hermano|regalo)\b/, "Familia"],
   [/\b(cine|salida|rumba|cerveza|trago|netflix|spotify|juego|paseo)\b/, "Diversión"],
 ];
-const CUENTA_REGLAS = [[/\bnequi\b/, "NEQUI"], [/\b(bancolombia|banco|transferencia|consignacion)\b/, "BANCOLOMBIA"], [/\b(efectivo|cash|billete|en mano|plata en mano)\b/, "EFECTIVO"], [/\b(binance|usdt|cripto)\b/, "BINANCE"], [/\b(ahorro|alcancia)\b/, "AHORRO"]];
+const CUENTA_REGLAS = [[/\bbold\b/, "BOLD"], [/\bnequi\b/, "NEQUI"], [/\b(bancolombia|banco|transferencia|consignacion)\b/, "BANCOLOMBIA"], [/\b(efectivo|cash|billete|en mano|plata en mano)\b/, "EFECTIVO"], [/\b(binance|usdt|cripto)\b/, "BINANCE"], [/\b(ahorro|alcancia)\b/, "AHORRO"]];
 
 function montoDe(t) {
   // 1,2 millones · 1.5m · 40 mil · 40k · 850.000 · 4 usd · 15
@@ -511,7 +562,7 @@ async function tg(env, metodo, cuerpo, token) {
   const r = await fetch(TG_API + "/bot" + token + "/" + metodo, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
   return r.json().catch(() => null);
 }
-const BOTONES_CUENTA = (pre) => ({ inline_keyboard: [[{ text: "Nequi", callback_data: pre + "NEQUI" }, { text: "Bancolombia", callback_data: pre + "BANCOLOMBIA" }], [{ text: "Efectivo", callback_data: pre + "EFECTIVO" }, { text: "Binance", callback_data: pre + "BINANCE" }], [{ text: "Cancelar", callback_data: "x" }]] });
+const BOTONES_CUENTA = (pre) => ({ inline_keyboard: [[{ text: "Bold (negocio)", callback_data: pre + "BOLD" }], [{ text: "Nequi", callback_data: pre + "NEQUI" }, { text: "Bancolombia", callback_data: pre + "BANCOLOMBIA" }], [{ text: "Efectivo", callback_data: pre + "EFECTIVO" }, { text: "Binance", callback_data: pre + "BINANCE" }], [{ text: "Cancelar", callback_data: "x" }]] });
 // Telegram deja máximo 64 letras por botón: se manda el primero y se deshace todo lo que se anotó junto con él.
 const BOTON_DESHACER = (ids) => ({ inline_keyboard: [[{ text: "Deshacer", callback_data: "u:" + ids[0] }]] });
 const AYUDA = "Escríbeme como hablas y lo anoto en tus cuentas:\n• gasolina 40 mil nequi\n• almuerzo 15 efectivo\n• me pagaron un remoto 60 mil nequi\n• cuota del carro 850 bancolombia\n• ahorré 100 mil de nequi\n• recargué heart 50 usd\n\nTambién puedes:\n• mandarme la foto de un recibo o pantallazo de Nequi\n• mandarme una nota de voz\n• preguntarme: «¿cómo voy este mes?», «¿cuánto puedo gastar?»\n• enseñarme: «regla: la gasolina siempre es de Nequi»\n\nPalabras: «saldo» (resumen), «deshacer» (borra lo último), «reglas», «ayuda».";
@@ -704,7 +755,7 @@ async function consejoCorto(env, pedido, presupuesto) {
 }
 export async function textoResumenDia(env, conConsejo) {
   const cfg = await config(env), sal = await saldos(env), est = await estadoMes(env, cfg, sal);
-  const pesos = ["NEQUI", "BANCOLOMBIA", "EFECTIVO"].reduce((n, c) => n + sal[c].monto, 0);
+  const pesos = ["BOLD", "NEQUI", "BANCOLOMBIA", "EFECTIVO"].reduce((n, c) => n + sal[c].monto, 0);
   const l = ["Buenos días. Así amaneces:", "Plata en cuentas: " + fmtMonto(pesos) + (sal.BINANCE.monto ? " + " + fmtMonto(sal.BINANCE.monto, "BINANCE") : "")];
   const pronto = [...est.fijos.filter((f) => f.falta > 0).map((f) => ({ n: f.nombre, v: f.falta, d: f.dias })), ...est.deudas.filter((d) => d.falta_mes > 0).map((d) => ({ n: "Cuota " + d.nombre, v: d.falta_mes, d: d.dias }))]
     .filter((x) => x.d != null && x.d <= 3).sort((a, b) => a.d - b.d);
@@ -922,6 +973,38 @@ export async function rutaFinanzas(request, env, url, h) {
   if (p === "/fin/reparto" && request.method === "POST") {
     const cfg = await config(env), sal = await saldos(env), est = await estadoMes(env, cfg, sal);
     return json({ success: true, ...repartir(num(data.monto), est, await cajaServer(env), !!data.negocio) });
+  }
+  // Reparto de ganancia entre socios. El socio solo ve su línea; el dueño ve todo y cambia los % y anota los pagos.
+  if (p === "/fin/ganancias" && request.method === "POST") {
+    const g = await ganancias(env, data.mes);
+    if (socio) { const yo = g.socios.find((x) => x.id === env.__per) || { pct: 0, toca: 0, pagado: 0, falta: 0 };
+      return json({ success: true, mes: g.mes, ganancia: g.ganancia, ventas: g.ventas, yo: { pct: yo.pct, toca: yo.toca, pagado: yo.pagado, falta: yo.falta } }); }
+    return json({ success: true, ...g, bold: await boldCfg(env) });
+  }
+  if (p === "/fin/ganancias/pct" && request.method === "POST") {
+    if (socio) return json({ success: false, error: "Solo el dueño cambia los porcentajes." }, 403);
+    const k = str(data.socio), v = Math.round(num(data.pct) * 10) / 10;
+    if (!/^s\d+$/.test(k) || !(v >= 0 && v <= 100)) return json({ success: false, error: "Escribe un porcentaje de 0 a 100." }, 400);
+    const pct = await leerJson(env, "socios_pct", {}); pct[k] = v;
+    if (Object.values(pct).reduce((a, x) => a + Number(x), 0) > 100) return json({ success: false, error: "Entre los socios no pueden pasar del 100 %." }, 400);
+    await poner(env, "socios_pct", pct);
+    return json({ success: true });
+  }
+  if (p === "/fin/ganancias/pagar" && request.method === "POST") {
+    if (socio) return json({ success: false, error: "Solo el dueño anota los pagos." }, 403);
+    const k = str(data.socio), mes = str(data.mes);
+    if (!/^s\d+$/.test(k) || !/^\d{4}-\d{2}$/.test(mes)) return json({ success: false, error: "Falta el socio o el mes." }, 400);
+    const nom = ((await sociosLista(env)).find((x) => x.id === k) || { nombre: "Socio " + k.slice(1) }).nombre;
+    try { await guardarMovs(env, [{ tipo: "GASTO", ambito: "NEGOCIO", categoria: "Reparto socio", cuenta: data.cuenta, monto: num(data.monto), nota: "[" + k + "] " + mes + " · " + nom }], "WEB"); }
+    catch (e) { return json({ success: false, error: e.message }, 400); }
+    return json({ success: true });
+  }
+  if (p === "/fin/bold" && request.method === "POST") {
+    if (socio) return json({ success: false, error: "Solo el dueño." }, 403);
+    const pct = num(data.pct), fijo = num(data.fijo);
+    if (!(pct >= 0 && pct <= 20) || !(fijo >= 0 && fijo <= 50000)) return json({ success: false, error: "Revisa la comisión: % de 0 a 20 y fijo de 0 a 50.000." }, 400);
+    await poner(env, "bold", { pct: Math.round(pct * 100) / 100, fijo: Math.round(fijo) });
+    return json({ success: true });
   }
   if (p === "/fin/telegram" && request.method === "POST") {
     const token = str(data.token);

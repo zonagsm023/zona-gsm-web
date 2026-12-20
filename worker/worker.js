@@ -411,7 +411,7 @@ async function verVisitas(env) {
 //   ABONO: pedido pagado que se rechazó · USO: se gastó en un pedido · DEVOLUCION: dinero que se le manda al cliente · AJUSTE: lo cambió el dueño.
 let saldoListo = false;
 // Cuadre de la página de cuentas: el último saldo que el dueño vio en cada cuenta (BINANCE en USD, las demás en pesos).
-const CUENTAS_CUADRE = ["NEQUI", "BANCOLOMBIA", "EFECTIVO", "BINANCE"];
+const CUENTAS_CUADRE = ["BOLD", "NEQUI", "BANCOLOMBIA", "EFECTIVO", "BINANCE"];
 async function prepararCuadre(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS cuentas_saldos (cuenta TEXT PRIMARY KEY, monto REAL NOT NULL, t TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS cuentas_gastos (id TEXT PRIMARY KEY, fecha TEXT NOT NULL, descripcion TEXT NOT NULL, monto REAL NOT NULL, creado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP)").run();
@@ -1347,6 +1347,8 @@ async function atender(request, env, ctx, interno) {
         "CTA-" + nro, pref + ":" + nro, sv.origen, hoy(), o.nombre || "Sin nombre", o.celular || "",
         sv.op(o), sv.det(o), num(o.precio)).run();
       await env.DB.prepare("UPDATE cuentas_movimientos SET pagado = 'PAGADO' WHERE external_key = ?").bind(pref + ":" + nro).run();
+      // Pagado con Bold: en Cuentas esa plata entra a la cuenta Bold (si nadie puso otro método).
+      try { await env.DB.prepare("UPDATE cuentas_movimientos SET metodo = 'Bold' WHERE external_key = ? AND COALESCE(metodo, '') = ''").bind(pref + ":" + nro).run(); } catch (_) { /* tabla vieja sin método */ }
 
       const entrega = pref === "ESIM" && !rechazada ? await entregarEsimAuto(nro) : null;
       if (entrega && entrega.entregada) revisarVipDeOrden(sv, nro);
