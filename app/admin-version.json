@@ -1,7 +1,7 @@
 {
-  "version": "1.12.0",
-  "notas": "Arriba de Pedidos: pon el recargo de Bold (%) que se suma cuando el cliente paga en línea. Lista de clientes compacta con filtros y fotos",
-  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/admin-v1.12.0/zg-admin.apk",
-  "bytes": 57909237,
-  "fecha": "2026-12-21T16:24:41Z"
+  "version": "1.13.0",
+  "notas": "Membresía CEO: en Clientes puedes hacer CEO a un cliente (paga el costo del proveedor) y en Pedidos poner el recargo «👑 Bold CEO»",
+  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/admin-v1.13.0/zg-admin.apk",
+  "bytes": 57909369,
+  "fecha": "2026-12-21T17:44:31Z"
 }
