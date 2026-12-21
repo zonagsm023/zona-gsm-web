@@ -1,7 +1,7 @@
 {
-  "version": "1.10.0",
-  "notas": "En Resumen ahora ves qué pidió cada cliente, lo que devuelves al proveedor y tu ganancia",
-  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/admin-v1.10.0/zg-admin.apk",
-  "bytes": 57565117,
-  "fecha": "2026-12-20T21:27:48Z"
+  "version": "1.11.0",
+  "notas": "Nuevo en Ajustes: agrega, quita y cambia las formas de pago con su logo y su QR",
+  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/admin-v1.11.0/zg-admin.apk",
+  "bytes": 57745417,
+  "fecha": "2026-12-21T02:16:28Z"
 }
