@@ -1,7 +1,7 @@
 {
-  "version": "1.13.0",
-  "notas": "Membresía CEO: en Clientes puedes hacer CEO a un cliente (paga el costo del proveedor) y en Pedidos poner el recargo «👑 Bold CEO»",
-  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/admin-v1.13.0/zg-admin.apk",
-  "bytes": 57909369,
-  "fecha": "2026-12-21T17:44:31Z"
+  "version": "1.13.1",
+  "notas": "En los pedidos de «Convertir chip a eSIM» ves los datos del titular y los copias desde el menú del pedido",
+  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/admin-v1.13.1/zg-admin.apk",
+  "bytes": 57909365,
+  "fecha": "2026-12-21T18:17:39Z"
 }
