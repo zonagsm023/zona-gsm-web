@@ -364,6 +364,14 @@ async function prepararMetodos(env) {
   metodosListo = true;
 }
 const IMG_PAGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+// Foto de perfil del cliente: se guarda aparte y se sirve con una clave al azar (no por el celular).
+let fotosListo = false;
+async function prepararFotos(env) {
+  if (fotosListo) return;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS fotos_cliente (celular TEXT PRIMARY KEY, k TEXT UNIQUE NOT NULL, img TEXT NOT NULL, actualizado TEXT)").run();
+  fotosListo = true;
+}
+const urlFoto = (base, k) => k ? base + "?action=foto&k=" + k : "";
 function urlImgPago(base, m, k) {
   const v = m[k];
   if (!v) return "";
@@ -1189,6 +1197,12 @@ async function atender(request, env, ctx, interno) {
       } catch (_) {}
     }
     const modoBC = boldEncendido ? modoB : "";
+    // Recargo manual de Bold (% que el dueño pone en el admin). Se suma solo al cobro en línea con Bold.
+    let boldRecargo = 0;
+    if (modoB) {
+      try { const r = await env.DB.prepare("SELECT v FROM auto_config WHERE k = 'bold_recargo'").first(); boldRecargo = Math.min(20, Math.max(0, num(r && r.v) || 0)); } catch (_) {}
+    }
+    const conRecargo = (v) => Math.round(v * (1 + boldRecargo / 100));
     const modo = modoBC;
     const enLista = (v, cli) => String(v || "").split(",").map(s => s.replace(/\D/g, "")).filter(Boolean).includes(str(cli.celular).replace(/\D/g, ""));
     // ¿Puede pagar en línea con Bold?
@@ -1248,8 +1262,11 @@ async function atender(request, env, ctx, interno) {
       if (!esVipCli(cli) && await revisarVip(cli.celular)) cli.is_vip = 1;
       return {
         nombre: cli.nombre || "", is_vip: esVipCli(cli) ? 1 : 0,
-        servicios: await contarServicios(cli.celular), vip_meta: VIP_META,
+        servicios: await contarServicios(cli.celular), vip_meta: VIP_META, foto: await fotoDe(cli.celular),
       };
+    }
+    async function fotoDe(cel) {
+      try { await prepararFotos(env); const f = await env.DB.prepare("SELECT k FROM fotos_cliente WHERE celular = ?").bind(str(cel)).first(); return urlFoto(url.origin + url.pathname, f && f.k); } catch (_) { return ""; }
     }
     // Revisa el VIP del dueño de un pedido sin hacer esperar a nadie.
     function revisarVipDeOrden(sv, nro) {
@@ -1553,10 +1570,10 @@ async function atender(request, env, ctx, interno) {
           : pref === "ESIM" ? "E-SIM " + opEsim(data.operador) + " x" + cantidad
           : "Renta " + str(data.tool) + " x" + cantidad) + " · " + numeroOrden;
         try {
-          const l = await crearLinkBold(numeroOrden, precio - usar, desc, str(data.volver));
+          const l = await crearLinkBold(numeroOrden, conRecargo(precio - usar), desc, str(data.volver));
           await env.DB.prepare("UPDATE " + sv.table + " SET bold_estado = 'PENDIENTE', bold_link = ?, bold_url = ? WHERE numero_orden = ?")
             .bind(l.link, l.url, numeroOrden).run();
-          return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip, descuento, saldo_usado: usar, pago_url: l.url });
+          return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip, descuento, saldo_usado: usar, pago_url: l.url, bold_recargo: boldRecargo, bold_total: conRecargo(precio - usar) });
         } catch (e) {
           console.error("Pago en línea:", e && e.message);
           await env.DB.prepare("DELETE FROM " + sv.table + " WHERE numero_orden = ?").bind(numeroOrden).run();
@@ -1889,6 +1906,13 @@ async function atender(request, env, ctx, interno) {
           const base = url.origin + url.pathname;
           return json({ success: true, metodos: (await filas("SELECT id, nombre, dato, titular, nota, color, logo, qr, activo, orden, actualizado FROM metodos_pago WHERE activo = 1 ORDER BY orden, id")).map(m => metodoPublico(base, m)) });
         }
+        if (action === "foto") {
+          await prepararFotos(env);
+          const f = await env.DB.prepare("SELECT img FROM fotos_cliente WHERE k = ?").bind(str(url.searchParams.get("k")).slice(0, 40)).first();
+          const x = f && /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(f.img || "");
+          if (!x) return new Response("No encontrada", { status: 404, headers: cors });
+          return new Response(Uint8Array.from(atob(x[2]), c => c.charCodeAt(0)), { headers: { ...cors, "Content-Type": x[1], "Cache-Control": "public, max-age=31536000, immutable" } });
+        }
         if (action === "metodo_img") {
           await prepararMetodos(env);
           const k = url.searchParams.get("k") === "logo" ? "logo" : "qr", m = await env.DB.prepare("SELECT " + k + " AS v FROM metodos_pago WHERE id = ?").bind(Number(url.searchParams.get("id")) || 0).first();
@@ -1903,9 +1927,9 @@ async function atender(request, env, ctx, interno) {
             const cli = await clienteValido(pin, celular);
             if (!cli) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
             const cuenta = await cuentaCliente(cli);
-            return json({ success: true, modo: modo || "apagado", ...opcionesPago(cli), cliente: cuenta, saldo: await saldoDe(cli.celular) });
+            return json({ success: true, modo: modo || "apagado", ...opcionesPago(cli), bold_recargo: boldRecargo, cliente: cuenta, saldo: await saldoDe(cli.celular) });
           }
-          return json({ success: true, bold: boldPermitido(cel ? { celular: cel } : null), modo: modo || "apagado" });
+          return json({ success: true, bold: boldPermitido(cel ? { celular: cel } : null), bold_recargo: boldRecargo, modo: modo || "apagado" });
         }
 
         // Saldo a favor del cliente, sus movimientos y sus devoluciones
@@ -1954,7 +1978,7 @@ async function atender(request, env, ctx, interno) {
         // Pedidos que aún esperan el pago de Bold (o lo abandonaron) no se muestran al admin.
         const SIN_BOLD_PENDIENTE = " WHERE COALESCE(bold_estado, '') NOT IN ('PENDIENTE', 'RECHAZADO') ORDER BY id DESC";
         if (["get_orders", "get_esim_orders", "get_rental_orders"].includes(action)) { await prepararBold(env); enSegundoPlano(conciliarPendientes()); }
-        if (action === "get_bold") return json({ success: true, encendido: !!modoBC, disponible: !!modoB, modo: modoB || "apagado" });
+        if (action === "get_bold") return json({ success: true, encendido: !!modoBC, disponible: !!modoB, modo: modoB || "apagado", recargo: boldRecargo });
         if (action === "get_auto") {
           await prepararAuto(env);
           const cfg = Object.fromEntries(((await env.DB.prepare("SELECT k, v FROM auto_config").all()).results || []).map(x => [x.k, x.v]));
@@ -2046,7 +2070,11 @@ async function atender(request, env, ctx, interno) {
               " WHERE LOWER(COALESCE(pago, '')) = 'pagado' AND UPPER(COALESCE(estado, '')) IN ('EXITOSO', 'COMPLETADO', 'ENTREGADO') GROUP BY celular").all();
             for (const r of results || []) cuenta[r.celular] = (cuenta[r.celular] || 0) + r.n;
           }
+          await prepararFotos(env);
+          const fotos = {}, base = url.origin + url.pathname;
+          for (const f of await filas("SELECT celular, k FROM fotos_cliente")) fotos[f.celular] = urlFoto(base, f.k);
           for (const c of clientes) {
+            c.foto = fotos[c.celular] || "";
             c.servicios = cuenta[c.celular] || 0;
             c.pago_despues = Number(c.pago_despues) === 1 ? 1 : 0;
             c.vip_bloqueado = Number(c.vip_bloqueado) === 1 ? 1 : 0;
@@ -2158,6 +2186,25 @@ async function atender(request, env, ctx, interno) {
             enSegundoPlano(avisoTelegram("💸 *Piden una devolución*\n*Cliente:* " + str(c.nombre).replace(/[*_`\[\]]/g, " ") + "\n*Cel:* " + c.celular + "\n*Valor:* $" + monto.toLocaleString("es-CO") + "\nLa cuenta está en el Admin, pestaña Saldos."));
           }
           return json({ success: true, ...await verSaldo(c.celular) });
+        }
+
+        // Foto de perfil del cliente (la sube él mismo con su PIN). quitar = la borra.
+        if (action === "foto_guardar") {
+          if (limitado("foto:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos. Espera unos minutos." }, 429);
+          const c = await clienteValido(data.pin, data.celular);
+          if (!c) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
+          await prepararFotos(env);
+          if (data.quitar) {
+            await env.DB.prepare("DELETE FROM fotos_cliente WHERE celular = ?").bind(c.celular).run();
+            return json({ success: true, foto: "" });
+          }
+          const img = str(data.img);
+          if (!IMG_PAGO.test(img)) return json({ success: false, error: "La foto debe ser PNG, JPG o WEBP." }, 400);
+          if (img.length > 200000) return json({ success: false, error: "La foto es muy pesada." }, 400);
+          const k = crypto.randomUUID().replace(/-/g, "");
+          await env.DB.prepare("INSERT INTO fotos_cliente (celular, k, img, actualizado) VALUES (?, ?, ?, ?) ON CONFLICT(celular) DO UPDATE SET k = excluded.k, img = excluded.img, actualizado = excluded.actualizado")
+            .bind(c.celular, k, img, new Date().toISOString()).run();
+          return json({ success: true, foto: urlFoto(url.origin + url.pathname, k) });
         }
 
         // La app guarda aquí su "dirección" de notificaciones (token de Firebase)
@@ -2295,6 +2342,15 @@ async function atender(request, env, ctx, interno) {
           else if (data.online) await env.DB.prepare("DELETE FROM auto_config WHERE k = ?").bind(k).run();
           else await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES (?, '1')").bind(k).run();
           return json({ success: true });
+        }
+        // Recargo manual de Bold: % que se suma al cobro en línea (0 = sin recargo, máximo 20).
+        if (action === "bold_recargo") {
+          const pct = Math.round(num(String(data.pct ?? "").replace(",", ".")) * 100) / 100;
+          if (!(pct >= 0 && pct <= 20)) return json({ success: false, error: "El recargo va de 0 a 20 %." }, 400);
+          await prepararAuto(env);
+          await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES ('bold_recargo', ?)").bind(String(pct)).run();
+          enSegundoPlano(avisoTelegram(pct > 0 ? "💳 *Recargo de Bold:* " + String(pct).replace(".", ",") + " % sobre el precio al pagar en línea." : "💳 *Recargo de Bold quitado:* se cobra el precio normal."));
+          return json({ success: true, recargo: pct });
         }
         if (action === "bold_activo") {
           if (!modoB) return json({ success: false, error: "Bold no tiene llaves en Cloudflare." }, 400);

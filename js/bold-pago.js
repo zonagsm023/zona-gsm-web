@@ -25,10 +25,10 @@
   var info = null, infoCel = "", ultimoO = null;
 
   function normalizar(d, conPin) {
-    var bold = !!(d && d.bold);
-    if (!conPin || !d || !("ahora" in d)) return { bold: bold, ahora: bold ? 0 : null, despues: bold ? null : 0, cliente: null, saldo: 0 };
+    var bold = !!(d && d.bold), rec = Number(d && d.bold_recargo) || 0;
+    if (!conPin || !d || !("ahora" in d)) return { bold: bold, ahora: bold ? 0 : null, despues: bold ? null : 0, cliente: null, saldo: 0, recargo: rec };
     var n = function (v) { return v === null || v === undefined ? null : Number(v) || 0; };
-    return { bold: bold, ahora: n(d.ahora), despues: n(d.despues), cliente: d.cliente || null, saldo: Number(d.saldo) || 0 };
+    return { bold: bold, ahora: n(d.ahora), despues: n(d.despues), cliente: d.cliente || null, saldo: Number(d.saldo) || 0, recargo: rec };
   }
 
   function opciones(celular) {
@@ -188,7 +188,9 @@
     var s = pintarSaldo(o);
     if (o.form.dataset.zgbActivo !== "1") return;
     var t = precioCon(o, info && info.ahora);
-    o.submitBtn.textContent = s.todo ? "✓ Pagar con mi saldo " + cop(t) : t > 0 ? "🔒 Pagar ahora " + cop(s.resto) : "🔒 Pagar ahora";
+    // Recargo de Bold que pone el dueño: el cliente ve el total que le va a cobrar Bold.
+    var rec = info && info.recargo || 0, cobro = rec ? Math.round(s.resto * (1 + rec / 100)) : s.resto;
+    o.submitBtn.textContent = s.todo ? "✓ Pagar con mi saldo " + cop(t) : t > 0 ? "🔒 Pagar ahora " + cop(cobro) + (rec ? " (incluye " + String(rec).replace(".", ",") + " % Bold)" : "") : "🔒 Pagar ahora";
     var otro = o.form.querySelector(".zgb-despues");
     if (otro && info && info.despues !== null && info.despues !== undefined) otro.style.display = s.todo ? "none" : "";
     if (otro && info && info.despues !== null && info.despues !== undefined) {

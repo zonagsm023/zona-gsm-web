@@ -188,6 +188,10 @@
     .bold-barra { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #fff; border: 2px solid #e2e8f0; border-radius: 14px; padding: 10px 14px; margin: 0 0 12px; }
   .bold-barra.on { border-color: #16a34a; } .bold-estado { font-weight: 800; padding: 5px 12px; border-radius: 10px; background: #f1f5f9; color: #334155; }
   .bold-barra.on .bold-estado { background: #dcfce7; color: #166534; } .bold-texto { color: #475569; font-size: 14px; flex: 1; min-width: 200px; }
+  .cli-nombre { display: inline-flex; align-items: center; gap: 8px; }
+  .cli-av { width: 32px; height: 32px; border-radius: 50%; flex: none; display: inline-grid; place-items: center; color: #fff; font-weight: 800; font-size: 12px; object-fit: cover; }
+  .bold-recargo { border: 2px solid #cbd5e1; border-radius: 10px; padding: 7px 12px; font-weight: 700; cursor: pointer; background: #fff; color: #334155; }
+  .bold-recargo.con { border-color: #2563eb; color: #1d4ed8; background: #eff6ff; } body.socio .bold-recargo { display: none; }
   .bold-boton { border: 0; border-radius: 10px; padding: 9px 16px; font-weight: 800; cursor: pointer; background: #16a34a; color: #fff; }
   .bold-barra.on .bold-boton { background: #fff; color: #b91c1c; border: 1.5px solid #b91c1c; }
     /* Gestor de APIs */
@@ -277,6 +281,7 @@
     <div id="boldBarra" class="bold-barra" hidden>
       <span id="boldEstado" class="bold-estado">Bold: …</span>
       <span id="boldTexto" class="bold-texto"></span>
+      <button type="button" id="boldRecargo" class="bold-recargo" onclick="cambiarRecargo()" title="Porcentaje que se suma al precio cuando el cliente paga con Bold">Recargo Bold: 0 %</button>
       <button type="button" id="boldBoton" class="bold-boton" onclick="cambiarBold()">…</button>
     </div>
     <div id="autoBarra" class="auto-barra" hidden></div>
@@ -919,6 +924,20 @@
         ? 'Los clientes pagan con Bold y el pedido sale solo.'
         : 'Los clientes pagan con comprobante y tú apruebas cada pedido.';
       document.getElementById('boldBoton').textContent = boldEncendido ? 'Apagar Bold' : 'Encender Bold';
+      boldRecargo = Number(d.recargo) || 0;
+      const rb = document.getElementById('boldRecargo');
+      rb.textContent = 'Recargo Bold: ' + String(boldRecargo).replace('.', ',') + ' %';
+      rb.classList.toggle('con', boldRecargo > 0);
+    }
+    // Recargo manual de Bold: % que se suma al precio solo cuando el cliente paga en línea con Bold.
+    let boldRecargo = 0;
+    async function cambiarRecargo() {
+      const v = prompt('Recargo de Bold en % (se suma al precio cuando el cliente paga con Bold).\nEjemplo: 3,5 · Pon 0 para quitarlo.', String(boldRecargo).replace('.', ','));
+      if (v === null) return;
+      const pct = Number(String(v).replace(',', '.').replace(/[^\d.]/g, ''));
+      if (!(pct >= 0 && pct <= 20) || String(v).trim() === '') { alert('Escribe un número de 0 a 20.'); return; }
+      try { const r = await adminPost({ action: 'bold_recargo', pct }); if (!r.success) throw new Error(r.error || 'error'); await cargarBold(); }
+      catch (e) { alert('No se pudo guardar: ' + (e.message || e)); }
     }
     async function cargarBold() {
       try { pintarBold(await adminGet('get_bold')); } catch (_) {}
@@ -1817,6 +1836,13 @@
     // ... (modales deliverEsim / deliverRent, cambiarPago, eliminar*, cargar* se mantienen igual) ...
 
     // === VIP: render de clientes con botón VIP ===
+    // Foto del cliente (la sube él en su perfil) o sus iniciales en un círculo de color.
+    function avatarCli(c) {
+      const colores = ['#7c3aed', '#0891b2', '#ea580c', '#16a34a', '#db2777', '#2563eb', '#ca8a04', '#475569'];
+      const ini = String(c.nombre || '?').trim().split(/\s+/).slice(0, 2).map(x => x[0] || '').join('').toUpperCase();
+      const col = colores[[...String(c.celular || '')].reduce((a, ch) => a + ch.charCodeAt(0), 0) % colores.length];
+      return /^https:\/\//.test(c.foto || '') ? `<img class="cli-av" src="${esc(c.foto)}" alt="" loading="lazy">` : `<span class="cli-av" style="background:${col}">${esc(ini)}</span>`;
+    }
     function renderClientes(lista) {
       const tbody = document.getElementById('tablaClientes');
       tbody.innerHTML = '';
@@ -1831,7 +1857,7 @@
         const vipLabel = isVip ? '⭐ VIP' : '☆ Hacer VIP';
         tr.innerHTML = `
           <td>${esc(c.id)}</td>
-          <td><strong>${esc(c.nombre || 'Sin nombre')}</strong></td>
+          <td><span class="cli-nombre">${avatarCli(c)}<strong>${esc(c.nombre || 'Sin nombre')}</strong></span></td>
           <td>${esc(c.celular)}</td>
           <td style="font-family: monospace; font-size: 14px; font-weight: bold;">${esc(c.pin)}</td>
           <td><button type="button" class="${vipBtnClass}" data-id="${esc(c.id)}" data-vip="${isVip ? 0 : 1}" onclick="toggleVip(this.dataset.id, Number(this.dataset.vip))">${vipLabel}</button>
