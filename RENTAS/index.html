@@ -503,7 +503,7 @@
 
   <script src="https://zonagsm.site/js/medir.js?v=2"></script>
   <script src="https://zonagsm.site/js/visita.js?v=1" defer></script>
-  <script src="https://zonagsm.site/js/bold-pago.js?v=3.6"></script>
+  <script src="https://zonagsm.site/js/bold-pago.js?v=3.7"></script>
   <script src="https://zonagsm.site/js/metodos-pago.js?v=1" defer></script>
   <script src="https://zonagsm.site/js/foto-perfil.js?v=1" defer></script>
   <script>
@@ -600,7 +600,9 @@
     function rentaListaCop(finalUsd) {
       return Math.round((finalUsd * currentUsdToCop) / 100) * 100;
     }
-    function calcToolPriceCop(finalUsd, pct) {
+    function calcToolPriceCop(finalUsd, pct, nombre) {
+      const c = window.ZGBold && ZGBold.ceo ? ZGBold.ceo('RENT', nombre || (currentRentTool && currentRentTool.name)) : 0;
+      if (c) return c;
       const cop = rentaListaCop(finalUsd);
       return window.ZGBold && ZGBold.descontar ? ZGBold.descontar(cop, pct) : cop;
     }
@@ -698,11 +700,11 @@
         }
 
         const finalUsd = calcFinalUsd(t.baseUsd);
-        const finalCop = calcToolPriceCop(finalUsd);
-        const conDesc = finalCop < rentaListaCop(finalUsd);
+        const finalCop = calcToolPriceCop(finalUsd, undefined, t.name);
+        const conDesc = finalCop < rentaListaCop(finalUsd), esCeo = !!(window.ZGBold && ZGBold.esCeo && ZGBold.esCeo());
         const usdLabel = formatUsd(finalUsd);
         const copLabel = conDesc
-          ? `<span style="text-decoration:line-through;color:#94a3b8;font-weight:600;">${formatCop(rentaListaCop(finalUsd))}</span> <span style="color:#059669;">${formatCop(finalCop)} ⭐</span>`
+          ? `<span style="text-decoration:line-through;color:#94a3b8;font-weight:600;">${formatCop(rentaListaCop(finalUsd))}</span> <span style="color:${esCeo ? '#7c3aed' : '#059669'};">${formatCop(finalCop)} ${esCeo ? '👑 CEO' : '⭐'}</span>`
           : formatCop(finalCop);
         return `
           <div class="card clickable-rent" onclick="openRentBoxById('${t.id}')">
@@ -725,7 +727,7 @@
       const tool = TOOLS_CATALOG.find(item => item.id === toolId && item.online);
       if (!tool) return;
       const finalUsd = calcFinalUsd(tool.baseUsd);
-      const finalCop = calcToolPriceCop(finalUsd);
+      const finalCop = calcToolPriceCop(finalUsd, undefined, tool.name);
 
       currentRentTool = tool;
       currentRentUnitUsd = finalUsd;
@@ -777,7 +779,9 @@
       const totalUsd = currentRentUnitUsd * qty;
       const pill = document.getElementById("rentModalPrice");
       const pct = window.ZGBold && ZGBold.pct ? ZGBold.pct() : 0;
-      if (pct > 0) {
+      if (window.ZGBold && ZGBold.esCeo && ZGBold.esCeo()) {
+        pill.textContent = "Total 👑 CEO: " + formatCop(totalCop);
+      } else if (pct > 0) {
         pill.innerHTML = `Total ⭐: <strong>${formatCop(totalCop)}</strong> (${formatUsd(totalUsd)}) <span style="font-size:10px;color:#b45309;">-${pct}%</span>`;
       } else {
         pill.textContent = "Total: " + formatCop(totalCop) + " (" + formatUsd(totalUsd) + ")";

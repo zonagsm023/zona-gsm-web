@@ -192,6 +192,9 @@
   .cli-av { width: 32px; height: 32px; border-radius: 50%; flex: none; display: inline-grid; place-items: center; color: #fff; font-weight: 800; font-size: 12px; object-fit: cover; }
   .bold-recargo { border: 2px solid #cbd5e1; border-radius: 10px; padding: 7px 12px; font-weight: 700; cursor: pointer; background: #fff; color: #334155; }
   .bold-recargo.con { border-color: #2563eb; color: #1d4ed8; background: #eff6ff; } body.socio .bold-recargo { display: none; }
+  .chip-ceo { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; color: #fff; background: linear-gradient(90deg, #7c3aed, #c026d3); vertical-align: middle; }
+  .btn-ceo { background: #f5f3ff; color: #6d28d9; border: 1px solid #ddd6fe; } .btn-ceo.is-ceo { background: linear-gradient(90deg, #7c3aed, #c026d3); color: #fff; border-color: transparent; }
+  body.socio .btn-ceo { display: none; }
   .bold-boton { border: 0; border-radius: 10px; padding: 9px 16px; font-weight: 800; cursor: pointer; background: #16a34a; color: #fff; }
   .bold-barra.on .bold-boton { background: #fff; color: #b91c1c; border: 1.5px solid #b91c1c; }
     /* Gestor de APIs */
@@ -282,6 +285,7 @@
       <span id="boldEstado" class="bold-estado">Bold: …</span>
       <span id="boldTexto" class="bold-texto"></span>
       <button type="button" id="boldRecargo" class="bold-recargo" onclick="cambiarRecargo()" title="Porcentaje que se suma al precio cuando el cliente paga con Bold">Recargo Bold: 0 %</button>
+      <button type="button" id="boldRecargoCeo" class="bold-recargo" onclick="cambiarRecargoCeo()" title="Lo que se suma a los clientes CEO al pagar con Bold (su precio no deja ganancia)">Bold CEO: 0 %</button>
       <button type="button" id="boldBoton" class="bold-boton" onclick="cambiarBold()">…</button>
     </div>
     <div id="autoBarra" class="auto-barra" hidden></div>
@@ -928,6 +932,20 @@
       const rb = document.getElementById('boldRecargo');
       rb.textContent = 'Recargo Bold: ' + String(boldRecargo).replace('.', ',') + ' %';
       rb.classList.toggle('con', boldRecargo > 0);
+      boldRecargoCeo = Number(d.recargo_ceo) || 0;
+      const rc = document.getElementById('boldRecargoCeo');
+      rc.textContent = '👑 Bold CEO: ' + String(boldRecargoCeo).replace('.', ',') + ' %';
+      rc.classList.toggle('con', boldRecargoCeo > 0);
+    }
+    // Clientes CEO: lo que cobra Bold se les suma siempre (su precio es el del proveedor, sin ganancia).
+    let boldRecargoCeo = 0;
+    async function cambiarRecargoCeo() {
+      const v = prompt('Recargo de Bold para clientes CEO en % (lo que te cobra Bold, para no perder en sus pedidos).\nEjemplo: 3,5', String(boldRecargoCeo).replace('.', ','));
+      if (v === null) return;
+      const pct = Number(String(v).replace(',', '.').replace(/[^\d.]/g, ''));
+      if (!(pct >= 0 && pct <= 20) || String(v).trim() === '') { alert('Escribe un número de 0 a 20.'); return; }
+      try { const r = await adminPost({ action: 'bold_recargo_ceo', pct }); if (!r.success) throw new Error(r.error || 'error'); await cargarBold(); }
+      catch (e) { alert('No se pudo guardar: ' + (e.message || e)); }
     }
     // Recargo manual de Bold: % que se suma al precio solo cuando el cliente paga en línea con Bold.
     let boldRecargo = 0;
@@ -1855,13 +1873,15 @@
         const isVip = Number(c.is_vip) === 1;
         const vipBtnClass = isVip ? 'btn-mini btn-vip is-vip' : 'btn-mini btn-vip';
         const vipLabel = isVip ? '⭐ VIP' : '☆ Hacer VIP';
+        const isCeo = Number(c.is_ceo) === 1;
         tr.innerHTML = `
           <td>${esc(c.id)}</td>
-          <td><span class="cli-nombre">${avatarCli(c)}<strong>${esc(c.nombre || 'Sin nombre')}</strong></span></td>
+          <td><span class="cli-nombre">${avatarCli(c)}<strong>${esc(c.nombre || 'Sin nombre')}</strong>${isCeo ? ' <span class="chip-ceo">👑 CEO</span>' : ''}</span></td>
           <td>${esc(c.celular)}</td>
           <td style="font-family: monospace; font-size: 14px; font-weight: bold;">${esc(c.pin)}</td>
           <td><button type="button" class="${vipBtnClass}" data-id="${esc(c.id)}" data-vip="${isVip ? 0 : 1}" onclick="toggleVip(this.dataset.id, Number(this.dataset.vip))">${vipLabel}</button>
             <button type="button" class="btn-mini" style="margin-top:6px;${Number(c.pago_despues) === 1 ? 'background:#dbeafe;color:#1e40af;border:1px solid #93c5fd;' : ''}" data-id="${esc(c.id)}" data-v="${Number(c.pago_despues) === 1 ? 0 : 1}" onclick="togglePagoDespues(this.dataset.id, Number(this.dataset.v))">${Number(c.pago_despues) === 1 ? '🤝 Paga después ✓' : '🤝 Dejar pagar después'}</button>
+            <button type="button" class="btn-mini btn-ceo${isCeo ? ' is-ceo' : ''}" style="margin-top:6px;" data-id="${esc(c.id)}" data-v="${isCeo ? 0 : 1}" data-nombre="${esc(c.nombre || '')}" onclick="toggleCeo(this)">${isCeo ? '👑 CEO ✓' : '👑 Hacer CEO'}</button>
             <div style="font-size:11px;color:#92400e;margin-top:4px;">${isVip ? esc(c.servicios || 0) + ' servicios pagados' : esc(c.servicios || 0) + '/10 para VIP' + (Number(c.vip_bloqueado) === 1 ? ' (automático apagado)' : '')}</div></td>
           <td><button type="button" class="btn-mini" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;margin:0 6px 6px 0;" data-cel="${esc(c.celular)}" data-nombre="${esc(c.nombre || '')}" onclick="notificarSaldo(this)">🔔 Notificar saldo</button><button type="button" class="btn-mini btn-delete" data-id="${esc(c.id)}" data-nombre="${esc(c.nombre || '')}" onclick="eliminarCliente(this.dataset.id, this.dataset.nombre)">🗑️ Eliminar</button></td>
         `;
@@ -1869,6 +1889,17 @@
       });
     }
 
+    // Membresía CEO: paga el precio del proveedor. Solo el dueño.
+    async function toggleCeo(b) {
+      const v = Number(b.dataset.v), n = b.dataset.nombre || 'este cliente';
+      if (!confirm(v ? n + ' pasa a CEO: pagará lo que te cobra el proveedor, sin ganancia para ti. ¿Seguro?' : '¿Quitarle la membresía CEO a ' + n + '?')) return;
+      try {
+        const data = await adminPost({ action: 'toggle_ceo', id: b.dataset.id, is_ceo: v });
+        if (!data.success) throw new Error(data.error || 'error');
+        clientesCache = clientesCache.map(c => String(c.id) === String(b.dataset.id) ? { ...c, is_ceo: data.is_ceo } : c);
+        renderClientes(clientesCache);
+      } catch (e) { alert('No se pudo cambiar CEO: ' + (e.message || e)); }
+    }
     async function toggleVip(id, nuevoEstado) {
       try {
         const data = await adminPost({ action: 'toggle_vip', id: id, is_vip: nuevoEstado });

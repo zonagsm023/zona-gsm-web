@@ -659,7 +659,7 @@
 
   <script src="https://zonagsm.site/js/medir.js?v=2"></script>
   <script src="https://zonagsm.site/js/visita.js?v=1" defer></script>
-  <script src="https://zonagsm.site/js/bold-pago.js?v=3.6"></script>
+  <script src="https://zonagsm.site/js/bold-pago.js?v=3.7"></script>
   <script src="https://zonagsm.site/js/metodos-pago.js?v=1" defer></script>
   <script src="https://zonagsm.site/js/foto-perfil.js?v=1" defer></script>
   <script>
@@ -669,6 +669,8 @@
     let preciosVivos = null;
     const preciosListos = fetch(WORKER_URL + "?action=get_precios", { cache: "no-store" }).then(r => r.json()).then(d => { if (d.success) { preciosVivos = d; pintarPrecios(); } }).catch(() => {});
     function precioVivo(op, fijo) {
+      const c = window.ZGBold && ZGBold.ceo ? ZGBold.ceo('ORD', op) : 0;
+      if (c) return "$" + c.toLocaleString("es-CO");
       const n = preciosVivos && preciosVivos.ORD[String(op).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase()];
       return n ? "$" + n.toLocaleString("es-CO") : fijo;
     }
@@ -684,7 +686,7 @@
     function pintarPrecios() {
       document.querySelectorAll(".card[onclick^='openImeiBox(']").forEach(c => {
         const op = /openImeiBox\('([^']+)'/.exec(c.getAttribute("onclick"))[1], s = c.querySelector(".op-price-sub span");
-        if (s && /\$/.test(s.textContent)) s.textContent = precioVivo(op, s.textContent) + (op === "CLARO" ? " / " + precioVivo("CLARO_LINEA", "$45.000") : "");
+        if (s && /\$/.test(s.textContent)) s.textContent = precioVivo(op, s.textContent.replace(/ 👑.*$/, "")) + (op === "CLARO" ? " / " + precioVivo("CLARO_LINEA", "$45.000") : "") + (window.ZGBold && ZGBold.esCeo && ZGBold.esCeo() ? " 👑 CEO" : "");
         if (estaOff(op)) ponerOffline(c);
       });
       document.getElementById("claroBtnSoloImei").textContent = "IMEI + Línea (" + precioVivo("CLARO", "$15.000") + ")";
@@ -863,7 +865,11 @@
     };
 
     // La cuenta cambió de nivel (VIP) mientras la página estaba abierta
-    window.zgOnVipCambio = function () { actualizarPrecioRegistro(); };
+    window.zgOnVipCambio = function () {
+      pintarPrecios();
+      if (currentOperator) { if (isClaroSelected) syncClaroModalDetails(); else currentPrice = precioVivo(currentOperator, currentPrice); }
+      actualizarPrecioRegistro();
+    };
 
     function sesionCoincideConFormulario() {
       const s = obtenerSesionPinActiva();
@@ -1431,7 +1437,9 @@
       if (!el) return;
       const base = Number(String(currentPrice || '').replace(/\D/g, '')) || 0;
       const pct = window.ZGBold && ZGBold.pct ? ZGBold.pct() : 0;
-      if (base > 0 && pct > 0) {
+      if (window.ZGBold && ZGBold.esCeo && ZGBold.esCeo()) {
+        el.textContent = 'Valor 👑 CEO: ' + currentPrice;
+      } else if (base > 0 && pct > 0) {
         el.innerHTML = 'Valor (-' + pct + ' %): ' + zgFormatoCop(ZGBold.descontar(base, pct)) +
           ' <span style="text-decoration:line-through;opacity:.6;">' + zgFormatoCop(base) + '</span>';
       } else {

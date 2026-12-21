@@ -164,6 +164,7 @@ const PRECIOS_REGISTRO = {          // COP por equipo. null = offline
   "ETB": null,
 };
 const PRECIOS_ESIM = {              // COP por unidad. null = offline
+  "CHIP A ESIM": 60000,              // pasa la línea que ya tiene (chip físico) a eSIM. Pide datos del titular (CHIP_DATOS)
   "CLARO": 28000,
   "TIGO": 30000,
   "WOM": 35000,
@@ -187,21 +188,36 @@ const TOOLS_RENTA = {               // nombre: [USD base, duración]. USD base 0
 //   ahora   = paga de una vez (en línea con Bold)
 //   despues = envía el pedido sin pagar y paga luego (solo clientes de confianza; o todos si Bold está apagado)
 const DESCUENTOS = {
+  ceo:       { ahora: 0, despues: 0 },   // CEO paga el precio del proveedor (preciosCeo); sin descuentos encima
   vip:       { ahora: 7, despues: 5 },
   confianza: { ahora: 5, despues: 0 },
   normal:    { ahora: 0, despues: 0 },
 };
+// «Convertir chip a eSIM»: lo que Punto Digital pide del titular, en el orden en que va en «dato» (separado por « | »).
+const CHIP_DATOS = ["Cédula del titular", "Nombre completo", "Fecha de expedición de la cédula", "Número de la línea"];
+// Revisa los datos del titular. Devuelve el texto para guardar o { error }.
+function datosChip(v) {
+  const d = String(v || "").split("|").map(x => x.replace(/\s+/g, " ").trim().slice(0, 80));
+  if (d.length !== 4 || d.some(x => !x)) return { error: "Faltan datos del titular de la línea." };
+  const [cc, nom, fecha, linea] = d, cel = linea.replace(/\D/g, "");
+  if (!/^\d{5,12}$/.test(cc.replace(/\D/g, ""))) return { error: "La cédula del titular no es válida." };
+  if (nom.split(" ").length < 2) return { error: "Escribe el nombre completo del titular (nombre y apellido)." };
+  if (!/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(fecha)) return { error: "La fecha de expedición va así: día/mes/año." };
+  if (!/^3\d{9}$/.test(cel)) return { error: "El número de la línea debe tener 10 dígitos y empezar por 3." };
+  return { dato: [cc.replace(/\D/g, ""), nom, fecha, cel].join(" | ") };
+}
 const VIP_META = 10;   // servicios completados y pagados para pasar a VIP solo
 const MAX_CANTIDAD = 50;
 const esVipCli = (c) => !!c && Number(c.is_vip) === 1;
 const esConfianza = (c) => !!c && Number(c.pago_despues) === 1;
-const nivelCliente = (c) => esVipCli(c) ? "vip" : esConfianza(c) ? "confianza" : "normal";
+const esCeoCli = (c) => !!c && Number(c.is_ceo) === 1;
+const nivelCliente = (c) => esCeoCli(c) ? "ceo" : esVipCli(c) ? "vip" : esConfianza(c) ? "confianza" : "normal";
 
 // Columnas nuevas de clientes (v3.1). Se crean solas la primera vez.
 let clientesListos = false;
 async function prepararClientes(env) {
   if (clientesListos) return;
-  for (const col of ["pago_despues INTEGER DEFAULT 0", "vip_bloqueado INTEGER DEFAULT 0", "vip_desde TEXT"]) {
+  for (const col of ["pago_despues INTEGER DEFAULT 0", "vip_bloqueado INTEGER DEFAULT 0", "vip_desde TEXT", "is_ceo INTEGER DEFAULT 0"]) {
     try { await env.DB.prepare("ALTER TABLE clientes ADD COLUMN " + col).run(); } catch (_) { /* ya existe */ }
   }
   // v3.2: de dónde llegó cada cliente y cada pedido (publicidad)
@@ -316,6 +332,41 @@ async function calcularPrecio(env, pref, data, pct, cantidad, conAlza = true) {
   unit = conDescuento(unit, pct);
   return { precio: unit * cantidad, duracion: t[1], alza: !!sube[nombre] };
 }
+// Membresía CEO (la pone solo el dueño): paga lo que cobra el proveedor ese día × el dólar del día, redondeado hacia arriba
+// a los $100. Nunca más que el precio normal. Si de un servicio no se sabe el costo, paga el precio VIP (nunca a pérdida).
+// CLARO con línea desactivada no tiene costo de API: va a precio VIP. Devuelve COP por unidad: { ORD: {TIGO: 7600}, ESIM: {...}, RENT: {...} }
+async function preciosCeo(env) {
+  const [{ apis, rentas }, rate, sube, off] = await Promise.all([mapaApis(env), tasaUsdCop(), alzas(env), apagados(env)]);
+  const arriba = (n) => Math.ceil(n / 100) * 100, vip = (n) => conDescuento(n, DESCUENTOS.vip.ahora), r = { ORD: {}, ESIM: {}, RENT: {} };
+  const costo = (l, n) => { const x = ((apis && apis[l]) || []).find(v => v.n === n); return x && x.costo > 0 && rate ? arriba(x.costo * rate) : 0; };
+  for (const [n, base] of Object.entries(PRECIOS_REGISTRO)) {
+    if (!base) continue;
+    const normal = base + (sube.ORD[n] || 0), c = n === "CLARO_LINEA" ? 0 : costo("ORD", n);
+    r.ORD[n] = c ? Math.min(c, normal) : vip(normal);
+  }
+  for (const [n, base] of Object.entries(PRECIOS_ESIM)) {
+    if (!base) continue;
+    const normal = base + (sube.ESIM[n] || 0), c = costo("ESIM", n);
+    r.ESIM[n] = c ? Math.min(c, normal) : vip(normal);
+  }
+  for (const n of Object.keys(TOOLS_RENTA)) {
+    if (!TOOLS_RENTA[n][0] || off.RENT.includes(n)) continue;
+    const normal = calcularRenta(n, sube.RENT, rate), sid = rentas[n], x = sid && apis && (apis.servicios || []).find(v => String(v.sid) === String(sid));
+    r.RENT[n] = x && x.costo > 0 ? Math.min(arriba(x.costo * rate), normal) : vip(normal);
+  }
+  return r;
+}
+// La llave del servicio de un pedido, igual que en preciosCeo.
+function claveServicio(pref, data) {
+  if (pref === "ORD") {
+    let op = sinTildes(data.operador).replace(/^NO REGISTRO\s+/, "");
+    if (op === "EXITO") op = "MOVIL EXITO";
+    if (op === "CLARO" && !String(data.simLine || "").trim()) op = "CLARO_LINEA";
+    return op;
+  }
+  if (pref === "ESIM") return sinTildes(data.operador).replace(/^E-?SIM\s+/, "");
+  return sinTildes(data.tool);
+}
 const MAX_IMG_CHARS = 7_000_000;
 // QR de eSIM guardado directo en la base si ImgBB no responde (D1 admite filas de hasta ~2 MB).
 const MAX_QR_EN_DB = 1_500_000;
@@ -340,6 +391,8 @@ async function prepararBold(env) {
       try { await env.DB.prepare("ALTER TABLE " + t + " ADD COLUMN " + col).run(); } catch (_) { /* ya existe */ }
     }
   }
+  // Datos del titular para «Convertir chip a eSIM»
+  try { await env.DB.prepare("ALTER TABLE ordenes_esim ADD COLUMN dato TEXT").run(); } catch (_) { /* ya existe */ }
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS esim_inventario (id INTEGER PRIMARY KEY AUTOINCREMENT,
     operador TEXT NOT NULL, qr_url TEXT NOT NULL, numero TEXT, estado TEXT NOT NULL DEFAULT 'DISPONIBLE',
     numero_orden TEXT, creado TEXT, entregado TEXT)`).run();
@@ -1202,7 +1255,13 @@ async function atender(request, env, ctx, interno) {
     if (modoB) {
       try { const r = await env.DB.prepare("SELECT v FROM auto_config WHERE k = 'bold_recargo'").first(); boldRecargo = Math.min(20, Math.max(0, num(r && r.v) || 0)); } catch (_) {}
     }
-    const conRecargo = (v) => Math.round(v * (1 + boldRecargo / 100));
+    // Clientes CEO: como el precio no deja ganancia, lo de Bold se les suma siempre (recargo CEO; si no lo ha puesto, el normal).
+    let boldRecargoCeo = boldRecargo;
+    if (modoB) {
+      try { const r = await env.DB.prepare("SELECT v FROM auto_config WHERE k = 'bold_recargo_ceo'").first(); if (r) boldRecargoCeo = Math.min(20, Math.max(0, num(r.v) || 0)); } catch (_) {}
+    }
+    const recargoDe = (cli) => esCeoCli(cli) ? boldRecargoCeo : boldRecargo;
+    const conRecargo = (v, pct = boldRecargo) => Math.round(v * (1 + pct / 100));
     const modo = modoBC;
     const enLista = (v, cli) => String(v || "").split(",").map(s => s.replace(/\D/g, "")).filter(Boolean).includes(str(cli.celular).replace(/\D/g, ""));
     // ¿Puede pagar en línea con Bold?
@@ -1261,7 +1320,7 @@ async function atender(request, env, ctx, interno) {
     async function cuentaCliente(cli) {
       if (!esVipCli(cli) && await revisarVip(cli.celular)) cli.is_vip = 1;
       return {
-        nombre: cli.nombre || "", is_vip: esVipCli(cli) ? 1 : 0,
+        nombre: cli.nombre || "", is_vip: esVipCli(cli) ? 1 : 0, is_ceo: esCeoCli(cli) ? 1 : 0,
         servicios: await contarServicios(cli.celular), vip_meta: VIP_META, foto: await fotoDe(cli.celular),
       };
     }
@@ -1499,6 +1558,13 @@ async function atender(request, env, ctx, interno) {
       const esVip = esVipCli(cli);
       const cantidad = parseInt(data.cantidad, 10) || 1;
       if (cantidad < 1 || cantidad > MAX_CANTIDAD) return json({ success: false, error: "Cantidad inválida (1 a " + MAX_CANTIDAD + ")." }, 400);
+      // Convertir chip a eSIM: una línea por pedido y con los datos del titular.
+      let chip = null;
+      if (pref === "ESIM" && claveServicio(pref, data) === "CHIP A ESIM") {
+        if (cantidad !== 1) return json({ success: false, error: "Se convierte una línea por pedido." }, 400);
+        chip = datosChip(data.dato);
+        if (chip.error) return json({ success: false, error: chip.error }, 400);
+      }
 
       // Pago con Bold: el pedido queda esperando el pago y se confirma solo (webhook / consulta a Bold).
       // Sin Bold: solo los clientes de confianza (o todos si el pago en línea está apagado) envían sin pagar.
@@ -1520,6 +1586,11 @@ async function atender(request, env, ctx, interno) {
 
       const calc = await calcularPrecio(env, pref, data, descuento, cantidad);
       if (calc.error) return json({ success: false, error: calc.error }, 400);
+      // CEO: precio del proveedor (sin alzas pendientes ni tolerancia de la app).
+      if (esCeoCli(cli)) {
+        const u = (await preciosCeo(env))[pref][claveServicio(pref, data)];
+        if (u) { calc.precio = pref === "ORD" ? u : u * cantidad; calc.alza = false; }
+      }
       // La app trae los precios fijos. Si la subida es pequeña se le respeta el precio que vio; si es grande, se le manda a la web.
       let enApp = null;
       if (calc.alza && !okOrigin) { const a = await calcularPrecio(env, pref, data, descuento, cantidad, false); if (a.precio >= calc.precio * 0.85) enApp = a; }
@@ -1545,9 +1616,10 @@ async function atender(request, env, ctx, interno) {
           .bind(numeroOrden, nombre, cli.celular, cli.pin, limpio(data.operador), limpio(data.simLine), limpio(data.imei), precio, comprobante, pago);
         extra = "*Servicio:* No Registro " + str(data.operador) + "\n" + (data.simLine ? "*Línea SIM:* " + str(data.simLine) + "\n" : "") + "*IMEI:* " + str(data.imei) + "\n";
       } else if (pref === "ESIM") {
-        insert = env.DB.prepare("INSERT INTO ordenes_esim (numero_orden, nombre, celular, pin, operador, cantidad, precio, comprobante_url, pago) VALUES (?,?,?,?,?,?,?,?,?)")
-          .bind(numeroOrden, nombre, cli.celular, cli.pin, limpio(data.operador), cantidad, precio, comprobante, pago);
-        extra = "*Operador:* " + str(data.operador) + "\n*Cantidad:* " + cantidad + "\n";
+        await prepararBold(env);
+        insert = env.DB.prepare("INSERT INTO ordenes_esim (numero_orden, nombre, celular, pin, operador, cantidad, precio, comprobante_url, pago, dato) VALUES (?,?,?,?,?,?,?,?,?,?)")
+          .bind(numeroOrden, nombre, cli.celular, cli.pin, limpio(data.operador), cantidad, precio, comprobante, pago, chip ? chip.dato : null);
+        extra = chip ? "*Servicio:* Convertir chip a eSIM\n" + chip.dato.split(" | ").map((v, i) => "*" + CHIP_DATOS[i] + ":* " + v).join("\n") + "\n" : "*Operador:* " + str(data.operador) + "\n*Cantidad:* " + cantidad + "\n";
       } else {
         insert = env.DB.prepare("INSERT INTO ordenes_rentas (numero_orden, nombre, celular, pin, tool, duracion, cantidad, precio, comprobante_url, pago, dato) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
           .bind(numeroOrden, nombre, cli.celular, cli.pin, limpio(data.tool), limpio(data.duracion), cantidad, precio, comprobante, pago, limpio(data.dato) || null);
@@ -1570,10 +1642,10 @@ async function atender(request, env, ctx, interno) {
           : pref === "ESIM" ? "E-SIM " + opEsim(data.operador) + " x" + cantidad
           : "Renta " + str(data.tool) + " x" + cantidad) + " · " + numeroOrden;
         try {
-          const l = await crearLinkBold(numeroOrden, conRecargo(precio - usar), desc, str(data.volver));
+          const rec = recargoDe(cli), l = await crearLinkBold(numeroOrden, conRecargo(precio - usar, rec), desc, str(data.volver));
           await env.DB.prepare("UPDATE " + sv.table + " SET bold_estado = 'PENDIENTE', bold_link = ?, bold_url = ? WHERE numero_orden = ?")
             .bind(l.link, l.url, numeroOrden).run();
-          return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip, descuento, saldo_usado: usar, pago_url: l.url, bold_recargo: boldRecargo, bold_total: conRecargo(precio - usar) });
+          return json({ success: true, numero_orden: numeroOrden, pago, precio, vip: esVip, descuento, saldo_usado: usar, pago_url: l.url, bold_recargo: rec, bold_total: conRecargo(precio - usar, rec) });
         } catch (e) {
           console.error("Pago en línea:", e && e.message);
           await env.DB.prepare("DELETE FROM " + sv.table + " WHERE numero_orden = ?").bind(numeroOrden).run();
@@ -1601,7 +1673,7 @@ async function atender(request, env, ctx, interno) {
       } catch (e) { console.error("Auto:", e && e.message); }
 
       let m = "🚨 *NUEVA SOLICITUD (" + sv.origen + ")* 🚨\n\n*Orden N°:* " + numeroOrden +
-        "\n*Cliente:* " + nombre + (esVip ? " ⭐ VIP" : "") + "\n*Cel:* " + cli.celular + "\n" + extra +
+        "\n*Cliente:* " + nombre + (esCeoCli(cli) ? " 👑 CEO" : esVip ? " ⭐ VIP" : "") + "\n*Cel:* " + cli.celular + "\n" + extra +
         "*Total:* " + precio + (descuento ? " (-" + descuento + "%)" : "") + "\n*Pago:* " + pago +
         (pagaDespues ? " (paga después)" : "") + "\n" + (usar > 0 ? "*Usó saldo a favor:* $" + usar + " · *falta* $" + (precio - usar) + "\n" : "") + (fuente ? "*Vino de:* " + fuente + "\n" : "");
       if (auto) m += auto === "INVENTARIO" ? "📲 *eSIM entregada del inventario* (fiado).\n" : auto === "COLA" ? "🤖 *Se procesa solo* (fiado).\n" : "✋ *Espera tu aprobación* en el Admin.\n";
@@ -1927,7 +1999,8 @@ async function atender(request, env, ctx, interno) {
             const cli = await clienteValido(pin, celular);
             if (!cli) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
             const cuenta = await cuentaCliente(cli);
-            return json({ success: true, modo: modo || "apagado", ...opcionesPago(cli), bold_recargo: boldRecargo, cliente: cuenta, saldo: await saldoDe(cli.celular) });
+            return json({ success: true, modo: modo || "apagado", ...opcionesPago(cli), bold_recargo: recargoDe(cli), cliente: cuenta, saldo: await saldoDe(cli.celular),
+              ...(esCeoCli(cli) ? { ceo: await preciosCeo(env) } : {}) });
           }
           return json({ success: true, bold: boldPermitido(cel ? { celular: cel } : null), bold_recargo: boldRecargo, modo: modo || "apagado" });
         }
@@ -1978,7 +2051,7 @@ async function atender(request, env, ctx, interno) {
         // Pedidos que aún esperan el pago de Bold (o lo abandonaron) no se muestran al admin.
         const SIN_BOLD_PENDIENTE = " WHERE COALESCE(bold_estado, '') NOT IN ('PENDIENTE', 'RECHAZADO') ORDER BY id DESC";
         if (["get_orders", "get_esim_orders", "get_rental_orders"].includes(action)) { await prepararBold(env); enSegundoPlano(conciliarPendientes()); }
-        if (action === "get_bold") return json({ success: true, encendido: !!modoBC, disponible: !!modoB, modo: modoB || "apagado", recargo: boldRecargo });
+        if (action === "get_bold") return json({ success: true, encendido: !!modoBC, disponible: !!modoB, modo: modoB || "apagado", recargo: boldRecargo, recargo_ceo: boldRecargoCeo });
         if (action === "get_auto") {
           await prepararAuto(env);
           const cfg = Object.fromEntries(((await env.DB.prepare("SELECT k, v FROM auto_config").all()).results || []).map(x => [x.k, x.v]));
@@ -2351,6 +2424,26 @@ async function atender(request, env, ctx, interno) {
           await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES ('bold_recargo', ?)").bind(String(pct)).run();
           enSegundoPlano(avisoTelegram(pct > 0 ? "💳 *Recargo de Bold:* " + String(pct).replace(".", ",") + " % sobre el precio al pagar en línea." : "💳 *Recargo de Bold quitado:* se cobra el precio normal."));
           return json({ success: true, recargo: pct });
+        }
+        // Recargo de Bold para clientes CEO (su precio no deja ganancia, así que la comisión la cubren ellos).
+        if (action === "bold_recargo_ceo") {
+          const pct = Math.round(num(String(data.pct ?? "").replace(",", ".")) * 100) / 100;
+          if (!(pct >= 0 && pct <= 20)) return json({ success: false, error: "El recargo va de 0 a 20 %." }, 400);
+          await prepararAuto(env);
+          await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES ('bold_recargo_ceo', ?)").bind(String(pct)).run();
+          return json({ success: true, recargo_ceo: pct });
+        }
+        // Membresía CEO: solo el dueño (no está en SOCIO_HACE).
+        if (action === "toggle_ceo") {
+          const id = str(data.id);
+          if (!id) return json({ success: false, error: "ID requerido" }, 400);
+          await prepararClientes(env);
+          const v = data.is_ceo ? 1 : 0, c = await env.DB.prepare("SELECT nombre, celular FROM clientes WHERE id = ?").bind(id).first();
+          if (!c) return json({ success: false, error: "Cliente no encontrado." }, 404);
+          await env.DB.prepare("UPDATE clientes SET is_ceo = ? WHERE id = ?").bind(v, id).run();
+          enSegundoPlano(avisoTelegram((v ? "👑 *Nuevo cliente CEO:* " : "👑 *Ya no es CEO:* ") + (c.nombre || "") + " (" + c.celular + ")" + (v ? "\nPaga el precio del proveedor." : "")));
+          if (v) enSegundoPlano(enviarPush(env, c.celular, { tipo: "ceo" }));
+          return json({ success: true, id, is_ceo: v });
         }
         if (action === "bold_activo") {
           if (!modoB) return json({ success: false, error: "Bold no tiene llaves en Cloudflare." }, 400);

@@ -26,9 +26,9 @@
 
   function normalizar(d, conPin) {
     var bold = !!(d && d.bold), rec = Number(d && d.bold_recargo) || 0;
-    if (!conPin || !d || !("ahora" in d)) return { bold: bold, ahora: bold ? 0 : null, despues: bold ? null : 0, cliente: null, saldo: 0, recargo: rec };
+    if (!conPin || !d || !("ahora" in d)) return { bold: bold, ahora: bold ? 0 : null, despues: bold ? null : 0, cliente: null, saldo: 0, recargo: rec, ceo: null };
     var n = function (v) { return v === null || v === undefined ? null : Number(v) || 0; };
-    return { bold: bold, ahora: n(d.ahora), despues: n(d.despues), cliente: d.cliente || null, saldo: Number(d.saldo) || 0, recargo: rec };
+    return { bold: bold, ahora: n(d.ahora), despues: n(d.despues), cliente: d.cliente || null, saldo: Number(d.saldo) || 0, recargo: rec, ceo: d.ceo || null };
   }
 
   function opciones(celular) {
@@ -57,6 +57,13 @@
     var ses = leerSesion();
     if (!info || !ses || ses.celular !== infoCel) return 0;
     return info.bold ? (info.ahora || 0) : (info.despues || 0);
+  }
+  // Membresía CEO: precio del proveedor por servicio (lo manda el Worker solo a ese cliente). 0 = no es CEO.
+  function esCeo() { var ses = leerSesion(); return !!(info && info.ceo && ses && ses.celular === infoCel); }
+  function ceo(pref, nombre) {
+    if (!esCeo()) return 0;
+    var k = String(nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
+    return Number((info.ceo[pref] || {})[k]) || 0;
   }
   // Aplica un descuento (%) y redondea a la centena, igual que el Worker.
   function descontar(n, p) {
@@ -139,7 +146,7 @@
     }
     var ahora = info && info.ahora ? info.ahora : 0;
     var cli = info && info.cliente;
-    var falta = cli && !Number(cli.is_vip) && cli.vip_meta ? Math.max(0, Number(cli.vip_meta) - Number(cli.servicios || 0)) : 0;
+    var falta = cli && !Number(cli.is_vip) && !Number(cli.is_ceo) && cli.vip_meta ? Math.max(0, Number(cli.vip_meta) - Number(cli.servicios || 0)) : 0;
     caja.innerHTML = (ahora ? '<div class="zgb-desc">💡 Si pagas de una vez tienes <b>' + ahora + " % de descuento</b>.</div>" : "") +
       '<div class="zgb-caja-t">💳 Pagas en línea, seguro y al instante:</div>' +
       '<div class="zgb-chips"><span>Nequi</span><span>PSE</span><span>Bancolombia</span><span>Bre-B</span><span>Tarjeta</span></div>' +
@@ -595,11 +602,13 @@
   window.ZGBold = {
     cop: cop, conSaldo: conSaldo, verSaldo: verSaldo,
     extraHistorial: extraHistorial,
-    disponible: disponible, opciones: opciones, pct: pct, descontar: descontar, cuentaCambio: cuentaCambio, fiestaVip: fiestaVip,
+    disponible: disponible, opciones: opciones, pct: pct, descontar: descontar, ceo: ceo, esCeo: esCeo, cuentaCambio: cuentaCambio, fiestaVip: fiestaVip,
     prepararFormulario: prepararFormulario, restaurarFormulario: restaurarFormulario,
     actualizarBoton: actualizarBoton, activo: activo, pagar: pagar, revisarRetorno: revisarRetorno, ponerCss: ponerCss,
   };
   ponerCss();
+  // Con la sesión abierta pregunta de una vez el nivel del cliente (así los precios CEO salen sin abrir un pedido).
+  setTimeout(function () { var s = leerSesion(); if (s) opciones(s.celular); }, 300);
   setTimeout(vigilarSaldo, 600);
   setInterval(vigilarSaldo, 3000);
 })();

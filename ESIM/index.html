@@ -90,6 +90,12 @@
     .bg-claro { background: #da291c; }
     .bg-tigo { background: #00377b; }
     .bg-wom { background: #3d1152; }
+    .bg-chip { background: linear-gradient(135deg, #0f766e, #2563eb); line-height: 1.15; }
+    .chip-datos { border: 2px solid #bfdbfe; background: #eff6ff; border-radius: 14px; padding: 12px 12px 4px; margin-bottom: 12px; }
+    .chip-datos[hidden] { display: none; }
+    .chip-datos-t { font-weight: 800; font-size: 13px; color: #1e3a8a; margin-bottom: 8px; }
+    .chip-datos input { width: 100%; padding: 10px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 14px; font-weight: 600; outline: none; box-sizing: border-box; background: #fff; }
+    .chip-datos-n { font-size: 11.5px; color: #475569; margin: 2px 0 8px; }
     .bg-movistar { background: #ffffff; border: 1px solid #e2e8f0; }
     .bg-movistar .operator-badge-fallback { color: #019df4; }
 
@@ -373,6 +379,22 @@
           <div class="action-btn" aria-hidden="true"><svg width="19" height="19"><use href="#icon-qr"/></svg></div>
         </button>
 
+        <button class="card" type="button" onclick="openEsimBox('CHIP A ESIM', 'esim-chip.png', 'CHIP→eSIM', 'bg-chip', 60000, true)">
+          <div class="card-left">
+            <div class="operator-icon"><div class="operator-badge-fallback bg-chip">CHIP<br>→ eSIM</div></div>
+            <div class="card-info">
+              <div class="op-header-row">
+                <span class="operator-name">CONVERTIR CHIP A E-SIM</span>
+                <span class="online-pill"><span class="online-dot"></span>Online</span>
+              </div>
+              <span class="service-detail">Tu misma línea y número · Código QR Digital</span>
+              <span class="service-note">Pasa el chip físico a eSIM (datos del titular)</span>
+              <span class="price-note">$60.000</span>
+            </div>
+          </div>
+          <div class="action-btn" aria-hidden="true"><svg width="19" height="19"><use href="#icon-qr"/></svg></div>
+        </button>
+
         <button class="card is-offline" type="button" onclick="openEsimBox('E-SIM MOVISTAR', 'movistar.png', 'MOVISTAR', 'bg-movistar', 0, false)">
           <div class="card-left">
             <div class="operator-icon"><img src="movistar.png" alt="Movistar Colombia" onerror="handleImgError(this, 'MOVISTAR', 'bg-movistar')" /></div>
@@ -441,7 +463,17 @@
           </div>
         </div>
 
-        <div class="input-group">
+        <!-- Convertir chip a eSIM: datos del titular de la línea (los pide el operador) -->
+        <div id="chipDatos" class="chip-datos" hidden>
+          <div class="chip-datos-t">📋 Datos del titular de la línea</div>
+          <div class="input-group"><label for="chipCc">Cédula del titular</label><input id="chipCc" type="text" inputmode="numeric" maxlength="12" placeholder="Ej: 1234567890" autocomplete="off"></div>
+          <div class="input-group"><label for="chipNombre">Nombre completo del titular</label><input id="chipNombre" type="text" maxlength="80" placeholder="Como aparece en la cédula" autocomplete="off"></div>
+          <div class="input-group"><label for="chipFecha">Fecha de expedición de la cédula</label><input id="chipFecha" type="date"></div>
+          <div class="input-group"><label for="chipLinea">Número de la línea a convertir</label><input id="chipLinea" type="tel" inputmode="numeric" maxlength="10" placeholder="Ej: 3104141805" autocomplete="off"></div>
+          <div class="chip-datos-n">El teléfono debe ser compatible con eSIM. Te llega un código QR para escanear y tu chip físico deja de funcionar.</div>
+        </div>
+
+        <div class="input-group" id="esimQtyGroup">
           <label for="esimQtyField">Cantidad (líneas nuevas)</label>
           <input id="esimQtyField" class="esim-qty-input" type="number" min="1" step="1" value="1" oninput="updateEsimTotalPill()" required />
         </div>
@@ -587,7 +619,7 @@
 
   <script src="https://zonagsm.site/js/medir.js?v=2"></script>
   <script src="https://zonagsm.site/js/visita.js?v=1" defer></script>
-  <script src="https://zonagsm.site/js/bold-pago.js?v=3.6"></script>
+  <script src="https://zonagsm.site/js/bold-pago.js?v=3.7"></script>
   <script src="https://zonagsm.site/js/metodos-pago.js?v=1" defer></script>
   <script src="https://zonagsm.site/js/foto-perfil.js?v=1" defer></script>
   <script>
@@ -596,7 +628,7 @@
     // Precios del Worker: si el proveedor subió un costo, aquí se ve el precio nuevo.
     let preciosVivos = null;
     const preciosListos = fetch(WORKER_URL + "?action=get_precios", { cache: "no-store" }).then(r => r.json()).then(d => { if (d.success) { preciosVivos = d; pintarPrecios(); } }).catch(() => {});
-    const precioVivo = (op, fijo) => (preciosVivos && preciosVivos.ESIM[String(op).toUpperCase().replace(/^E-?SIM\s+/, "")]) || fijo;
+    const precioVivo = (op, fijo) => (window.ZGBold && ZGBold.ceo ? ZGBold.ceo('ESIM', String(op).replace(/^E-?SIM\s+/i, "")) : 0) || (preciosVivos && preciosVivos.ESIM[String(op).toUpperCase().replace(/^E-?SIM\s+/, "")]) || fijo;
     const estaOff = (op) => !!(preciosVivos && preciosVivos.off && preciosVivos.off.ESIM.includes(String(op).toUpperCase().replace(/^E-?SIM\s+/, "")));
     // El dueño lo puso OFFLINE desde el admin.
     function ponerOffline(c) {
@@ -609,7 +641,7 @@
     function pintarPrecios() {
       document.querySelectorAll(".card[onclick^='openEsimBox(']").forEach(c => {
         const m = /openEsimBox\('([^']+)'.*?, (\d+), true\)/.exec(c.getAttribute("onclick")), s = c.querySelector(".price-note");
-        if (m && s) s.textContent = "$" + Number(precioVivo(m[1], +m[2])).toLocaleString("es-CO");
+        if (m && s) s.textContent = "$" + Number(precioVivo(m[1], +m[2])).toLocaleString("es-CO") + (window.ZGBold && ZGBold.esCeo && ZGBold.esCeo() ? " 👑 CEO" : "");
         if (m && estaOff(m[1])) ponerOffline(c);
       });
     }
@@ -770,7 +802,11 @@
     };
 
     // La cuenta cambió de nivel (VIP) mientras la página estaba abierta
-    window.zgOnVipCambio = function () { updateEsimTotalPill(); };
+    window.zgOnVipCambio = function () {
+      pintarPrecios();
+      if (currentEsimName) currentEsimUnitPrice = Number(precioVivo(currentEsimName, currentEsimUnitPrice)) || currentEsimUnitPrice;
+      updateEsimTotalPill();
+    };
 
     function sesionCoincideConFormulario() {
       const s = obtenerSesionPinActiva();
@@ -800,7 +836,9 @@
       const total = esimTotalLista();
       const pill = document.getElementById("esimModalPrice");
       const pct = window.ZGBold && ZGBold.pct ? ZGBold.pct() : 0;
-      if (total > 0 && pct > 0) {
+      if (window.ZGBold && ZGBold.esCeo && ZGBold.esCeo()) {
+        pill.textContent = "Total 👑 CEO: " + formatCOP(total);
+      } else if (total > 0 && pct > 0) {
         pill.innerHTML = "Total (-" + pct + " %): <strong>" + formatCOP(ZGBold.descontar(total, pct)) + "</strong> " +
           '<span style="text-decoration:line-through;opacity:.6;">' + formatCOP(total) + "</span>";
       } else {
@@ -1123,13 +1161,18 @@
       const sesionActiva = obtenerSesionPinActiva();
       const pinInput = document.getElementById("esimPinInput");
       pinInput.value = sesionActiva ? sesionActiva.pin : "";
-      document.getElementById("esimModalTitle").textContent = currentEsimName;
+      document.getElementById("esimModalTitle").textContent = currentEsimName === "CHIP A ESIM" ? "CONVERTIR CHIP A E-SIM" : currentEsimName;
       document.getElementById("esimPinMsg").textContent = "";
       pinInput.classList.remove("error", "success");
       document.getElementById("esimPhoneGroup").style.display = "none";
       document.getElementById("esimVerifyPhoneInput").value = "";
       document.getElementById("esimPhoneMsg").textContent = "";
       document.getElementById("esimQtyField").value = "1";
+      // Convertir chip: una línea y los datos del titular
+      const esChip = currentEsimName === "CHIP A ESIM";
+      document.getElementById("chipDatos").hidden = !esChip;
+      document.getElementById("esimQtyGroup").style.display = esChip ? "none" : "";
+      ["chipCc", "chipNombre", "chipFecha", "chipLinea"].forEach(id => { const x = document.getElementById(id); x.value = ""; x.required = esChip; });
       document.getElementById("esimReceiptInput").value = "";
       document.getElementById("esimReceiptFileName").textContent = "Sin archivo seleccionado";
       document.getElementById("esimReceiptDropzone").classList.remove("has-file");
@@ -1185,6 +1228,17 @@
           showToast("Ingresa una cantidad válida");
           return;
         }
+        // Convertir chip: los 4 datos del titular van juntos en «dato» (cédula | nombre | fecha | línea)
+        let dato;
+        if (currentEsimName === "CHIP A ESIM") {
+          const v = (id) => document.getElementById(id).value.trim();
+          const f = v("chipFecha").split("-"), linea = v("chipLinea").replace(/\D/g, "");
+          if (!/^\d{5,12}$/.test(v("chipCc").replace(/\D/g, ""))) { showToast("Revisa la cédula del titular"); return; }
+          if (v("chipNombre").split(/\s+/).length < 2) { showToast("Escribe el nombre completo del titular"); return; }
+          if (f.length !== 3) { showToast("Elige la fecha de expedición de la cédula"); return; }
+          if (!/^3\d{9}$/.test(linea)) { showToast("El número de la línea debe tener 10 dígitos"); return; }
+          dato = [v("chipCc").replace(/\D/g, ""), v("chipNombre"), f[2] + "/" + f[1] + "/" + f[0], linea].join(" | ");
+        }
 
         // Precio de referencia (el Worker calcula el real según el cliente y cómo paga)
         const totalFinal = esimConDescuento(window.ZGBold && ZGBold.pct ? ZGBold.pct() : 0);
@@ -1195,7 +1249,7 @@
           btn.textContent = "Abriendo el pago...";
           await ZGBold.pagar({
             action: "create_esim_order", nombre: cliente.nombre, celular: cliente.celular, pin: currentPin,
-            operador: currentEsimName, cantidad: qty, precio: totalFormatted,
+            operador: currentEsimName, cantidad: qty, precio: totalFormatted, dato,
           });
           return;
         }
@@ -1212,6 +1266,7 @@
             operador: currentEsimName,
             cantidad: qty,
             precio: totalFormatted,
+            dato,
             comprobanteBase64: receiptBase64,
             usar_saldo: !!(window.ZGBold && ZGBold.conSaldo && ZGBold.conSaldo(document.getElementById("esimForm"))),
           }),
