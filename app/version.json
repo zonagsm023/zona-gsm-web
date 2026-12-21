@@ -1,7 +1,7 @@
 {
-  "version": "1.10.0",
-  "notas": "Nueva pantalla de inicio en blanco, más clara",
-  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/app-v1.10.0/zona-gsm.apk",
-  "bytes": 74487472,
-  "fecha": "2026-12-20T20:29:28Z"
+  "version": "1.11.0",
+  "notas": "Las formas de pago ahora salen actualizadas, con su logo y su QR",
+  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/app-v1.11.0/zona-gsm.apk",
+  "bytes": 74520240,
+  "fecha": "2026-12-21T02:14:37Z"
 }
