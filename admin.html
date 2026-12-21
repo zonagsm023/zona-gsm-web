@@ -800,6 +800,12 @@
     }
 
     // Columna COMPROBANTE: pagos confirmados por Bold o la foto que mandó el cliente
+    // Convertir chip a eSIM: «cédula | nombre | fecha | línea» guardado en el pedido
+    function datosTitular(d) {
+      if (!d) return '';
+      const v = String(d).split(' | '), n = ['Cédula', 'Nombre', 'Expedición', 'Línea'];
+      return `<br><small style="display:block;line-height:1.45;margin-top:3px;">📋 <b>Titular</b><br>${v.map((x, i) => (n[i] || 'Dato') + ': <b>' + esc(x) + '</b>').join('<br>')}<br><button type="button" class="btn-mini" onclick="navigator.clipboard.writeText(this.dataset.t);this.textContent='✓ Copiado'" data-t="${esc(v.join('\n'))}">📋 Copiar datos</button></small>`;
+    }
     function celdaComprobante(o) {
       if (o.bold_estado === 'APROBADO') {
         const m = String(o.bold_metodo || '').replace(/_/g, ' ');
@@ -1556,6 +1562,7 @@
         <div class="order-detail-row"><span class="order-detail-label">WhatsApp</span><span class="order-detail-value">${esc(o.celular)}</span></div>
         <div class="order-detail-row"><span class="order-detail-label">Servicio</span><span class="order-detail-value">${esc(servicioTexto)}</span></div>
         <div class="order-detail-row"><span class="order-detail-label">Valor</span><span class="order-detail-value" style="color:#059669;">${esc(o.precio)}</span></div>
+        ${esEsim && o.dato ? String(o.dato).split(' | ').map((v, i) => `<div class="order-detail-row"><span class="order-detail-label">${['Cédula titular', 'Nombre titular', 'Expedición', 'Línea'][i] || 'Dato'}</span><span class="order-detail-value">${esc(v)}</span></div>`).join('') : ''}
       `;
       overlay.classList.add('open');
     }
@@ -1743,7 +1750,7 @@
           <td>${esc(fecha)}</td>
           <td>${esc(o.nombre || 'Sin nombre')}</td>
           <td>${esc(o.celular)}</td>
-          <td>${esc(o.operador)}</td>
+          <td>${esc(o.operador)}${datosTitular(o.dato)}</td>
           <td>${esc(o.cantidad || 1)}</td>
           <td><strong>${esc(o.precio)}</strong></td>
           <td>${celdaComprobante(o)}</td>
