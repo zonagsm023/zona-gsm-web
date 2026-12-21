@@ -73,6 +73,7 @@
     .card-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
 
     .bank-icon { width: 46px; height: 46px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 15px; }
+    .bank-icon img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; } .bank-icon.letras { color: #fff; font-size: 12px; } .account-note { display: block; font-size: 12px; color: #64748b; margin-top: 2px; }
     .icon-breb { background: #260354; color: #00e5a8; font-size: 11px; letter-spacing: -0.3px; }
     .icon-binance { background: #181a20; color: #f0b90b; }
 
@@ -210,7 +211,7 @@
 
       <div class="section-title">MÉTODOS DE PAGO</div>
 
-      <div class="cards">
+      <div class="cards" id="metodos">
         <!-- LLAVE BRE-B -->
         <div class="card">
           <div class="card-left">
@@ -304,6 +305,32 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') closeQrModal();
     });
+
+    // Las formas de pago salen del admin: lo que el dueño cambie se ve aquí solo. Si no carga, quedan las de arriba.
+    (async () => {
+      const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const js = (v) => esc(JSON.stringify(String(v == null ? '' : v)));
+      try {
+        const r = await fetch('https://telegram-zonagsm.zonagsm023.workers.dev/?action=get_metodos', { cache: 'no-store' });
+        const d = await r.json();
+        if (!d.success || !Array.isArray(d.metodos) || !d.metodos.length) return;
+        // Íconos que ya trae la página (Bre-B, Binance): se usan si el dueño no subió logo.
+        const propios = {};
+        document.querySelectorAll('#metodos .card').forEach((c) => { const n = c.querySelector('.bank-name'), i = c.querySelector('.bank-icon'); if (n && i) propios[n.textContent.trim().toUpperCase()] = i.outerHTML; });
+        const letras = (n) => esc(String(n).split(/\s+/).map((x) => x[0] || '').join('').slice(0, 3).toUpperCase());
+        document.getElementById('metodos').innerHTML = d.metodos.map((m) => `<div class="card">
+          <div class="card-left">
+            ${!m.logo && propios[m.nombre.toUpperCase()] ? propios[m.nombre.toUpperCase()] : `<div class="bank-icon${m.logo ? '' : ' letras'}" style="background:${/^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#334155'}">${m.logo ? `<img src="${esc(m.logo)}" alt="" loading="lazy">` : letras(m.nombre)}</div>`}
+            <div class="card-info"><span class="bank-name">${esc(m.nombre.toUpperCase())}</span>${m.dato ? `<span class="account-number">${esc(m.dato)}</span>` : ''}${m.titular ? `<span class="account-holder">${esc(m.titular)}</span>` : ''}${m.nota ? `<span class="account-note">${esc(m.nota)}</span>` : ''}</div>
+          </div>
+          <div class="card-actions">
+            ${m.qr ? `<button class="action-btn qr-btn" onclick='openQrModal(${js('QR ' + m.nombre + (m.titular ? ' — ' + m.titular : ''))}, ${js(m.qr)}, ${js(m.dato)}, ${js(m.nombre)})' title="Ver código QR" aria-label="Ver QR ${esc(m.nombre)}"><svg width="18" height="18"><use href="#icon-qr"/></svg></button>` : ''}
+            ${m.dato ? `<button class="action-btn copy-btn" onclick='copyText(${js(m.dato)}, ${js(m.nombre)}, this)' title="Copiar" aria-label="Copiar ${esc(m.nombre)}"><svg width="17" height="17"><use href="#icon-copy"/></svg></button>` : ''}
+          </div></div>`).join('');
+        const bio = document.querySelector('.bio');
+        if (bio) bio.textContent = 'Paga por ' + d.metodos.map((m) => m.nombre).join(', ').replace(/, ([^,]*)$/, ' o $1') + '. Copia el dato con un toque o escanea el QR.';
+      } catch (_) { /* sin conexión: quedan las de la página */ }
+    })();
 
     function copyText(text, label, btn) {
       const done = () => {

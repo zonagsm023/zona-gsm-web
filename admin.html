@@ -212,7 +212,7 @@
       .api-tabla td:nth-child(n+3)::before { display: block; font-size: 11px; color: #475569; content: 'Costo'; } .api-tabla td:nth-child(4)::before { content: 'Venta'; } .api-tabla td:nth-child(5)::before { content: 'Ganancia'; }
     }
     /* Socio: se esconde lo que solo hace el dueño. El Worker igual lo rechaza. */
-    body.socio :is(#tab-apis-btn, div:has(> #boldEstado), #tab-inventario-btn, #tab-visitas-btn, #tab-saldos-btn, #tab-resumen-btn, #chkBorrar, #chkBorrarTodo, .btn-delete, .btn-vip, [onclick^="togglePagoDespues"], [onclick^="notificarSaldo"], .auto-pie label) { display: none; }
+    body.socio :is(#tab-apis-btn, div:has(> #boldEstado), #tab-inventario-btn, #tab-visitas-btn, #tab-saldos-btn, #tab-resumen-btn, #tab-metodos-btn, #chkBorrar, #chkBorrarTodo, .btn-delete, .btn-vip, [onclick^="togglePagoDespues"], [onclick^="notificarSaldo"], .auto-pie label) { display: none; }
     body.socio .pago-select { pointer-events: none; }
     .vis { background: #fff; border: 1px solid #cbd5e1; padding: 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 20px 34px; }
     .vis h3 { font-size: 15px; } .vis p { font-size: 12.5px; color: #475569; line-height: 1.5; margin-top: 8px; }
@@ -224,6 +224,17 @@
     .res { background: #fff; border: 1px solid #cbd5e1; padding: 18px; display: grid; gap: 22px; } .res h3 { font-size: 15px; margin-bottom: 8px; } .res p { font-size: 13px; color: #475569; line-height: 1.5; margin-top: 8px; }
     .res-pest { display: flex; gap: 8px; } .res-pest [aria-pressed=true] { background: #0f172a; color: #fff; }
     .res-tot { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } .res-tot > div { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; } .res-tot span, .res-tot small { display: block; font-size: 12.5px; color: #475569; } .res-tot b { display: block; font-size: 22px; margin: 2px 0; }
+    .met-f { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid #e2e8f0; } .met-f.apagada { opacity: .6; }
+    .met-logo { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 12px; flex: none; overflow: hidden; } .met-logo img { width: 100%; height: 100%; object-fit: cover; }
+    .met-i { flex: 1 1 200px; } .met-i b { display: block; font-size: 14.5px; } .met-i small { color: #475569; font-size: 12.5px; } .met-acc { display: flex; flex-wrap: wrap; gap: 6px; }
+    .btn-guardar-met { background: #2563eb; color: #fff; border: 0; border-radius: 10px; padding: 10px 16px; font-weight: 700; cursor: pointer; }
+    .met-v { border: 0; border-radius: 16px; padding: 20px; width: min(460px, calc(100vw - 24px)); } .met-v::backdrop { background: rgba(15,23,42,.6); }
+    .met-v form { display: grid; gap: 10px; } .met-v label { display: grid; gap: 4px; font-size: 13px; color: #334155; font-weight: 600; } .met-v input:not([type=checkbox]):not([type=color]):not([type=file]) { padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 9px; font: inherit; font-size: 15px; }
+    .met-imgs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .met-imgs > div { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: #334155; } .met-imgs img { width: 100%; max-height: 130px; object-fit: contain; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; } .met-imgs input { font-size: 12px; max-width: 100%; }
+    .met-v, .met-v * { box-sizing: border-box; } .met-v { padding: 20px !important; overflow-x: hidden; } .met-v h3 { margin: 0 0 4px; }
+    .met-imgs > div { min-width: 0; align-content: start; justify-items: start; } .met-imgs img { justify-self: stretch; } .met-imgs img[hidden] { display: none !important; } .met-imgs input[type=file] { width: 100%; }
+    .met-v .btn-clear { width: auto; padding: 7px 12px; min-height: 0; height: auto; font-size: 13px; }
+    .met-chk { display: flex !important; align-items: center; gap: 8px; } .met-color { grid-template-columns: 1fr auto; align-items: center; } .met-bot { display: flex; gap: 8px; }
     .res-verde { color: #047857; } .res-rojo { color: #b91c1c; }
     .res-tabla { overflow-x: auto; max-width: 100%; } .res-tabla table { width: 100%; min-width: 0; border-collapse: collapse; font-size: 13.5px; } .res-tabla th { text-align: left; font-size: 12px; color: #475569; font-weight: 600; padding: 6px 8px 6px 0; background: none; border: 0; text-transform: none; letter-spacing: 0; } .res-tabla td { border-top: 1px solid #e2e8f0; padding: 8px 8px 8px 0; vertical-align: top; } .res-tabla td:nth-child(n+3), .res-tabla th:nth-child(n+3) { text-align: right; white-space: nowrap; } .res-tabla small { color: #64748b; }
     .res-f { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid #e2e8f0; font-size: 14px; }
@@ -282,6 +293,7 @@
       <button class="tab-btn" id="tab-checks-btn" onclick="showTab('checks')">Checks iPhone</button>
       <button class="tab-btn" id="tab-visitas-btn" onclick="showTab('visitas')">Visitas <span id="visAhora"></span></button>
       <button class="tab-btn" id="tab-saldos-btn" onclick="showTab('saldos')">Saldos <span id="salPend"></span></button>
+      <button class="tab-btn" id="tab-metodos-btn" onclick="showTab('metodos')">Formas de pago</button>
     </div>
 
     <!-- Poner cada servicio ONLINE u OFFLINE -->
@@ -316,6 +328,22 @@
     <!-- Visitas: solo las ve el dueño -->
     <div id="view-saldos" class="hidden"><div class="sal" id="salCuerpo">Cargando...</div></div>
     <div id="view-resumen" class="hidden"><div class="res" id="resCuerpo">Cargando...</div></div>
+    <div id="view-metodos" class="hidden"><div class="res" id="metCuerpo">Cargando...</div></div>
+    <dialog id="metVentana" class="met-v"><form id="metForm" method="dialog" onsubmit="metGuardar(event)">
+      <h3 id="metTitulo">Forma de pago</h3>
+      <label>Nombre que ve el cliente<input name="nombre" maxlength="40" required placeholder="Llave Bre-B"></label>
+      <label>Dato para copiar (llave, número o ID)<input name="dato" maxlength="120" placeholder="@MILLAVE"></label>
+      <label>A nombre de<input name="titular" maxlength="80" placeholder="Zona GSM"></label>
+      <label>Nota corta (opcional)<input name="nota" maxlength="200" placeholder="Solo transferencias desde Nequi o Bancolombia"></label>
+      <div class="met-imgs">
+        <div><span>Logo</span><img id="metLogoVer" alt=""><input type="file" accept="image/png,image/jpeg,image/webp" onchange="metImagen(this, 'logo', 256)"><button type="button" class="btn-clear" onclick="metQuitar('logo')">Quitar logo</button></div>
+        <div><span>QR</span><img id="metQrVer" alt=""><input type="file" accept="image/png,image/jpeg,image/webp" onchange="metImagen(this, 'qr', 900)"><button type="button" class="btn-clear" onclick="metQuitar('qr')">Quitar QR</button></div>
+      </div>
+      <label class="met-color">Color (si no tiene logo)<input name="color" type="color" value="#334155"></label>
+      <label class="met-chk"><input name="activo" type="checkbox" checked> Encendida (se ve en la web y en la app)</label>
+      <p id="metError" class="res-rojo" role="alert"></p>
+      <div class="met-bot"><button type="submit" class="btn-guardar-met">Guardar</button><button type="button" class="btn-clear" onclick="document.getElementById('metVentana').close()">Cancelar</button></div>
+    </form></dialog>
     <div id="view-visitas" class="hidden"><div class="vis" id="visCuerpo">Cargando...</div></div>
 
     <!-- Publicidad: de qué anuncio o link llegó cada cliente y cada venta -->
@@ -982,7 +1010,70 @@
       document.getElementById('tab-resumen-btn').classList.toggle('active', tabName === 'resumen');
       document.getElementById('view-resumen').classList.toggle('hidden', tabName !== 'resumen');
       if (tabName === 'resumen') cargarResumen();
+      document.getElementById('tab-metodos-btn').classList.toggle('active', tabName === 'metodos');
+      document.getElementById('view-metodos').classList.toggle('hidden', tabName !== 'metodos');
+      if (tabName === 'metodos') cargarMetodos();
     }
+
+    // ---- Formas de pago: lo que cambies aquí se ve en pagos.zonagsm.site, al pedir y en la app. Solo el dueño ----
+    let metLista = [], metEdit = null, metImgs = {};
+    function pintarMetodos() {
+      const letras = (n) => esc(String(n).split(/\s+/).map((x) => x[0] || '').join('').slice(0, 3).toUpperCase());
+      document.getElementById('metCuerpo').innerHTML = `<div><h3>Formas de pago</h3><p>Se ven en <a href="https://pagos.zonagsm.site" target="_blank" rel="noopener">pagos.zonagsm.site</a>, en las páginas de pedido y en la app. Apagada = no se ve. Usa las flechas para cambiar el orden.</p></div>
+        <div>${metLista.map((m, i) => `<div class="met-f${m.activo ? '' : ' apagada'}">
+          <span class="met-logo" style="background:${/^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#334155'}">${m.logo ? `<img src="${esc(m.logo)}" alt="">` : letras(m.nombre)}</span>
+          <span class="met-i"><b>${esc(m.nombre)}</b><small>${esc(m.dato || 'sin dato')}${m.titular ? ' · ' + esc(m.titular) : ''}${m.qr ? ' · con QR' : ' · sin QR'}${m.activo ? '' : ' · <b class="res-rojo">apagada</b>'}</small></span>
+          <span class="met-acc"><button type="button" class="btn-clear" aria-label="Subir" ${i ? '' : 'disabled'} onclick="metMover(${i}, -1)">▲</button><button type="button" class="btn-clear" aria-label="Bajar" ${i < metLista.length - 1 ? '' : 'disabled'} onclick="metMover(${i}, 1)">▼</button>
+          <button type="button" class="btn-clear" onclick="metAbrir(${m.id})">Editar</button><button type="button" class="btn-clear" onclick="metPrender(${m.id}, ${!m.activo})">${m.activo ? 'Apagar' : 'Encender'}</button><button type="button" class="btn-clear res-rojo" onclick="metBorrar(${m.id})">Quitar</button></span></div>`).join('') || '<p>No hay formas de pago. Agrega la primera.</p>'}</div>
+        <div><button type="button" class="btn-guardar-met" onclick="metAbrir(0)">+ Agregar forma de pago</button></div>`;
+    }
+    async function cargarMetodos() {
+      if (document.body.classList.contains('socio')) return;
+      try { const d = await adminGet('get_metodos_admin'); if (!d.success) throw new Error(d.error); metLista = d.metodos; pintarMetodos(); }
+      catch (e) { document.getElementById('metCuerpo').textContent = e.message || 'No se pudo cargar'; }
+    }
+    function metAbrir(id) {
+      const m = metLista.find((x) => x.id === id) || { nombre: '', dato: '', titular: '', nota: '', color: '#334155', activo: true, logo: '', qr: '' }, f = document.getElementById('metForm');
+      metEdit = id; metImgs = {};
+      for (const k of ['nombre', 'dato', 'titular', 'nota', 'color']) f.elements[k].value = m[k] || (k === 'color' ? '#334155' : '');
+      f.elements.activo.checked = m.activo !== false;
+      for (const k of ['logo', 'qr']) { const im = document.getElementById(k === 'logo' ? 'metLogoVer' : 'metQrVer'); im.src = m[k] || ''; im.hidden = !m[k]; }
+      f.querySelectorAll('input[type=file]').forEach((x) => { x.value = ''; });
+      document.getElementById('metTitulo').textContent = id ? 'Editar: ' + m.nombre : 'Nueva forma de pago';
+      document.getElementById('metError').textContent = '';
+      document.getElementById('metVentana').showModal();
+    }
+    // La imagen se achica en el navegador antes de subirla (el QR queda nítido: máximo 900 px).
+    function metImagen(input, k, max) {
+      const f = input.files && input.files[0]; if (!f) return;
+      const img = new Image(), u = URL.createObjectURL(f);
+      img.onload = () => {
+        const e = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * e); c.height = Math.round(img.height * e);
+        const x = c.getContext('2d'); if (k === 'qr') { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); } x.drawImage(img, 0, 0, c.width, c.height);
+        const v = k === 'qr' ? c.toDataURL('image/png') : c.toDataURL('image/webp', 0.9);
+        metImgs[k] = v; metImgs['quitar_' + k] = false; URL.revokeObjectURL(u);
+        const im = document.getElementById(k === 'logo' ? 'metLogoVer' : 'metQrVer'); im.src = v; im.hidden = false;
+      };
+      img.onerror = () => { document.getElementById('metError').textContent = 'No se pudo leer esa imagen.'; };
+      img.src = u;
+    }
+    function metQuitar(k) { metImgs[k] = ''; metImgs['quitar_' + k] = true; const im = document.getElementById(k === 'logo' ? 'metLogoVer' : 'metQrVer'); im.src = ''; im.hidden = true; }
+    async function metEnviar(cuerpo) {
+      const d = await adminPost(cuerpo); if (!d.success) throw new Error(d.error || 'No se pudo guardar'); await cargarMetodos(); return d;
+    }
+    async function metGuardar(ev) {
+      ev.preventDefault();
+      const f = document.getElementById('metForm'), b = f.querySelector('button[type=submit]'); b.disabled = true;
+      try {
+        await metEnviar({ action: 'metodo_guardar', id: metEdit || 0, nombre: f.elements.nombre.value, dato: f.elements.dato.value, titular: f.elements.titular.value, nota: f.elements.nota.value, color: f.elements.color.value, activo: f.elements.activo.checked, ...metImgs });
+        document.getElementById('metVentana').close();
+      } catch (e) { document.getElementById('metError').textContent = e.message; }
+      b.disabled = false;
+    }
+    async function metPrender(id, on) { const m = metLista.find((x) => x.id === id); try { await metEnviar({ action: 'metodo_guardar', id, nombre: m.nombre, dato: m.dato, titular: m.titular, nota: m.nota, color: m.color, activo: on }); } catch (e) { alert(e.message); } }
+    async function metBorrar(id) { const m = metLista.find((x) => x.id === id); if (!confirm('¿Quitar «' + m.nombre + '»? Deja de verse en la web y en la app.')) return; try { await metEnviar({ action: 'metodo_borrar', id }); } catch (e) { alert(e.message); } }
+    async function metMover(i, d) { const l = metLista.map((x) => x.id); [l[i], l[i + d]] = [l[i + d], l[i]]; try { await metEnviar({ action: 'metodos_orden', ids: l }); } catch (e) { alert(e.message); } }
 
     // ---- Resumen: qué se pidió y quién, lo que se devuelve a cada proveedor y tu ganancia. Solo el dueño ----
     let resDias = 1, resDatos = null;

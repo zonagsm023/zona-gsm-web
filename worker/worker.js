@@ -347,6 +347,31 @@ async function prepararBold(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS bold_eventos (id TEXT PRIMARY KEY, tipo TEXT, referencia TEXT, recibido TEXT)").run();
   boldListo = true;
 }
+// ---------- Formas de pago (las edita el dueño; se ven en PAGOS, al pedir y en la app) ----------
+// logo y qr: una dirección (las de antes) o la imagen guardada aquí («data:image/...»), que se sirve con metodo_img.
+let metodosListo = false;
+async function prepararMetodos(env) {
+  if (metodosListo) return;
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS metodos_pago (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, dato TEXT NOT NULL DEFAULT '',
+    titular TEXT NOT NULL DEFAULT '', nota TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '#334155', logo TEXT, qr TEXT, activo INTEGER NOT NULL DEFAULT 1,
+    orden INTEGER NOT NULL DEFAULT 0, actualizado TEXT)`).run();
+  // Las dos que ya estaban en la página PAGOS, para que nada cambie hasta que el dueño las edite.
+  const n = await env.DB.prepare("SELECT COUNT(*) n FROM metodos_pago").first();
+  if (!n.n) await env.DB.batch([
+    env.DB.prepare("INSERT INTO metodos_pago (nombre, dato, titular, color, qr, orden, actualizado) VALUES ('Llave Bre-B', '@NEQUIVIC7388', 'Victor Ruiz', '#7c3aed', 'https://zonagsm.site/PAGOS/LLAVE.jpg', 1, ?)").bind(new Date().toISOString()),
+    env.DB.prepare("INSERT INTO metodos_pago (nombre, dato, titular, color, qr, orden, actualizado) VALUES ('Binance', '91851198', 'ZonaGSM PAID', '#f0b90b', 'https://zonagsm.site/PAGOS/BINANCE.png', 2, ?)").bind(new Date().toISOString()),
+  ]);
+  metodosListo = true;
+}
+const IMG_PAGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+function urlImgPago(base, m, k) {
+  const v = m[k];
+  if (!v) return "";
+  if (/^https:\/\//.test(v)) return v;
+  return base + "?action=metodo_img&id=" + m.id + "&k=" + k + "&v=" + encodeURIComponent(m.actualizado || "");
+}
+const metodoPublico = (base, m) => ({ id: m.id, nombre: m.nombre, dato: m.dato, titular: m.titular, nota: m.nota, color: m.color, logo: urlImgPago(base, m, "logo"), qr: urlImgPago(base, m, "qr"), activo: !!m.activo, orden: m.orden });
+
 // ---------- Pedidos automáticos (los compra zona-gsm-server) ----------
 let autoListo = false;
 async function prepararAuto(env) {
@@ -1858,6 +1883,19 @@ async function atender(request, env, ctx, interno) {
 
         // ¿Se puede pagar con Bold? (en modo pruebas solo los celulares de prueba)
         // Con pin + celular también dice los descuentos de este cliente y su progreso al VIP.
+        // Formas de pago activas (sin datos privados): PAGOS, las páginas de pedido y la app.
+        if (action === "get_metodos") {
+          await prepararMetodos(env);
+          const base = url.origin + url.pathname;
+          return json({ success: true, metodos: (await filas("SELECT id, nombre, dato, titular, nota, color, logo, qr, activo, orden, actualizado FROM metodos_pago WHERE activo = 1 ORDER BY orden, id")).map(m => metodoPublico(base, m)) });
+        }
+        if (action === "metodo_img") {
+          await prepararMetodos(env);
+          const k = url.searchParams.get("k") === "logo" ? "logo" : "qr", m = await env.DB.prepare("SELECT " + k + " AS v FROM metodos_pago WHERE id = ?").bind(Number(url.searchParams.get("id")) || 0).first();
+          const x = m && /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(m.v || "");
+          if (!x) return new Response("No encontrada", { status: 404, headers: cors });
+          return new Response(Uint8Array.from(atob(x[2]), c => c.charCodeAt(0)), { headers: { ...cors, "Content-Type": x[1], "Cache-Control": "public, max-age=31536000, immutable" } });
+        }
         if (action === "get_pagos_config") {
           const cel = celular.replace(/\D/g, "");
           if (pin) {
@@ -1935,6 +1973,11 @@ async function atender(request, env, ctx, interno) {
         }
         // Resumen del admin: qué se pidió y quién, lo que hay que devolver a cada proveedor y la ganancia. Solo el dueño (no está en SOCIO_VE).
         // El costo es el real cuando el pedido pasó por la API (o está en Cuentas); si no, el del proveedor de hoy («aprox.»).
+        if (action === "get_metodos_admin") {
+          await prepararMetodos(env);
+          const base = url.origin + url.pathname;
+          return json({ success: true, metodos: (await filas("SELECT id, nombre, dato, titular, nota, color, logo, qr, activo, orden, actualizado FROM metodos_pago ORDER BY orden, id")).map(m => metodoPublico(base, m)) });
+        }
         if (action === "get_resumen") {
           const hoyB = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10), dias = url.searchParams.get("mes") === "1" ? Number(hoyB.slice(8, 10)) : Math.min(31, Math.max(1, Math.round(num(url.searchParams.get("dias"))) || 1));
           const desde = new Date(Date.parse(hoyB + "T05:00:00Z") - (dias - 1) * 86400000).toISOString().slice(0, 19).replace("T", " ");
@@ -2198,6 +2241,47 @@ async function atender(request, env, ctx, interno) {
           await env.DB.batch([Q("INSERT OR REPLACE INTO auto_config (k, v) VALUES ('rent_modo', ?)", data.modo),
             Q("DELETE FROM auto_config WHERE k IN (SELECT 'off_RENT_' || value FROM json_each(?))", JSON.stringify(data.modo === "AUTO" ? tools.filter(n => !manual.includes(n)) : tools)),
             ...(data.modo === "OFFLINE" ? manual.map(n => Q("INSERT OR REPLACE INTO auto_config (k, v) VALUES (?, '1')", "off_RENT_" + n)) : [])]);
+          return json({ success: true });
+        }
+        // Formas de pago: guardar (nueva o editada), borrar y ordenar. Solo el dueño (no están en SOCIO_HACE).
+        if (action === "metodo_guardar") {
+          await prepararMetodos(env);
+          const id = Number(data.id) || 0, nombre = str(data.nombre).trim().slice(0, 40), color = /^#[0-9a-f]{6}$/i.test(str(data.color)) ? str(data.color) : "#334155";
+          if (nombre.length < 2) return json({ success: false, error: "Escribe el nombre de la forma de pago." }, 400);
+          const img = (k, max) => {
+            if (data["quitar_" + k]) return { v: null };
+            const v = str(data[k]);
+            if (!v) return null;
+            if (!IMG_PAGO.test(v)) throw new Error("La imagen debe ser PNG, JPG o WEBP.");
+            if (v.length > max) throw new Error(k === "qr" ? "El QR pesa mucho: usa una imagen más pequeña (menos de 700 KB)." : "El logo pesa mucho: usa una imagen más pequeña (menos de 250 KB).");
+            return { v };
+          };
+          let logo, qr;
+          try { logo = img("logo", 350000); qr = img("qr", 950000); } catch (e) { return json({ success: false, error: e.message }, 400); }
+          const campos = { nombre, dato: str(data.dato).trim().slice(0, 120), titular: str(data.titular).trim().slice(0, 80), nota: str(data.nota).trim().slice(0, 200), color, activo: data.activo === false ? 0 : 1, actualizado: new Date().toISOString() };
+          if (logo) campos.logo = logo.v;
+          if (qr) campos.qr = qr.v;
+          if (id) {
+            const ks = Object.keys(campos);
+            const r = await env.DB.prepare("UPDATE metodos_pago SET " + ks.map(k => k + " = ?").join(", ") + " WHERE id = ?").bind(...ks.map(k => campos[k]), id).run();
+            if (!r.meta.changes) return json({ success: false, error: "Esa forma de pago ya no existe." }, 404);
+            return json({ success: true, id });
+          }
+          const mx = await env.DB.prepare("SELECT COALESCE(MAX(orden), 0) + 1 n FROM metodos_pago").first();
+          campos.orden = mx.n;
+          const ks = Object.keys(campos);
+          const r = await env.DB.prepare("INSERT INTO metodos_pago (" + ks.join(", ") + ") VALUES (" + ks.map(() => "?").join(", ") + ")").bind(...ks.map(k => campos[k])).run();
+          return json({ success: true, id: r.meta.last_row_id });
+        }
+        if (action === "metodo_borrar") {
+          await prepararMetodos(env);
+          await env.DB.prepare("DELETE FROM metodos_pago WHERE id = ?").bind(Number(data.id) || 0).run();
+          return json({ success: true });
+        }
+        if (action === "metodos_orden") {
+          await prepararMetodos(env);
+          const ids = (Array.isArray(data.ids) ? data.ids : []).map(Number).filter(Boolean).slice(0, 50);
+          if (ids.length) await env.DB.batch(ids.map((x, i) => env.DB.prepare("UPDATE metodos_pago SET orden = ? WHERE id = ?").bind(i + 1, x)));
           return json({ success: true });
         }
         if (action === "servicio_online") {
