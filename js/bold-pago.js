@@ -494,7 +494,7 @@
   }
   function pantallaRevisar(x, o, pedido) {
     mostrar('<div class="zgb-h">' + (pedido && x.saldo_abonado > 0 ? "Tu pedido fue rechazado" : pedido ? "Tu pedido necesita revisión" : "Estamos revisando tu pago") + '</div><span class="zgb-nro">' + esc(x.numero_orden) + "</span>" +
-      '<div class="zgb-p">' + (pedido && x.saldo_abonado > 0 ? "No se pudo hacer este pedido. Tus <b>" + cop(x.saldo_abonado) + "</b> quedaron en tu <b>saldo a favor</b>: úsalos en otro pedido o pide que te los devolvamos." : pedido ? "Hubo un problema al generar tu pedido. Ya le avisamos a Zona GSM y te escribimos por WhatsApp para entregarlo o devolverte el dinero." : "El valor pagado no coincide con el del pedido. Ya le avisamos a Zona GSM; te escribimos por WhatsApp.") + '</div>' +
+      '<div class="zgb-p">' + (pedido && x.saldo_abonado > 0 ? (x.motivo_rechazo ? "<b>Motivo:</b> " + esc(x.motivo_rechazo) + "<br>" : "No se pudo hacer este pedido. ") + "Tus <b>" + cop(x.saldo_abonado) + "</b> quedaron en tu <b>saldo a favor</b>: úsalos en otro pedido o pide que te los devolvamos." : pedido ? "Hubo un problema al generar tu pedido. Ya le avisamos a Zona GSM y te escribimos por WhatsApp para entregarlo o devolverte el dinero." : "El valor pagado no coincide con el del pedido. Ya le avisamos a Zona GSM; te escribimos por WhatsApp.") + '</div>' +
       '<button class="zgb-btn" data-zgb-cerrar="listo">Entendido</button>');
   }
   function pantallaSinConfirmar(nro, x, o) {
@@ -510,13 +510,15 @@
   function extraHistorial(o) {
     if (!o) return "";
     var uso = Number(o.saldo_usado) || 0, ab = Number(o.saldo_abonado) || 0;
-    if (ab > 0) return '<div class="zgb-hist zgb-hist-ok">💰 ' + cop(ab) + ' quedaron en tu saldo a favor · <button type="button" onclick="event.stopPropagation();ZGBold.verSaldo()">Ver mi saldo</button></div>';
-    return lineaPago(o) + (uso > 0 ? '<div class="zgb-hist zgb-hist-ok">💰 Pagaste ' + cop(uso) + " con tu saldo a favor</div>" : "");
+    var no = o.motivo_rechazo ? '<div class="zgb-hist zgb-hist-no"><b>Motivo del rechazo:</b> ' + esc(o.motivo_rechazo) + "</div>" : "";
+    if (ab > 0) return no + '<div class="zgb-hist zgb-hist-ok">💰 ' + cop(ab) + ' quedaron en tu saldo a favor · <button type="button" onclick="event.stopPropagation();ZGBold.verSaldo()">Ver mi saldo</button></div>';
+    return no + lineaPago(o) + (uso > 0 ? '<div class="zgb-hist zgb-hist-ok">💰 Pagaste ' + cop(uso) + " con tu saldo a favor</div>" : "");
   }
   function lineaPago(o) {
     var e = o.bold_estado;
+    if (e === "RECHAZADO" && o.estado === "Cancelado") return '<div class="zgb-hist">Pedido cancelado. No se cobró nada.</div>';
     if (e === "PENDIENTE") return '<div class="zgb-hist">⏳ Esperando tu pago en línea' +
-      (o.bold_url ? ' · <a href="' + esc(o.bold_url) + '" onclick="event.stopPropagation()">Pagar ahora</a>' : "") + "</div>";
+      (o.bold_url ? ' · <a href="' + esc(o.bold_url) + '" onclick="event.stopPropagation()">Pagar ahora</a>' : "") + ' · <button type="button" onclick="event.stopPropagation();ZGBold.cancelarPedido(\'' + esc(o.numero_orden) + "')\">Cancelar pedido</button></div>";
     if (e === "RECHAZADO") return '<div class="zgb-hist zgb-hist-no">El pago en línea no se completó. Haz el pedido de nuevo.</div>';
     if (e === "REVISAR") return '<div class="zgb-hist zgb-hist-no">Estamos revisando tu pago.</div>';
     if (e === "APROBADO") return '<div class="zgb-hist zgb-hist-ok">✓ Pago confirmado</div>';
@@ -578,6 +580,20 @@
     accion("[data-cancelar]", function (b) { return { action: "cancelar_devolucion", id: b.getAttribute("data-cancelar") }; });
     var p = ov.querySelector("[data-pedir]"); if (p) p.addEventListener("click", pedirDevolucion);
   }
+  // El cliente cancela un pedido que no terminó de pagar. La página se vuelve a cargar para que el historial quede al día.
+  function cancelarPedido(nro) {
+    var ov = mostrar('<div class="zgb-h">¿Cancelar este pedido?</div><span class="zgb-nro">' + esc(nro) + '</span><div class="zgb-p">Todavía no se ha pagado, así que no se cobra nada. Si usaste saldo a favor, vuelve a tu saldo.</div>' +
+      '<div class="zgs-e" role="alert"></div><button type="button" class="zgb-btn" data-si>Sí, cancelar</button><button type="button" class="zgb-btn zgb-btn2" data-zgb-cerrar="listo">No, dejarlo</button>');
+    var b = ov.querySelector("[data-si]"), err = ov.querySelector(".zgs-e"), ses = leerSesion();
+    b.addEventListener("click", function () {
+      if (!ses) { err.textContent = "Tu sesión se cerró. Entra otra vez."; return; }
+      b.disabled = true; err.textContent = "";
+      fetch(WORKER, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "cancelar_pedido", pin: ses.pin, celular: ses.celular, numero_orden: nro }) }).then(function (r) { return r.json(); }).then(function (d) {
+        if (!d || !d.success) throw new Error((d && d.error) || "No se pudo cancelar. Intenta de nuevo.");
+        mostrar('<div class="zgb-h">Pedido cancelado</div><span class="zgb-nro">' + esc(nro) + '</span><div class="zgb-p">No se cobró nada.</div><button type="button" class="zgb-btn" data-ok>Entendido</button>').querySelector("[data-ok]").addEventListener("click", function () { location.reload(); });
+      }).catch(function (e) { b.disabled = false; err.textContent = e.message === "Failed to fetch" ? "Sin conexión. Intenta de nuevo." : e.message; });
+    });
+  }
   function pedirDevolucion() {
     var idem = window.crypto && crypto.randomUUID ? crypto.randomUUID() : "";
     var ov = mostrar('<div class="zgb-h">Pedir devolución</div><div class="zgb-p">Tienes ' + cop(sal.saldo) + ". Escribe a dónde te lo enviamos. Lo revisa una persona de Zona GSM.</div>" +
@@ -600,7 +616,7 @@
   }
 
   window.ZGBold = {
-    cop: cop, conSaldo: conSaldo, verSaldo: verSaldo,
+    cop: cop, conSaldo: conSaldo, verSaldo: verSaldo, cancelarPedido: cancelarPedido,
     extraHistorial: extraHistorial,
     disponible: disponible, opciones: opciones, pct: pct, descontar: descontar, ceo: ceo, esCeo: esCeo, cuentaCambio: cuentaCambio, fiestaVip: fiestaVip,
     prepararFormulario: prepararFormulario, restaurarFormulario: restaurarFormulario,

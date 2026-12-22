@@ -181,6 +181,8 @@
 
     .hidden { display: none !important; }
     .auto-barra { border: 1px solid #a7f3d0; background: #ecfdf5; color: #065f46; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; font-size: 14px; line-height: 1.6; }
+    .sin-pagar { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; font-size: 14px; } .sin-pagar summary { cursor: pointer; font-weight: 700; } .sin-pagar p { margin: 8px 0; color: #64748b; font-size: 13px; }
+    .sin-pagar .sp-fila { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; justify-content: space-between; border-top: 1px solid #e2e8f0; padding: 9px 0; } .sin-pagar small { color: #64748b; display: block; }
     .auto-barra.ojo { border-color: #fcd34d; background: #fffbeb; color: #78350f; } .auto-barra.mal { border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
     .auto-pie { color: #334155; font-size: 13px; margin-top: 4px; } .auto-pie label { display: inline-block; margin-left: 14px; white-space: nowrap; cursor: pointer; }
     .cell-select-wrapper:has(+ .auto-celda) { height: 34px; min-height: 34px; }
@@ -289,6 +291,7 @@
       <button type="button" id="boldBoton" class="bold-boton" onclick="cambiarBold()">…</button>
     </div>
     <div id="autoBarra" class="auto-barra" hidden></div>
+    <details id="sinPagar" class="sin-pagar" hidden><summary></summary><p>El cliente los empezó y no terminó el pago en línea, por eso no salen en las listas. Al cancelar uno se le quita de «Pendiente» y no se cobra nada.</p><div></div></details>
     <div class="tabs">
       <button class="tab-btn" id="tab-resumen-btn" onclick="showTab('resumen')">Resumen</button>
       <button class="tab-btn active" id="tab-orders-btn" onclick="showTab('orders')">Órdenes</button>
@@ -877,6 +880,21 @@
         pintarAuto(); renderOrdenes(ordenesCache); renderEsimOrdenes(esimCache); renderRentalOrdenes(rentalsCache);
       } catch (e) { /* se intenta otra vez */ }
     }
+    // Pedidos sin pagar (solo el dueño)
+    async function cargarSinPagar() {
+      if (document.body.classList.contains('socio')) return;
+      try {
+        const d = await adminGet('get_sin_pagar'), c = document.getElementById('sinPagar');
+        if (!d.success) return;
+        c.hidden = !d.pedidos.length;
+        c.querySelector('summary').textContent = `🕓 ${d.pedidos.length} pedido${d.pedidos.length === 1 ? '' : 's'} sin pagar`;
+        c.querySelector('div').innerHTML = d.pedidos.map(p => `<div class="sp-fila"><span><b>${esc(p.numero_orden)}</b> · ${esc(p.servicio)} · $${Number(p.precio).toLocaleString('es-CO')}<small>${esc(p.nombre)} · ${esc(p.celular)}${p.fecha ? ' · ' + esc(new Date(p.fecha.replace(' ', 'T') + 'Z').toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'medium', timeStyle: 'short' })) : ''}${p.saldo ? ' · apartó $' + p.saldo.toLocaleString('es-CO') + ' de su saldo' : ''}</small></span><button type="button" class="btn-mini btn-delete" data-n="${esc(p.numero_orden)}" onclick="cancelarSinPagar(this.dataset.n)">Cancelar pedido</button></div>`).join('');
+      } catch (e) { /* se intenta otra vez */ }
+    }
+    async function cancelarSinPagar(n) {
+      if (!confirm('¿Cancelar ' + n + '? No está pagado: no se cobra nada y al cliente se le quita de «Pendiente».')) return;
+      await enviarAccion({ action: 'cancelar_sin_pago', numero_orden: n }, cargarSinPagar);
+    }
     async function autoEnviar(n) {
       const a = autoMapa[n] || {};
       if (!confirm((a.estado === 'REVISAR' ? a.motivo + '\n\n¿Seguro que quieres enviar otra vez ' : '¿Enviar al proveedor ') + n + '? Se descuenta de tu saldo.')) return;
@@ -912,8 +930,8 @@
       cargarBold();
       // Quien administra no cuenta como visita en ninguna página de zonagsm.site
       document.cookie = 'zg_admin=1; max-age=31536000; path=/; SameSite=Lax' + (/(^|\.)zonagsm\.site$/.test(location.hostname) ? '; domain=.zonagsm.site' : '');
-      cargarVisitas(); cargarSaldos();
-      if (!window._relojVis) window._relojVis = setInterval(() => { if (!document.hidden) { cargarVisitas(); cargarSaldos(); } }, 30000);
+      cargarVisitas(); cargarSaldos(); cargarSinPagar();
+      if (!window._relojVis) window._relojVis = setInterval(() => { if (!document.hidden) { cargarVisitas(); cargarSaldos(); cargarSinPagar(); } }, 30000);
       // En vivo: si se cambia desde la app Admin, aquí se ve en segundos
       if (!window._relojBold) {
         window._relojBold = setInterval(cargarBold, 10000);

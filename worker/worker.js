@@ -441,7 +441,19 @@ async function prepararAuto(env) {
     proveedor TEXT, proveedor_id INTEGER, prov_sid TEXT, prov_ref TEXT, respuesta TEXT NOT NULL DEFAULT '', costo_usd REAL, costo_cop INTEGER, creado TEXT NOT NULL, actualizado TEXT NOT NULL)`).run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_auto_estado ON auto_pedidos (estado, creado)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_config (k TEXT PRIMARY KEY, v TEXT NOT NULL)").run();
+  // rechazo = por qué no se pudo hacer el pedido, en palabras para el cliente.
+  try { await env.DB.prepare("SELECT rechazo FROM auto_pedidos LIMIT 1").first(); }
+  catch (_) { try { await env.DB.prepare("ALTER TABLE auto_pedidos ADD COLUMN rechazo TEXT").run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; } }
   autoListo = true;
+}
+// Lo que respondió el proveedor, en palabras para el cliente: sin enlaces, contactos ni nombres de proveedores.
+function motivoRechazo(texto) {
+  const t = String(texto || "").replace(/<[^>]*>/g, " ").replace(/https?:\/\/\S+|www\.\S+|\S+@\S+/gi, " ").replace(/punto\s*digital|heart\s*unlocks?/gi, " ").replace(/[^\p{L}\p{N}\s.,;:()\/¿?¡!%+-]/gu, " ").replace(/\s+/g, " ").trim();
+  if (/\bno\b.{0,20}\btitular\b|not? .{0,20}\b(owner|holder)\b/i.test(t)) return "Los datos no corresponden al titular de la línea.";
+  if (/(incorrect|invalid|wrong|bad) (line|phone)? ?number/i.test(t)) return "El número de línea no es correcto.";
+  if (/imei (was |is )?(rejected|invalid|incorrect|wrong)|(rejected|invalid|incorrect|wrong|bad) imei/i.test(t)) return "El IMEI no fue aceptado.";
+  if (/not found/i.test(t)) return "No se encontró información con los datos enviados.";
+  return /\p{L}{2}/u.test(t) ? t.slice(0, 200) : "No se pudo completar el servicio.";
 }
 // Contador de visitas (solo el dueño). quien y equipo son códigos que cambian cada día: no se guarda la IP ni el celular. canal: W = web, A = app de Android.
 let visitasListo = false;
@@ -1083,10 +1095,12 @@ async function atender(request, env, ctx, interno) {
     }
     // A cada pedido del cliente: cuánto pagó con saldo y cuánto le quedó a favor.
     async function conSaldo(cel, ordenes) {
-      await prepararSaldo(env);
-      const m = {};
+      await prepararSaldo(env); await prepararAuto(env);
+      const m = {}, por = {};
+      const no = ordenes.filter(esRechazado).map(o => o.numero_orden);
+      if (no.length) for (const x of await filas("SELECT numero_orden, rechazo FROM auto_pedidos WHERE rechazo <> '' AND numero_orden IN (SELECT value FROM json_each(?))", JSON.stringify(no))) por[x.numero_orden] = x.rechazo;
       for (const x of await filas("SELECT ref, tipo, SUM(monto) AS n FROM saldo_movs WHERE celular = ? AND tipo IN ('USO', 'ABONO') GROUP BY ref, tipo", str(cel))) m[x.tipo + x.ref] = x.n;
-      return ordenes.map(o => ({ ...o, saldo_usado: -(m["USO" + o.numero_orden] || 0), saldo_abonado: m["ABONO" + o.numero_orden] || 0 }));
+      return ordenes.map(o => ({ ...o, saldo_usado: -(m["USO" + o.numero_orden] || 0), saldo_abonado: m["ABONO" + o.numero_orden] || 0, motivo_rechazo: por[o.numero_orden] || "" }));
     }
     async function verSaldo(cel) {
       await liberarReservas(cel, 60);
@@ -1497,6 +1511,21 @@ async function atender(request, env, ctx, interno) {
       return o;
     }
 
+    // Cancela un pedido que se empezó a pagar en línea y no se terminó (lo hace el cliente o el dueño). Antes le pregunta a Bold: si ya pagó, no se cancela.
+    // Si alguien paga después con el enlace viejo, no se compra nada: el dinero queda en su saldo a favor.
+    async function cancelarSinPago(pref, o) {
+      const YA = json({ success: false, error: "Ese pedido ya está pagado: no se puede cancelar." }, 409);
+      if (!["PENDIENTE", "RECHAZADO"].includes(o.bold_estado)) return str(o.pago).toLowerCase() === "pagado" ? YA : json({ success: false, error: "Ese pedido no está esperando un pago en línea." }, 409);
+      await prepararBold(env); await prepararSaldo(env);
+      let x;
+      try { x = await revisarPagoOrden(pref, o); } catch (e) { console.error("Cancelar", o.numero_orden, e && e.message); return json({ success: false, error: "No pudimos confirmar con Bold si ya está pagado. Intenta en unos minutos." }, 503); }
+      if (!["PENDIENTE", "RECHAZADO"].includes(x.bold_estado)) return YA;
+      const r = await env.DB.prepare("UPDATE " + SERVICES[pref].table + " SET bold_estado = 'RECHAZADO', estado = 'Cancelado' WHERE numero_orden = ? AND bold_estado IN ('PENDIENTE', 'RECHAZADO') AND LOWER(COALESCE(pago, '')) <> 'pagado'").bind(o.numero_orden).run();
+      if (!r.meta.changes) return YA;
+      await soltarUso(o, "No se terminó el pago");
+      return null;
+    }
+
     // Por si un aviso de Bold no llegó: revisa los últimos pedidos que siguen esperando pago.
     async function conciliarPendientes() {
       if (!modoB) return;
@@ -1718,6 +1747,29 @@ async function atender(request, env, ctx, interno) {
       return r;
     }
 
+    // El proveedor rechazó el pedido: se rechaza, el dinero vuelve al saldo del cliente y queda el motivo. Todo junto o nada,
+    // y solo si el admin no lo atendió mientras tanto (repetirlo no devuelve dos veces).
+    async function rechazarSolo(nro, texto) {
+      const pref = nro.split("-")[0], sv = SERVICES[pref];
+      if (!sv) return json({ success: false, error: "Pedido no válido" }, 400);
+      await prepararSaldo(env); await prepararAuto(env);
+      const o = await env.DB.prepare("SELECT * FROM " + sv.table + " WHERE numero_orden = ?").bind(nro).first();
+      if (!o) return json({ success: false, error: "Pedido no encontrado." }, 404);
+      const t = new Date().toISOString(), motivo = motivoRechazo(texto), favor = Math.round(await abonoDe({ ...o, estado: "Rechazado" }));
+      const si = " AND EXISTS (SELECT 1 FROM auto_pedidos z WHERE z.numero_orden = ?1 AND z.estado = 'EN_PROCESO')", T = (q, ...v) => env.DB.prepare(q).bind(nro, ...v);
+      const l = await env.DB.batch([
+        T("INSERT INTO saldo_movs (celular, monto, tipo, ref, nota, creado) SELECT ?2, ?3, 'ABONO', ?1, 'Pedido rechazado', ?4 WHERE ?3 > 0 AND (SELECT COALESCE(SUM(monto), 0) FROM saldo_movs WHERE ref = ?1 AND tipo = 'ABONO') = 0" + si, str(o.celular), favor, t),
+        T("UPDATE " + sv.table + " SET estado = 'Rechazado' WHERE numero_orden = ?1" + si),
+        T("UPDATE cuentas_movimientos SET estado = 'RECHAZADO' WHERE external_key = ?2" + si, pref + ":" + nro),
+        T("UPDATE auto_pedidos SET estado = 'MANUAL', rechazo = ?2, motivo = ?3, actualizado = ?4 WHERE numero_orden = ?1 AND estado = 'EN_PROCESO'", motivo, ("El proveedor lo rechazó: " + (texto || "sin motivo") + ". Se rechazó solo" + (favor > 0 ? " y $" + favor.toLocaleString("es-CO") + " volvieron al saldo del cliente." : ".")).slice(0, 600), t),
+      ]);
+      if (l[3].meta.changes) {
+        avisarCambio(sv, nro); revisarVipDeOrden(sv, nro);
+        enSegundoPlano(avisoTelegram("❌ *Pedido rechazado por el proveedor*\n*Orden N°:* " + nro + "\n*Motivo:* " + (texto || "sin motivo").replace(/[*_`\[\]]/g, " ").slice(0, 300) + "\n" + (favor > 0 ? "💰 $" + favor.toLocaleString("es-CO") + " volvieron al saldo del cliente." : "No había pago que devolver.") + "\nEl cliente ya ve el rechazo y el motivo."));
+      }
+      return json({ success: true, hecho: !!l[3].meta.changes });
+    }
+
     async function accionAdminSinAviso(action, data) {
       const [pref, tipo] = ADMIN_ACTIONS[action];
       const sv = SERVICES[pref];
@@ -1734,6 +1786,12 @@ async function atender(request, env, ctx, interno) {
         if (tipo === "delete" && !esRechazado(antes) && str(antes.pago).toLowerCase() !== "pagado") await fijarSaldo(antes.celular, "USO", nro, 0, "El pedido se eliminó");
       }
 
+      // El proveedor ya lo había rechazado y el admin lo confirma: el cliente ve el motivo.
+      if (tipo === "status" && mapEstado(data.estado) === "RECHAZADO") {
+        await prepararAuto(env);
+        const a = await env.DB.prepare("SELECT respuesta FROM auto_pedidos WHERE numero_orden = ? AND estado = 'REVISAR' AND motivo LIKE '%lo rechazó%'").bind(nro).first();
+        if (a) await env.DB.prepare("UPDATE auto_pedidos SET rechazo = ? WHERE numero_orden = ?").bind(motivoRechazo(a.respuesta), nro).run();
+      }
       if (tipo === "delete" || tipo === "deliver" || (tipo === "status" && mapEstado(data.estado) !== "EN PROCESO")) await quitarDeFila(nro);
       if (tipo === "status") {
         await env.DB.prepare("UPDATE " + sv.table + " SET estado = ? WHERE numero_orden = ?").bind(str(data.estado), nro).run();
@@ -2028,7 +2086,7 @@ async function atender(request, env, ctx, interno) {
           return json({ success: true, orden: {
             numero_orden: o.numero_orden, precio: o.precio, pago: o.pago, estado: o.estado,
             bold_estado: o.bold_estado || "", bold_url: o.bold_estado === "PENDIENTE" ? o.bold_url || "" : "",
-            saldo_usado: await usoDe(nro), saldo_abonado: await netoDe(nro, "ABONO"),
+            saldo_usado: await usoDe(nro), saldo_abonado: await netoDe(nro, "ABONO"), motivo_rechazo: ((await conSaldo(cli.celular, [o]))[0] || {}).motivo_rechazo || "",
             bold_metodo: o.bold_metodo || "", operador: o.operador || "", cantidad: o.cantidad || 1, tool: o.tool || "", tiempo: o.tiempo || "",
             qr_url: o.qr_url || "", numero_esim: o.numero_esim || "", credenciales: o.credenciales || "",
           } });
@@ -2052,6 +2110,14 @@ async function atender(request, env, ctx, interno) {
         const SIN_BOLD_PENDIENTE = " WHERE COALESCE(bold_estado, '') NOT IN ('PENDIENTE', 'RECHAZADO') ORDER BY id DESC";
         if (["get_orders", "get_esim_orders", "get_rental_orders"].includes(action)) { await prepararBold(env); enSegundoPlano(conciliarPendientes()); }
         if (action === "get_bold") return json({ success: true, encendido: !!modoBC, disponible: !!modoB, modo: modoB || "apagado", recargo: boldRecargo, recargo_ceo: boldRecargoCeo });
+        // Pedidos que el cliente empezó y no terminó de pagar en línea: no salen en las listas. Solo el dueño (no está en SOCIO_VE).
+        if (action === "get_sin_pagar") {
+          await prepararBold(env); await prepararSaldo(env);
+          const l = [];
+          for (const [pref, sv] of Object.entries(SERVICES)) for (const o of await filas("SELECT *, " + SQL_USO + " FROM " + sv.table + " WHERE bold_estado = 'PENDIENTE' ORDER BY id DESC LIMIT 100"))
+            l.push({ numero_orden: o.numero_orden, nombre: o.nombre || "", celular: o.celular || "", servicio: textoServicio(pref, o), precio: num(o.precio), saldo: Math.max(0, -o.uso), fecha: o.fecha || "" });
+          return json({ success: true, pedidos: l.sort((a, b) => (a.fecha < b.fecha ? 1 : -1)) });
+        }
         if (action === "get_auto") {
           await prepararAuto(env);
           const cfg = Object.fromEntries(((await env.DB.prepare("SELECT k, v FROM auto_config").all()).results || []).map(x => [x.k, x.v]));
@@ -2207,6 +2273,7 @@ async function atender(request, env, ctx, interno) {
         // zona-gsm-server avisa: pedido entregado, o algo que debe ver el admin
         if (interno) {
           if (action === "push_server") return json({ success: true, estados: await pushServer(env, (Array.isArray(data.envios) ? data.envios : []).slice(0, 20)) });
+          if (action === "auto_rechazo") return rechazarSolo(str(data.numero_orden), str(data.texto));
           if (action !== "auto_aviso") return json({ success: false, error: "Acción no válida" }, 400);
           const nro = str(data.numero_orden), pref = nro.split("-")[0], sv = SERVICES[pref];
           if (!sv) return json({ success: false, error: "Pedido no válido" }, 400);
@@ -2259,6 +2326,17 @@ async function atender(request, env, ctx, interno) {
             enSegundoPlano(avisoTelegram("💸 *Piden una devolución*\n*Cliente:* " + str(c.nombre).replace(/[*_`\[\]]/g, " ") + "\n*Cel:* " + c.celular + "\n*Valor:* $" + monto.toLocaleString("es-CO") + "\nLa cuenta está en el Admin, pestaña Saldos."));
           }
           return json({ success: true, ...await verSaldo(c.celular) });
+        }
+
+        // El cliente cancela un pedido suyo que no terminó de pagar
+        if (action === "cancelar_pedido") {
+          if (limitado("can:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos. Espera unos minutos." }, 429);
+          const c = await clienteValido(data.pin, data.celular);
+          if (!c) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
+          const nro = str(data.numero_orden), pref = nro.split("-")[0], sv = SERVICES[pref];
+          const o = sv && await env.DB.prepare("SELECT * FROM " + sv.table + " WHERE numero_orden = ? AND celular = ?").bind(nro, c.celular).first();
+          if (!o) return json({ success: false, error: "Pedido no encontrado." }, 404);
+          return await cancelarSinPago(pref, o) || json({ success: true });
         }
 
         // Foto de perfil del cliente (la sube él mismo con su PIN). quitar = la borra.
@@ -2321,6 +2399,16 @@ async function atender(request, env, ctx, interno) {
         }
 
         if (ADMIN_ACTIONS[action]) return await accionAdmin(action, data);
+
+        if (action === "cancelar_sin_pago") { // solo el dueño: no está en SOCIO_HACE
+          const nro = str(data.numero_orden), pref = nro.split("-")[0], sv = SERVICES[pref];
+          const o = sv && await env.DB.prepare("SELECT * FROM " + sv.table + " WHERE numero_orden = ?").bind(nro).first();
+          if (!o) return json({ success: false, error: "Pedido no encontrado." }, 404);
+          const no = await cancelarSinPago(pref, o);
+          if (no) return no;
+          avisarCambio(sv, nro);
+          return json({ success: true });
+        }
 
         // ---------- Saldos y devoluciones (solo el dueño: no están en SOCIO_HACE) ----------
         if (action === "saldo_devolucion") {
