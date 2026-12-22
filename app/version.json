@@ -1,7 +1,7 @@
 {
-  "version": "1.13.0",
-  "notas": "Nuevo en eSIM: convierte tu chip físico a eSIM con tu mismo número. Y si eres CEO ves tus precios del proveedor con la corona 👑",
-  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/app-v1.13.0/zona-gsm.apk",
-  "bytes": 75192452,
-  "fecha": "2026-12-21T17:44:31Z"
+  "version": "1.14.0",
+  "notas": "Ves tu saldo a favor en Inicio y en Perfil. Si un pedido se rechaza ves el motivo y cuánto volvió a tu saldo. Y puedes cancelar los pedidos que no terminaste de pagar",
+  "url": "https://github.com/zonagsm023/zona-gsm-web/releases/download/app-v1.14.0/zona-gsm.apk",
+  "bytes": 75290756,
+  "fecha": "2026-12-22T19:03:49Z"
 }
