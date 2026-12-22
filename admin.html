@@ -221,7 +221,7 @@
       .api-tabla td:nth-child(n+3)::before { display: block; font-size: 11px; color: #475569; content: 'Costo'; } .api-tabla td:nth-child(4)::before { content: 'Venta'; } .api-tabla td:nth-child(5)::before { content: 'Ganancia'; }
     }
     /* Socio: se esconde lo que solo hace el dueño. El Worker igual lo rechaza. */
-    body.socio :is(#tab-apis-btn, div:has(> #boldEstado), #tab-inventario-btn, #tab-visitas-btn, #tab-saldos-btn, #tab-resumen-btn, #tab-metodos-btn, #chkBorrar, #chkBorrarTodo, .btn-delete, .btn-vip, [onclick^="togglePagoDespues"], [onclick^="notificarSaldo"], .auto-pie label) { display: none; }
+    body.socio :is(#tab-apis-btn, div:has(> #boldEstado), #tab-inventario-btn, #tab-visitas-btn, #tab-saldos-btn, #tab-resumen-btn, #tab-metodos-btn, #chkBorrar, #chkBorrarTodo, [onclick^="salAjustar"], .btn-delete, .btn-vip, [onclick^="togglePagoDespues"], [onclick^="notificarSaldo"], .auto-pie label) { display: none; }
     body.socio .pago-select { pointer-events: none; }
     .vis { background: #fff; border: 1px solid #cbd5e1; padding: 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 20px 34px; }
     .vis h3 { font-size: 15px; } .vis p { font-size: 12.5px; color: #475569; line-height: 1.5; margin-top: 8px; }
@@ -250,6 +250,9 @@
     @media (max-width: 560px) { .res-tot { gap: 6px; } .res-tot > div { padding: 8px; } .res-tot b { font-size: 15px; } .res { padding: 12px; } .res-tabla table { font-size: 12.5px; } }
     .sal-tot { display: flex; flex-wrap: wrap; gap: 12px 34px; } .sal-tot b { display: block; font-size: 24px; } .sal-tot span { font-size: 13px; color: #475569; }
     .sal-f { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 0; border-top: 1px solid #e2e8f0; font-size: 13.5px; } .sal-f > div { flex: 1 1 220px; line-height: 1.5; } .sal-f small { color: #475569; font-size: 12.5px; } .sal-f > b { font-size: 16px; white-space: nowrap; }
+    .salv-info { background: #f1f5f9; border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 13.5px; line-height: 1.55; } .salv-info:empty { display: none; } .salv-info small { color: #92400e; }
+    .salv-dos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; } .salv-dos button { min-height: 44px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font: inherit; font-weight: 700; cursor: pointer; } .salv-dos button[aria-pressed=true] { background: #0f172a; color: #fff; border-color: #0f172a; }
+    .salv-queda { font-size: 13.5px; font-weight: 700; color: #065f46; min-height: 20px; margin-top: 8px; } .salv-ok { min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #c81d4e; color: #fff; font: inherit; font-weight: 700; cursor: pointer; } .salv-ok:disabled { opacity: .5; }
     .sal-ped { display: inline-block; margin-top: 4px; font-size: 11.5px; font-weight: 700; color: #065f46; white-space: nowrap; }
     .vis-canal { font-size: 11px; color: #475569; white-space: nowrap; }
 </style>
@@ -341,6 +344,16 @@
     <div id="view-saldos" class="hidden"><div class="sal" id="salCuerpo">Cargando...</div></div>
     <div id="view-resumen" class="hidden"><div class="res" id="resCuerpo">Cargando...</div></div>
     <div id="view-metodos" class="hidden"><div class="res" id="metCuerpo">Cargando...</div></div>
+    <dialog id="salVentana" class="met-v"><form method="dialog" onsubmit="salGuardar(event)">
+      <h3 style="margin:0 0 12px;">Saldo del cliente</h3>
+      <label id="salvElegir">Cliente (escribe el nombre o el celular)<input id="salvBusca" list="salvLista" autocomplete="off" oninput="salvPintar()"></label><datalist id="salvLista"></datalist>
+      <div id="salvInfo" class="salv-info"></div>
+      <div class="salv-dos" role="group" aria-label="Qué quieres hacer"><button type="button" id="salvMas" aria-pressed="true" onclick="salvModo(1)">➕ Sumar</button><button type="button" id="salvMenos" aria-pressed="false" onclick="salvModo(-1)">➖ Restar</button></div>
+      <label>¿Cuánto? (en pesos)<input id="salvValor" inputmode="numeric" autocomplete="off" placeholder="50.000" oninput="salvPintar()"></label>
+      <label>Motivo (el cliente lo ve)<input id="salvNota" maxlength="120" autocomplete="off"></label>
+      <div id="salvQueda" class="salv-queda"></div><div id="salvError" role="alert" style="color:#b91c1c;font-weight:700;"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;"><button type="button" class="btn-clear" onclick="document.getElementById('salVentana').close()">Cancelar</button><button type="submit" id="salvGuardar" class="salv-ok">Sumar saldo</button></div>
+    </form></dialog>
     <dialog id="metVentana" class="met-v"><form id="metForm" method="dialog" onsubmit="metGuardar(event)">
       <h3 id="metTitulo">Forma de pago</h3>
       <label>Nombre que ve el cliente<input name="nombre" maxlength="40" required placeholder="Llave Bre-B"></label>
@@ -1195,12 +1208,13 @@
       const suma = (l, k) => l.reduce((a, x) => a + x[k], 0), debe = suma(d.clientes, 'saldo'), pide = suma(d.pendientes, 'monto'), quien = (x) => `<strong>${esc(x.nombre || 'Cliente')}</strong> · ${esc(x.celular)}`;
       document.getElementById('salCuerpo').innerHTML = `
         <div class="sal-tot"><div><b>${pesos(debe)}</b><span>en saldo de ${d.clientes.length} cliente${d.clientes.length === 1 ? '' : 's'}</span></div><div><b>${pesos(pide)}</b><span>en devoluciones por enviar</span></div></div>
+        <div><button type="button" class="salv-ok" onclick="salAjustar('')">➕ Sumar o restar saldo a un cliente</button></div>
         <div><h3>Devoluciones por enviar</h3>${d.pendientes.map(x => `<div class="sal-f"><div>${quien(x)}<br><strong>${esc(x.medio)}: ${esc(x.cuenta)}</strong> · a nombre de ${esc(x.titular)}<br><small>${hora(x.creado)} · ${esc(x.id)}</small></div><b>${pesos(x.monto)}</b>
           <button type="button" class="btn-clear" data-id="${esc(x.id)}" onclick="salPagar(this)">✅ Ya la envié</button><button type="button" class="btn-clear" data-id="${esc(x.id)}" onclick="salCancelar(this)">Cancelar</button></div>`).join('') || '<p>No hay ninguna pendiente.</p>'}
           <p>Primero envía el dinero desde tu cuenta y después toca «Ya la envié». El sistema solo lo anota: no mueve dinero.</p></div>
         <div><h3>Clientes con saldo</h3>${d.clientes.map(x => `<div class="sal-f"><div>${quien(x)}</div><b>${pesos(x.saldo)}</b>
-          <button type="button" class="btn-clear" data-c="${esc(x.celular)}" data-s="${x.saldo}" onclick="salDevolver(this)">Ya le devolví dinero</button><button type="button" class="btn-clear" data-c="${esc(x.celular)}" onclick="salAjustar(this.dataset.c)">Ajustar</button></div>`).join('') || '<p>Ningún cliente tiene saldo. Cuando rechaces un pedido pagado, el dinero aparece aquí.</p>'}
-          <p><button type="button" class="btn-clear" onclick="salAjustar('')">Dar o quitar saldo a otro cliente</button></p></div>
+          <button type="button" class="btn-clear" data-c="${esc(x.celular)}" data-s="${x.saldo}" onclick="salDevolver(this)">Ya le devolví dinero</button><button type="button" class="btn-clear" data-c="${esc(x.celular)}" onclick="salAjustar(this.dataset.c)">Sumar o restar</button></div>`).join('') || '<p>Ningún cliente tiene saldo. Cuando rechaces un pedido pagado, el dinero aparece aquí.</p>'}
+          </div>
         <div><h3>Últimos movimientos</h3>${d.movimientos.map(x => `<div class="sal-f"><div>${quien(x)}<br>${SAL_QUE[x.tipo]} · ${esc(x.ref)}${x.nota ? ' · ' + esc(x.nota) : ''}<br><small>${hora(x.creado)}</small></div><b style="color:${x.monto > 0 ? '#047857' : '#0f172a'}">${x.monto > 0 ? '+' : '−'}${pesos(x.monto)}</b></div>`).join('') || '<p>Todavía no hay movimientos.</p>'}</div>
         ${d.resueltas.length ? `<div><h3>Devoluciones resueltas</h3>${d.resueltas.map(x => `<div class="sal-f"><div>${quien(x)}<br>${x.estado === 'PAGADA' ? '✅ Enviada' : 'Cancelada, volvió a su saldo'}${x.medio ? ' · ' + esc(x.medio + ' ' + x.cuenta) : ''}${x.nota ? ' · ' + esc(x.nota) : ''}<br><small>${hora(x.resuelto)}${/^https:/.test(x.comprobante_url || '') ? ` · <a href="${esc(x.comprobante_url)}" target="_blank" rel="noopener">Comprobante</a>` : ''}</small></div><b>${pesos(x.monto)}</b></div>`).join('')}</div>` : ''}`;
     }
@@ -1210,7 +1224,7 @@
         const d = await adminGet('get_saldos'); if (!d.success) throw new Error(d.error);
         const igual = salDatos && JSON.stringify(d) === JSON.stringify(salDatos);
         salDatos = d; document.getElementById('salPend').textContent = d.pendientes.length ? '🔴 ' + d.pendientes.length : '';
-        if (!igual) pintarSaldos();
+        if (!igual) { pintarSaldos(); if (clientesCache.length) renderClientes(clientesCache); }
         const m = JSON.stringify(d.ordenes);
         if (m !== salMapa) { salMapa = m; renderOrdenes(ordenesCache); renderEsimOrdenes(esimCache); renderRentalOrdenes(rentalsCache); }
       } catch (e) { if (!salDatos) document.getElementById('salCuerpo').textContent = e.message || 'No se pudo cargar'; }
@@ -1240,11 +1254,58 @@
       const v = prompt('¿Cuánto le devolviste ya por fuera? Se descuenta de su saldo.', b.dataset.s); if (v === null) return;
       await salEnviar(b, { action: 'saldo_devolver', celular: b.dataset.c, monto: salValor(v), idem: crypto.randomUUID() });
     }
+    // Sumar o restar saldo a un cliente: se elige de la lista, se ve lo que tiene, lo que debe y cómo queda.
+    let salvCel = '', salvSigno = 1, salvIdem = '';
+    const saldoCli = (cel) => { const x = salDatos && salDatos.clientes.find(y => String(y.celular) === String(cel)); return x ? x.saldo : 0; };
+    const pesosDe = (v) => { const t = String(v == null ? '' : v).replace(/[^\d.,]/g, ''); return /^\d{1,3}(\.\d{3})+$/.test(t) ? Number(t.replace(/\./g, '')) : Math.round(Number(t.replace(',', '.')) || 0); };
+    function deudaCli(cel) {
+      const l = [...ordenesCache, ...esimCache, ...rentalsCache].filter(o => String(o.celular) === String(cel) && String(o.pago || '').toLowerCase() !== 'pagado' && !/rechaz|cancel/i.test(o.estado || ''));
+      return { n: l.length, total: l.reduce((a, o) => a + pesosDe(o.precio), 0) };
+    }
     async function salAjustar(cel) {
-      const c = cel || prompt('Celular del cliente:'); if (!c) return;
-      const v = prompt('¿Cuánto? Escribe 10000 para sumar o -10000 para quitar.'); if (v === null) return;
-      const nota = prompt('Motivo (el cliente lo ve):'); if (nota === null) return;
-      await salEnviar(null, { action: 'saldo_ajuste', celular: c.replace(/\D/g, ''), monto: salValor(v), nota, idem: crypto.randomUUID() });
+      salvCel = String(cel || ''); salvSigno = 1; salvIdem = crypto.randomUUID();
+      for (const x of ['salvBusca', 'salvValor', 'salvNota']) document.getElementById(x).value = '';
+      document.getElementById('salvError').textContent = '';
+      document.getElementById('salvElegir').hidden = !!salvCel; document.getElementById('salvElegir').style.display = salvCel ? 'none' : '';
+      document.getElementById('salVentana').showModal();
+      salvModo(1);
+      if (!clientesCache.length) await cargarClientes();
+      document.getElementById('salvLista').innerHTML = clientesCache.map(c => `<option value="${esc((c.nombre || 'Sin nombre') + ' · ' + c.celular)}"></option>`).join('');
+      salvPintar();
+    }
+    function salvModo(s) {
+      salvSigno = s;
+      document.getElementById('salvMas').setAttribute('aria-pressed', s > 0); document.getElementById('salvMenos').setAttribute('aria-pressed', s < 0);
+      document.getElementById('salvNota').placeholder = s > 0 ? 'Ej: Dinero que enviaste por Nequi' : 'Ej: Pago de un servicio';
+      document.getElementById('salvGuardar').textContent = s > 0 ? 'Sumar saldo' : 'Restar saldo';
+      salvPintar();
+    }
+    function salvCliente() {
+      if (salvCel) return clientesCache.find(c => String(c.celular) === salvCel) || { celular: salvCel, nombre: '' };
+      const t = document.getElementById('salvBusca').value.trim(), d = (t.match(/\d{10}$/) || [''])[0];
+      return d ? clientesCache.find(c => String(c.celular) === d) || null : null;
+    }
+    function salvPintar() {
+      const c = salvCliente(), v = salValor(document.getElementById('salvValor').value.replace(/-/g, '')), q = document.getElementById('salvQueda');
+      if (!c) { document.getElementById('salvInfo').innerHTML = ''; q.textContent = ''; return; }
+      const s = saldoCli(c.celular), d = deudaCli(c.celular), queda = s + salvSigno * v;
+      document.getElementById('salvInfo').innerHTML = `<strong>${esc(c.nombre || 'Cliente')}</strong> · ${esc(c.celular)}<br>Tiene a favor: <b>${pesos(s)}</b><br>Te debe: <b>${pesos(d.total)}</b>${d.n ? ` en ${d.n} pedido${d.n === 1 ? '' : 's'} sin pagar<br><small>Si el dinero es para pagar esos pedidos, no lo sumes aquí: márcalos «Pagado» en Órdenes.</small>` : ''}`;
+      q.style.color = queda < 0 ? '#b91c1c' : ''; q.textContent = !v ? '' : queda < 0 ? 'Solo tiene ' + pesos(s) + ' a favor: no se puede restar más.' : 'Le quedan ' + pesos(queda) + ' a favor.';
+    }
+    async function salGuardar(e) {
+      e.preventDefault();
+      const c = salvCliente(), v = salValor(document.getElementById('salvValor').value.replace(/-/g, '')), nota = document.getElementById('salvNota').value.trim(), err = document.getElementById('salvError'), b = document.getElementById('salvGuardar');
+      err.textContent = !c ? 'Elige el cliente de la lista.' : !v ? 'Escribe cuánto.' : nota.length < 3 ? 'Escribe el motivo: el cliente lo ve.' : '';
+      if (err.textContent || b.disabled) return;
+      b.disabled = true;
+      try {
+        // La misma clave en cada intento: si se corta la conexión y se repite, no suma dos veces.
+        const d = await adminPost({ action: 'saldo_ajuste', celular: String(c.celular), monto: salvSigno * v, nota, idem: salvIdem });
+        if (!d.success) throw new Error(d.error || 'No se pudo guardar');
+        document.getElementById('salVentana').close();
+        await cargarSaldos();
+      } catch (x) { err.textContent = x.message === 'Failed to fetch' ? 'Sin conexión. Toca otra vez: no se suma dos veces.' : x.message; }
+      b.disabled = false;
     }
 
     // ---- Online / Offline ----
@@ -1908,7 +1969,7 @@
             <button type="button" class="btn-mini" style="margin-top:6px;${Number(c.pago_despues) === 1 ? 'background:#dbeafe;color:#1e40af;border:1px solid #93c5fd;' : ''}" data-id="${esc(c.id)}" data-v="${Number(c.pago_despues) === 1 ? 0 : 1}" onclick="togglePagoDespues(this.dataset.id, Number(this.dataset.v))">${Number(c.pago_despues) === 1 ? '🤝 Paga después ✓' : '🤝 Dejar pagar después'}</button>
             <button type="button" class="btn-mini btn-ceo${isCeo ? ' is-ceo' : ''}" style="margin-top:6px;" data-id="${esc(c.id)}" data-v="${isCeo ? 0 : 1}" data-nombre="${esc(c.nombre || '')}" onclick="toggleCeo(this)">${isCeo ? '👑 CEO ✓' : '👑 Hacer CEO'}</button>
             <div style="font-size:11px;color:#92400e;margin-top:4px;">${isVip ? esc(c.servicios || 0) + ' servicios pagados' : esc(c.servicios || 0) + '/10 para VIP' + (Number(c.vip_bloqueado) === 1 ? ' (automático apagado)' : '')}</div></td>
-          <td><button type="button" class="btn-mini" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;margin:0 6px 6px 0;" data-cel="${esc(c.celular)}" data-nombre="${esc(c.nombre || '')}" onclick="notificarSaldo(this)">🔔 Notificar saldo</button><button type="button" class="btn-mini btn-delete" data-id="${esc(c.id)}" data-nombre="${esc(c.nombre || '')}" onclick="eliminarCliente(this.dataset.id, this.dataset.nombre)">🗑️ Eliminar</button></td>
+          <td><button type="button" class="btn-mini" style="background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;margin:0 6px 6px 0;" data-c="${esc(c.celular)}" onclick="salAjustar(this.dataset.c)">💰 Saldo: ${pesos(saldoCli(c.celular))}</button><button type="button" class="btn-mini" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;margin:0 6px 6px 0;" data-cel="${esc(c.celular)}" data-nombre="${esc(c.nombre || '')}" onclick="notificarSaldo(this)">🔔 Cobrar lo que debe</button><button type="button" class="btn-mini btn-delete" data-id="${esc(c.id)}" data-nombre="${esc(c.nombre || '')}" onclick="eliminarCliente(this.dataset.id, this.dataset.nombre)">🗑️ Eliminar</button></td>
         `;
         tbody.appendChild(tr);
       });

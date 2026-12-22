@@ -539,7 +539,7 @@
     }).catch(function () { return sal; });
   }
   function pintarPildora() {
-    var b = document.getElementById("zgs-pil"), barra = document.querySelector(".zg-session-bar"), hay = sal && (sal.saldo > 0 || sal.movimientos.length);
+    var b = document.getElementById("zgs-pil"), barra = document.querySelector(".zg-session-bar"), hay = !!sal; // con la sesión abierta siempre se ve, aunque sea $0
     if (!b) {
       if (!hay || !barra) return;
       b = document.createElement("button");
@@ -569,7 +569,7 @@
       return "<div><span>" + esc(que) + "<small>" + esc([det, fecha(m.creado)].filter(Boolean).join(" · ")) + (d && d.comprobante_url && m.monto < 0 ? ' · <a href="' + esc(d.comprobante_url) + '" target="_blank" rel="noopener">Comprobante</a>' : "") + '</small></span><b class="' + (m.monto > 0 ? "zgs-mas" : "") + '">' + (m.monto > 0 ? "+" : "−") + cop(Math.abs(m.monto)) + "</b></div>";
     }).join("");
     var ov = mostrar('<div class="zgb-h">Mi saldo a favor</div><div class="zgs-n">' + cop(sal.saldo) + "</div>" +
-      '<div class="zgb-p">' + (sal.saldo > 0 ? "Úsalo en cualquier pedido: al pagar te sale la opción. Si no alcanza, solo pagas lo que falta." : "Aquí queda tu dinero si un pedido pagado se rechaza.") + "</div>" +
+      '<div class="zgb-p">' + (sal.saldo > 0 ? "Úsalo en cualquier pedido: al pagar te sale la opción. Si no alcanza, solo pagas lo que falta." : "Aquí queda tu dinero cuando nos lo envías por adelantado o si un pedido pagado se rechaza.") + "</div>" +
       sal.apartado.map(function (a) { return '<div class="zgs-caja"><b>' + cop(a.monto) + "</b> están apartados en el pedido " + esc(a.numero_orden) + ", que falta terminar de pagar." + (a.bold_url ? ' <a href="' + esc(a.bold_url) + '">Pagar ahora</a>' : "") + '<br><button type="button" data-liberar="' + esc(a.numero_orden) + '">Cancelar ese pedido y recuperar mi saldo</button></div>'; }).join("") +
       (pend ? '<div class="zgs-caja">⏳ Pediste que te devolvamos <b>' + cop(pend.monto) + "</b> a " + esc(pend.medio + " " + pend.cuenta) + '. Te lo enviamos a esa cuenta.<br><button type="button" data-cancelar="' + esc(pend.id) + '">Cancelar y dejarlo en mi saldo</button></div>' : "") +
       (sal.saldo > 0 && !pend ? '<button type="button" class="zgb-btn zgb-btn2" data-pedir>Quiero que me lo devuelvan</button>' : "") +
