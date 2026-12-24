@@ -619,7 +619,8 @@
 
   <script src="https://zonagsm.site/js/medir.js?v=2"></script>
   <script src="https://zonagsm.site/js/visita.js?v=1" defer></script>
-  <script src="https://zonagsm.site/js/bold-pago.js?v=3.9"></script>
+  <script src="https://zonagsm.site/js/bold-pago.js?v=4.0"></script>
+  <script src="https://zonagsm.site/js/aviso.js?v=1" defer></script>
   <script src="https://zonagsm.site/js/metodos-pago.js?v=1" defer></script>
   <script src="https://zonagsm.site/js/foto-perfil.js?v=1" defer></script>
   <script>
@@ -627,8 +628,10 @@
 
     // Precios del Worker: si el proveedor subió un costo, aquí se ve el precio nuevo.
     let preciosVivos = null;
-    const preciosListos = fetch(WORKER_URL + "?action=get_precios", { cache: "no-store" }).then(r => r.json()).then(d => { if (d.success) { preciosVivos = d; pintarPrecios(); } }).catch(() => {});
+    const preciosListos = fetch(WORKER_URL + "?action=get_precios", { cache: "no-store" }).then(r => r.json()).then(d => { if (d.success) { preciosVivos = d; if (window.ZGBold && ZGBold.ponerPromo) ZGBold.ponerPromo(d.promo); pintarPrecios(); } }).catch(() => {});
     const precioVivo = (op, fijo) => (window.ZGBold && ZGBold.ceo ? ZGBold.ceo('ESIM', String(op).replace(/^E-?SIM\s+/i, "")) : 0) || (preciosVivos && preciosVivos.ESIM[String(op).toUpperCase().replace(/^E-?SIM\s+/, "")]) || fijo;
+    // Con descuento del dueño: el precio real tachado y el nuevo.
+    const rebajado = (op) => (window.ZGBold && ZGBold.rebaja ? ZGBold.rebaja('ESIM', String(op).replace(/^E-?SIM\s+/i, "")) : 0);
     const estaOff = (op) => !!(preciosVivos && preciosVivos.off && preciosVivos.off.ESIM.includes(String(op).toUpperCase().replace(/^E-?SIM\s+/, "")));
     // El dueño lo puso OFFLINE desde el admin.
     function ponerOffline(c) {
@@ -641,7 +644,7 @@
     function pintarPrecios() {
       document.querySelectorAll(".card[onclick^='openEsimBox(']").forEach(c => {
         const m = /openEsimBox\('([^']+)'.*?, (\d+), true\)/.exec(c.getAttribute("onclick")), s = c.querySelector(".price-note");
-        if (m && s) s.textContent = "$" + Number(precioVivo(m[1], +m[2])).toLocaleString("es-CO") + (window.ZGBold && ZGBold.esCeo && ZGBold.esCeo() ? " 👑 CEO" : "");
+        if (m && s) s.innerHTML = (rebajado(m[1]) ? '<s style="opacity:.6;font-weight:600;">$' + Number(precioVivo(m[1], +m[2])).toLocaleString("es-CO") + "</s> $" + rebajado(m[1]).toLocaleString("es-CO") : "$" + Number(precioVivo(m[1], +m[2])).toLocaleString("es-CO")) + (window.ZGBold && ZGBold.esCeo && ZGBold.esCeo() ? " 👑 CEO" : "");
         if (m && estaOff(m[1])) ponerOffline(c);
       });
     }
@@ -751,7 +754,9 @@
       return currentEsimUnitPrice * qty;
     }
     function esimConDescuento(pct) {
-      return window.ZGBold && ZGBold.descontar ? ZGBold.descontar(esimTotalLista(), pct) : esimTotalLista();
+      const n = window.ZGBold && ZGBold.descontar ? ZGBold.descontar(esimTotalLista(), pct) : esimTotalLista();
+      const r = rebajado(currentEsimName);
+      return r ? Math.min(n, r * Math.max(1, parseInt(document.getElementById("esimQtyField").value, 10) || 1)) : n;
     }
     function zgbOpciones() {
       return {
@@ -838,6 +843,8 @@
       const pct = window.ZGBold && ZGBold.pct ? ZGBold.pct() : 0;
       if (window.ZGBold && ZGBold.esCeo && ZGBold.esCeo()) {
         pill.textContent = "Total 👑 CEO: " + formatCOP(total);
+      } else if (total > 0 && rebajado(currentEsimName) && esimConDescuento(pct) < ZGBold.descontar(total, pct)) {
+        pill.innerHTML = "Total: <strong>" + formatCOP(esimConDescuento(pct)) + '</strong> <span style="text-decoration:line-through;opacity:.6;">' + formatCOP(total) + "</span>";
       } else if (total > 0 && pct > 0) {
         pill.innerHTML = "Total (-" + pct + " %): <strong>" + formatCOP(ZGBold.descontar(total, pct)) + "</strong> " +
           '<span style="text-decoration:line-through;opacity:.6;">' + formatCOP(total) + "</span>";
@@ -1249,7 +1256,7 @@
           btn.textContent = "Abriendo el pago...";
           await ZGBold.pagar({
             action: "create_esim_order", nombre: cliente.nombre, celular: cliente.celular, pin: currentPin,
-            operador: currentEsimName, cantidad: qty, precio: totalFormatted, dato,
+            operador: currentEsimName, cantidad: qty, precio: totalFormatted, dato, visto: ZGBold.visto(zgbOpciones(), true),
           });
           return;
         }
@@ -1266,6 +1273,7 @@
             operador: currentEsimName,
             cantidad: qty,
             precio: totalFormatted,
+            visto: window.ZGBold && ZGBold.visto ? ZGBold.visto(zgbOpciones(), false) : 0,
             dato,
             comprobanteBase64: receiptBase64,
             usar_saldo: !!(window.ZGBold && ZGBold.conSaldo && ZGBold.conSaldo(document.getElementById("esimForm"))),

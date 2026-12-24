@@ -659,7 +659,8 @@
 
   <script src="https://zonagsm.site/js/medir.js?v=2"></script>
   <script src="https://zonagsm.site/js/visita.js?v=1" defer></script>
-  <script src="https://zonagsm.site/js/bold-pago.js?v=3.9"></script>
+  <script src="https://zonagsm.site/js/bold-pago.js?v=4.0"></script>
+  <script src="https://zonagsm.site/js/aviso.js?v=1" defer></script>
   <script src="https://zonagsm.site/js/metodos-pago.js?v=1" defer></script>
   <script src="https://zonagsm.site/js/foto-perfil.js?v=1" defer></script>
   <script>
@@ -667,13 +668,16 @@
 
     // Precios del Worker: si el proveedor subió un costo, aquí se ve el precio nuevo.
     let preciosVivos = null;
-    const preciosListos = fetch(WORKER_URL + "?action=get_precios", { cache: "no-store" }).then(r => r.json()).then(d => { if (d.success) { preciosVivos = d; pintarPrecios(); } }).catch(() => {});
+    const preciosListos = fetch(WORKER_URL + "?action=get_precios", { cache: "no-store" }).then(r => r.json()).then(d => { if (d.success) { preciosVivos = d; if (window.ZGBold && ZGBold.ponerPromo) ZGBold.ponerPromo(d.promo); pintarPrecios(); } }).catch(() => {});
     function precioVivo(op, fijo) {
       const c = window.ZGBold && ZGBold.ceo ? ZGBold.ceo('ORD', op) : 0;
       if (c) return "$" + c.toLocaleString("es-CO");
       const n = preciosVivos && preciosVivos.ORD[String(op).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase()];
       return n ? "$" + n.toLocaleString("es-CO") : fijo;
     }
+    // Con descuento del dueño: el precio real tachado y el nuevo.
+    const rebajado = (op) => (window.ZGBold && ZGBold.rebaja ? ZGBold.rebaja('ORD', op) : 0);
+    const precioHtml = (op, fijo) => { const r = rebajado(op), p = precioVivo(op, fijo); return r ? '<s style="opacity:.6;font-weight:600;">' + p + '</s> $' + r.toLocaleString("es-CO") : p; };
     const estaOff = (op) => !!(preciosVivos && preciosVivos.off && preciosVivos.off.ORD.includes(String(op).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase()));
     // El dueño lo puso OFFLINE desde el admin.
     function ponerOffline(c) {
@@ -686,11 +690,11 @@
     function pintarPrecios() {
       document.querySelectorAll(".card[onclick^='openImeiBox(']").forEach(c => {
         const op = /openImeiBox\('([^']+)'/.exec(c.getAttribute("onclick"))[1], s = c.querySelector(".op-price-sub span");
-        if (s && /\$/.test(s.textContent)) s.textContent = precioVivo(op, s.textContent.replace(/ 👑.*$/, "")) + (op === "CLARO" ? " / " + precioVivo("CLARO_LINEA", "$45.000") : "") + (window.ZGBold && ZGBold.esCeo && ZGBold.esCeo() ? " 👑 CEO" : "");
+        if (s && /\$/.test(s.textContent)) s.innerHTML = precioHtml(op, s.textContent.replace(/ 👑.*$/, "")) + (op === "CLARO" ? " / " + precioHtml("CLARO_LINEA", "$45.000") : "") + (window.ZGBold && ZGBold.esCeo && ZGBold.esCeo() ? " 👑 CEO" : "");
         if (estaOff(op)) ponerOffline(c);
       });
-      document.getElementById("claroBtnSoloImei").textContent = "IMEI + Línea (" + precioVivo("CLARO", "$15.000") + ")";
-      document.getElementById("claroBtnLineaDesactivada").textContent = "Línea desactivada (" + precioVivo("CLARO_LINEA", "$45.000") + ")";
+      document.getElementById("claroBtnSoloImei").innerHTML = "IMEI + Línea (" + precioHtml("CLARO", "$15.000") + ")";
+      document.getElementById("claroBtnLineaDesactivada").innerHTML = "Línea desactivada (" + precioHtml("CLARO_LINEA", "$45.000") + ")";
     }
     const PAYMENT_STATE_KEY = "zg_admin_payment_states";
     const PIN_SESSION_KEY = "zg_registros_pin_session_v1";
@@ -814,7 +818,9 @@
       return Number(String(currentPrice || '').replace(/\D/g, '')) || 0;
     }
     function imeiConDescuento(pct) {
-      return window.ZGBold && ZGBold.descontar ? ZGBold.descontar(imeiPrecioLista(), pct) : imeiPrecioLista();
+      const n = window.ZGBold && ZGBold.descontar ? ZGBold.descontar(imeiPrecioLista(), pct) : imeiPrecioLista();
+      const r = rebajado(isClaroSelected && claroMode !== 'imei' ? 'CLARO_LINEA' : currentOperator);
+      return r ? Math.min(n, r) : n;
     }
     function zgbOpciones() {
       return {
@@ -1439,6 +1445,8 @@
       const pct = window.ZGBold && ZGBold.pct ? ZGBold.pct() : 0;
       if (window.ZGBold && ZGBold.esCeo && ZGBold.esCeo()) {
         el.textContent = 'Valor 👑 CEO: ' + currentPrice;
+      } else if (base > 0 && imeiConDescuento(pct) < (window.ZGBold && ZGBold.descontar ? ZGBold.descontar(base, pct) : base)) {
+        el.innerHTML = 'Valor: ' + zgFormatoCop(imeiConDescuento(pct)) + ' <span style="text-decoration:line-through;opacity:.6;">' + zgFormatoCop(base) + '</span>';
       } else if (base > 0 && pct > 0) {
         el.innerHTML = 'Valor (-' + pct + ' %): ' + zgFormatoCop(ZGBold.descontar(base, pct)) +
           ' <span style="text-decoration:line-through;opacity:.6;">' + zgFormatoCop(base) + '</span>';
@@ -1560,7 +1568,7 @@
         // Precio de referencia (el Worker calcula el real según el cliente y cómo paga)
         const precioLista = imeiPrecioLista();
         const pctRef = window.ZGBold && ZGBold.pct ? ZGBold.pct() : 0;
-        const precioFinal = (pctRef > 0 && precioLista > 0) ? zgFormatoCop(imeiConDescuento(pctRef)) : currentPrice;
+        const precioFinal = ((pctRef > 0 || imeiConDescuento(0) < precioLista) && precioLista > 0) ? zgFormatoCop(imeiConDescuento(pctRef)) : currentPrice;
 
         const input = document.getElementById('imeiField');
         const simInput = document.getElementById('simLineField');
@@ -1603,11 +1611,13 @@
           boton.textContent = 'Abriendo el pago...';
           delete datosParaEnviar.comprobanteBase64;
           datosParaEnviar.action = 'create_order';
+          datosParaEnviar.visto = ZGBold.visto(zgbOpciones(), true);
           await ZGBold.pagar(datosParaEnviar);
           return;
         }
 
         boton.textContent = 'Enviando...';
+        if (window.ZGBold && ZGBold.visto) datosParaEnviar.visto = ZGBold.visto(zgbOpciones(), false);
 
         const response = await fetch(WORKER_URL, {
           method: 'POST',
@@ -1624,7 +1634,7 @@
           throw new Error(result.error || 'Error desconocido');
         }
       } catch (error) {
-        showToast('Error al enviar la solicitud. Intenta de nuevo.');
+        showToast('No se pudo enviar: ' + (error.message || 'intenta de nuevo.'));
         console.error(error);
       } finally {
         boton.textContent = textoOriginal;

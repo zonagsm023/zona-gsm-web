@@ -255,7 +255,13 @@
     .salv-queda { font-size: 13.5px; font-weight: 700; color: #065f46; min-height: 20px; margin-top: 8px; } .salv-ok { min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #c81d4e; color: #fff; font: inherit; font-weight: 700; cursor: pointer; } .salv-ok:disabled { opacity: .5; }
     .sal-ped { display: inline-block; margin-top: 4px; font-size: 11.5px; font-weight: 700; color: #065f46; white-space: nowrap; }
     .vis-canal { font-size: 11px; color: #475569; white-space: nowrap; }
-</style>
+  /* Aviso y descuento (pestaña Publicidad) */
+    .promo-caja { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); margin-bottom: 14px; } .promo-caja[hidden] { display: none; }
+    .promo-caja section { background: #fff; border: 1px solid #cbd5e1; padding: 15px; } .promo-caja h3 { font-size: 15px; font-weight: 800; margin: 0 0 6px; } .promo-caja p { font-size: 13px; color: #475569; margin: 0 0 10px; }
+    .promo-caja span { display: inline-block; font-size: 12.5px; font-weight: 700; padding: 3px 10px; border-radius: 99px; } .promo-caja .on { background: #dcfce7; color: #166534; } .promo-caja .off { background: #f1f5f9; color: #475569; }
+    .promo-caja img { display: block; max-width: 100%; max-height: 260px; margin-top: 10px; border-radius: 10px; } .promo-pct { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 14px; } .promo-pct b { font-size: 22px; } .promo-caja input[type=range] { width: 100%; accent-color: #c81d4e; }
+    .promo-caja table { width: 100%; min-width: 0; margin-top: 8px; } .promo-caja th, .promo-caja td { text-align: right; padding: 7px 4px; } .promo-caja :is(th, td):first-child { text-align: left; } .promo-caja s, .promo-caja small { color: #64748b; font-weight: 400; } .promo-bot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .promo-bot label { cursor: pointer; }
+  </style>
 </head>
 <body>
 
@@ -373,6 +379,7 @@
 
     <!-- Publicidad: de qué anuncio o link llegó cada cliente y cada venta -->
     <div id="view-publicidad" class="hidden">
+      <div id="promoCaja" class="promo-caja"></div>
       <div style="background:#fff;border:1px solid #cbd5e1;padding:15px;display:flex;flex-direction:column;gap:12px;">
         <div style="font-weight:800;font-size:15px;">¿De dónde vienen las ventas?</div>
         <div style="font-size:12.5px;color:#475569;line-height:1.5;">Cada anuncio lleva su link con <b>?ref=</b> (ej. <code>https://registros.zonagsm.site/?ref=fb-imei</code>). Aquí ves cuántos clientes nuevos, pedidos y ventas pagadas trajo cada uno. Solo cuenta a quienes entraron por un link con ref.</div>
@@ -1468,7 +1475,49 @@
     }
 
     // ---- Publicidad (fuente de cada cliente y pedido) ----
+    let promo = null;
+    const copP = (n) => '$' + Math.round(n).toLocaleString('es-CO');
+    // La misma cuenta del Worker (conPromo): rebaja la ganancia y nunca baja del costo.
+    const rebajadoP = (x, p) => Math.min(x.normal, Math.ceil((x.costo + (x.normal - x.costo) * (100 - p) / 100) / 100) * 100);
+    const nombreP = (x) => ({ ORD: 'No Registro ', ESIM: 'eSIM ', RENT: '' })[x.s] + x.n;
+    const filasPromo = (p) => promo.ejemplos.map(x => { const n = rebajadoP(x, p); return `<tr><td>${esc(nombreP(x))}<br><small>te cuesta ${copP(x.costo)}</small></td><td><s>${copP(x.normal)}</s><br><b>${copP(n)}</b></td><td><b>${copP(n - x.costo)}</b></td></tr>`; }).join('');
+    async function cargarPromo() {
+      const c = document.getElementById('promoCaja');
+      if (sessionStorage.getItem('zg_socio')) { c.hidden = true; return; } // solo el dueño
+      try {
+        promo = await adminGet('get_promo'); if (!promo.success) throw new Error(promo.error);
+        const p = promo.pct || 50;
+        c.innerHTML = `<section><h3>Aviso al entrar</h3><p>Tu imagen sale en el centro de la web y de la app, una vez al día por cliente.</p>
+          ${promo.aviso ? `<span class="${promo.aviso_on ? 'on' : 'off'}">${promo.aviso_on ? 'Se está mostrando' : 'Apagado'}</span><img src="${WORKER_URL}?action=aviso_img&id=${promo.aviso}" alt="Tu aviso">` : ''}
+          <div class="promo-bot"><label class="btn-refresh">${promo.aviso ? 'Cambiar imagen' : 'Elegir imagen'}<input type="file" accept="image/*" hidden onchange="subirAviso(this)"></label>${promo.aviso ? `<button type="button" class="${promo.aviso_on ? 'btn-clear' : 'btn-guardar-met'}" onclick="guardarPromo({ action: 'aviso_guardar', ver: ${!promo.aviso_on} })">${promo.aviso_on ? 'Quitar aviso' : 'Mostrar aviso'}</button>` : ''}</div></section>
+          <section><h3>Descuento sobre mi ganancia</h3><p>El costo nunca se toca. El cliente ve el precio real tachado y el nuevo.</p>
+          <span class="${promo.pct ? 'on' : 'off'}">${promo.pct ? 'Encendido: ' + promo.pct + ' % de tu ganancia' : 'Precios normales'}</span>
+          <label class="promo-pct" for="promoPct">Descuento <b id="promoN">${p} %</b></label><input type="range" id="promoPct" min="1" max="100" value="${p}" oninput="document.getElementById('promoN').textContent = this.value + ' %'; document.getElementById('promoEj').innerHTML = filasPromo(+this.value)">
+          <table><thead><tr><th>Ejemplo</th><th>Precio</th><th>Ganas</th></tr></thead><tbody id="promoEj">${filasPromo(p)}</tbody></table>
+          <div class="promo-bot"><button type="button" class="btn-guardar-met" onclick="guardarPromo({ action: 'promo_guardar', pct: +document.getElementById('promoPct').value })">Aplicar a toda la web</button>${promo.pct ? `<button type="button" class="btn-clear" onclick="guardarPromo({ action: 'promo_guardar', pct: 0 })">Volver a precio normal</button>` : ''}</div></section>`;
+      } catch (e) { c.textContent = e.message || 'No se pudo cargar'; }
+    }
+    async function guardarPromo(d) {
+      try { const r = await adminPost(d); if (!r.success) throw new Error(r.error || 'No se pudo guardar'); await cargarPromo(); } catch (e) { alert(e.message); }
+    }
+    function subirAviso(input) {
+      const f = input.files && input.files[0]; if (!f) return;
+      const img = new Image(), u = URL.createObjectURL(f);
+      img.onload = () => {
+        let v = '';
+        for (const [max, q] of [[1200, .88], [1200, .75], [1000, .7], [800, .6]]) {
+          const e = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * e); c.height = Math.round(img.height * e);
+          const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+          v = c.toDataURL('image/jpeg', q); if (v.length < 850000) break;
+        }
+        URL.revokeObjectURL(u);
+        if (confirm('¿Mostrar este aviso a todos al entrar, en la web y en la app?')) guardarPromo({ action: 'aviso_guardar', img: v });
+      };
+      img.onerror = () => alert('No se pudo leer esa imagen.');
+      img.src = u; input.value = '';
+    }
     async function cargarPublicidad() {
+      cargarPromo();
       const tb = document.getElementById('pubTabla');
       try {
         const d = await adminGet('get_fuentes');

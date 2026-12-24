@@ -65,6 +65,16 @@
     var k = String(nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
     return Number((info.ceo[pref] || {})[k]) || 0;
   }
+  // Descuento del dueño: precio rebajado por unidad que mandó el Worker (get_precios). 0 = ese servicio no baja.
+  var promo = null;
+  function ponerPromo(p) { promo = p || null; }
+  function rebaja(pref, nombre) {
+    if (!promo || esCeo()) return 0;
+    return Number((promo[pref] || {})[String(nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim()]) || 0;
+  }
+  // El total que el cliente está viendo según cómo paga: el Worker no cobra más que esto sin avisar.
+  function visto(o, enLinea) { return info ? precioCon(o, enLinea ? info.ahora : info.despues) : 0; }
+
   // Aplica un descuento (%) y redondea a la centena, igual que el Worker.
   function descontar(n, p) {
     if (p === undefined) p = pct();
@@ -145,6 +155,7 @@
       o.submitBtn.addEventListener("click", function () { delete o.form.dataset.zgbDespues; });
     }
     var ahora = info && info.ahora ? info.ahora : 0;
+    if (ahora && precioCon(o, 0) > 0 && precioCon(o, ahora) >= precioCon(o, 0)) ahora = 0; // el descuento de la página ya es mejor
     var cli = info && info.cliente;
     var falta = cli && !Number(cli.is_vip) && !Number(cli.is_ceo) && cli.vip_meta ? Math.max(0, Number(cli.vip_meta) - Number(cli.servicios || 0)) : 0;
     caja.innerHTML = (ahora ? '<div class="zgb-desc">💡 Si pagas de una vez tienes <b>' + ahora + " % de descuento</b>.</div>" : "") +
@@ -618,7 +629,7 @@
   window.ZGBold = {
     cop: cop, conSaldo: conSaldo, verSaldo: verSaldo, cancelarPedido: cancelarPedido,
     extraHistorial: extraHistorial,
-    disponible: disponible, opciones: opciones, pct: pct, descontar: descontar, ceo: ceo, esCeo: esCeo, cuentaCambio: cuentaCambio, fiestaVip: fiestaVip,
+    disponible: disponible, opciones: opciones, pct: pct, descontar: descontar, ceo: ceo, esCeo: esCeo, ponerPromo: ponerPromo, rebaja: rebaja, visto: visto, cuentaCambio: cuentaCambio, fiestaVip: fiestaVip,
     prepararFormulario: prepararFormulario, restaurarFormulario: restaurarFormulario,
     actualizarBoton: actualizarBoton, activo: activo, pagar: pagar, revisarRetorno: revisarRetorno, ponerCss: ponerCss,
   };

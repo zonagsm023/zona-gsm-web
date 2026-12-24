@@ -336,26 +336,50 @@ async function calcularPrecio(env, pref, data, pct, cantidad, conAlza = true) {
 // a los $100. Nunca más que el precio normal. Si de un servicio no se sabe el costo, paga el precio VIP (nunca a pérdida).
 // CLARO con línea desactivada no tiene costo de API: va a precio VIP. Devuelve COP por unidad: { ORD: {TIGO: 7600}, ESIM: {...}, RENT: {...} }
 async function preciosCeo(env) {
+  return cadaPrecio(await normalYCosto(env), (x) => x.costo > 0 ? Math.min(arriba100(x.costo), x.normal) : conDescuento(x.normal, DESCUENTOS.vip.ahora));
+}
+const arriba100 = (n) => Math.ceil(Math.round(n * 100) / 10000) * 100;
+const cadaPrecio = (l, f) => Object.fromEntries(Object.entries(l).map(([p, m]) => [p, Object.fromEntries(Object.entries(m).map(([n, x]) => [n, f(x)]))]));
+// Precio normal y costo del proveedor en COP por unidad: { ORD: { TIGO: { normal, costo } }, ESIM, RENT }. costo 0 = no se sabe.
+async function normalYCosto(env) {
   const [{ apis, rentas }, rate, sube, off] = await Promise.all([mapaApis(env), tasaUsdCop(), alzas(env), apagados(env)]);
-  const arriba = (n) => Math.ceil(n / 100) * 100, vip = (n) => conDescuento(n, DESCUENTOS.vip.ahora), r = { ORD: {}, ESIM: {}, RENT: {} };
-  const costo = (l, n) => { const x = ((apis && apis[l]) || []).find(v => v.n === n); return x && x.costo > 0 && rate ? arriba(x.costo * rate) : 0; };
-  for (const [n, base] of Object.entries(PRECIOS_REGISTRO)) {
-    if (!base) continue;
-    const normal = base + (sube.ORD[n] || 0), c = n === "CLARO_LINEA" ? 0 : costo("ORD", n);
-    r.ORD[n] = c ? Math.min(c, normal) : vip(normal);
-  }
-  for (const [n, base] of Object.entries(PRECIOS_ESIM)) {
-    if (!base) continue;
-    const normal = base + (sube.ESIM[n] || 0), c = costo("ESIM", n);
-    r.ESIM[n] = c ? Math.min(c, normal) : vip(normal);
-  }
+  const r = { ORD: {}, ESIM: {}, RENT: {} }, cop = (x) => x && x.costo > 0 && rate ? x.costo * rate : 0;
+  const costo = (l, n) => cop(((apis && apis[l]) || []).find(v => v.n === n));
+  for (const [n, base] of Object.entries(PRECIOS_REGISTRO)) if (base) r.ORD[n] = { normal: base + (sube.ORD[n] || 0), costo: n === "CLARO_LINEA" ? 0 : costo("ORD", n) };
+  for (const [n, base] of Object.entries(PRECIOS_ESIM)) if (base) r.ESIM[n] = { normal: base + (sube.ESIM[n] || 0), costo: costo("ESIM", n) };
   for (const n of Object.keys(TOOLS_RENTA)) {
     if (!TOOLS_RENTA[n][0] || off.RENT.includes(n)) continue;
-    const normal = calcularRenta(n, sube.RENT, rate), sid = rentas[n], x = sid && apis && (apis.servicios || []).find(v => String(v.sid) === String(sid));
-    r.RENT[n] = x && x.costo > 0 ? Math.min(arriba(x.costo * rate), normal) : vip(normal);
+    const sid = rentas[n];
+    r.RENT[n] = { normal: calcularRenta(n, sube.RENT, rate), costo: cop(sid && apis && (apis.servicios || []).find(v => String(v.sid) === String(sid))) };
   }
   return r;
 }
+// ---------- Descuento del dueño: rebaja pct % de la GANANCIA, nunca del costo ----------
+// Redondea hacia arriba a los $100, así nunca queda por debajo del costo. Sin costo conocido no hay rebaja.
+const conPromo = ({ normal, costo }, pct) => costo > 0 && normal > costo ? Math.min(normal, arriba100(costo + (normal - costo) * (100 - pct) / 100)) : normal;
+async function promoPct(env) {
+  await prepararAuto(env);
+  const x = await env.DB.prepare("SELECT v FROM auto_config WHERE k = 'promo'").first(), p = Math.trunc(Number(x && x.v) || 0);
+  return p >= 1 && p <= 100 ? p : 0;
+}
+// Solo los servicios que de verdad bajan: { ORD: { TIGO: 20000 }, ESIM, RENT } en COP por unidad, o null si no hay descuento.
+async function rebajas(env) {
+  const pct = await promoPct(env);
+  if (!pct) return null;
+  return Object.fromEntries(Object.entries(await normalYCosto(env)).map(([p, m]) => [p, Object.fromEntries(Object.entries(m).map(([n, x]) => [n, conPromo(x, pct), x.normal]).filter(([, a, b]) => a < b).map(([n, a]) => [n, a]))]));
+}
+// ---------- Aviso con imagen al entrar. Se guarda solo el último; el número cambia con cada imagen ----------
+let avisoListo = false;
+async function prepararAviso(env) {
+  if (avisoListo) return;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS aviso_web (id INTEGER PRIMARY KEY AUTOINCREMENT, img TEXT NOT NULL, activo INTEGER NOT NULL DEFAULT 1, creado TEXT NOT NULL)").run();
+  avisoListo = true;
+}
+async function avisoDe(env) {
+  await prepararAviso(env);
+  return await env.DB.prepare("SELECT id, activo FROM aviso_web ORDER BY id DESC LIMIT 1").first() || { id: 0, activo: 0 };
+}
+const avisoActivo = async (env) => { const a = await avisoDe(env); return a.activo ? a.id : 0; };
 // La llave del servicio de un pedido, igual que en preciosCeo.
 function claveServicio(pref, data) {
   if (pref === "ORD") {
@@ -1613,8 +1637,11 @@ async function atender(request, env, ctx, interno) {
       const descuento = usarBold || (saldo > 0 && opc.ahora !== null) ? opc.ahora : opc.despues;
       const pagaDespues = !usarBold && opc.bold; // cliente de confianza que paga luego
 
-      const calc = await calcularPrecio(env, pref, data, descuento, cantidad);
+      const calc = await calcularPrecio(env, pref, data, descuento, cantidad), visto = Math.round(num(data.visto)) || 0;
       if (calc.error) return json({ success: false, error: calc.error }, 400);
+      // Descuento del dueño: paga lo menor entre su descuento de cliente y este (no se suman).
+      const reb = await rebajas(env), unidad = reb && reb[pref][claveServicio(pref, data)];
+      if (unidad && unidad * cantidad < calc.precio) { calc.precio = unidad * cantidad; calc.alza = false; }
       // CEO: precio del proveedor (sin alzas pendientes ni tolerancia de la app).
       if (esCeoCli(cli)) {
         const u = (await preciosCeo(env))[pref][claveServicio(pref, data)];
@@ -1622,10 +1649,12 @@ async function atender(request, env, ctx, interno) {
       }
       // La app trae los precios fijos. Si la subida es pequeña se le respeta el precio que vio; si es grande, se le manda a la web.
       let enApp = null;
-      if (calc.alza && !okOrigin) { const a = await calcularPrecio(env, pref, data, descuento, cantidad, false); if (a.precio >= calc.precio * 0.85) enApp = a; }
+      if (calc.alza && !okOrigin && !visto) { const a = await calcularPrecio(env, pref, data, descuento, cantidad, false); if (a.precio >= calc.precio * 0.85) enApp = a; }
       if (enApp) calc.precio = enApp.precio;
-      else if (calc.alza && !okOrigin) return json({ success: false, error: "El precio de este servicio subió. Haz el pedido en " + VOLVER[pref].replace("https://", "").replace("/", "") + " para ver el precio nuevo." }, 409);
+      else if (calc.alza && !okOrigin && !visto) return json({ success: false, error: "El precio de este servicio subió. Haz el pedido en " + VOLVER[pref].replace("https://", "").replace("/", "") + " para ver el precio nuevo." }, 409);
       const precio = calc.precio;
+      // Lo que el cliente vio en pantalla. Si ya cuesta más (se acabó el descuento o subió), se le avisa antes de cobrar. 3 % de margen por el dólar.
+      if (visto > 0 && precio > visto * 1.03) return json({ success: false, error: "El precio de este servicio cambió. Vuelve a abrir la página para ver el nuevo." }, 409);
       if (calc.duracion) data.duracion = calc.duracion;
       const conTodo = saldo > 0 && saldo >= precio;
       let usar = Math.min(saldo, Math.round(precio));
@@ -2024,7 +2053,14 @@ async function atender(request, env, ctx, interno) {
 
         if (action === "get_precios") {
           const a = await alzas(env), mas = (l, s) => Object.fromEntries(Object.entries(l).filter(([, v]) => v).map(([n, v]) => [n, v + (s[n] || 0)]));
-          return json({ success: true, ORD: mas(PRECIOS_REGISTRO, a.ORD), ESIM: mas(PRECIOS_ESIM, a.ESIM), RENT: a.RENT, off: (({ rentas, ...off }) => off)(await apagados(env)) });
+          return json({ success: true, ORD: mas(PRECIOS_REGISTRO, a.ORD), ESIM: mas(PRECIOS_ESIM, a.ESIM), RENT: a.RENT, off: (({ rentas, ...off }) => off)(await apagados(env)), promo: await rebajas(env), aviso: await avisoActivo(env) });
+        }
+        if (action === "get_aviso") return json({ success: true, aviso: await avisoActivo(env) });
+        if (action === "aviso_img") {
+          await prepararAviso(env);
+          const a = await env.DB.prepare("SELECT img FROM aviso_web WHERE id = ?").bind(Number(url.searchParams.get("id")) || 0).first();
+          if (!a) return new Response("No encontrada", { status: 404, headers: cors });
+          return new Response(Uint8Array.from(atob(a.img), c => c.charCodeAt(0)), { headers: { ...cors, "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=31536000, immutable" } });
         }
         if (action === "get_rate") return json({ success: true, rate: await tasaUsdCop(), margen_usd: RENTA_MARGEN_USD });
 
@@ -2136,6 +2172,12 @@ async function atender(request, env, ctx, interno) {
         }
         // Resumen del admin: qué se pidió y quién, lo que hay que devolver a cada proveedor y la ganancia. Solo el dueño (no está en SOCIO_VE).
         // El costo es el real cuando el pedido pasó por la API (o está en Cuentas); si no, el del proveedor de hoy («aprox.»).
+        // Descuento sobre la ganancia y aviso al entrar (solo el dueño: no están en las listas de los socios)
+        if (action === "get_promo") {
+          const a = await avisoDe(env), l = Object.entries(await normalYCosto(env)).flatMap(([s, m]) => Object.entries(m).map(([n, x]) => ({ s, n, normal: x.normal, costo: Math.ceil(x.costo) }))).filter(x => x.costo > 0 && x.normal > x.costo);
+          const uno = (s) => l.filter(x => x.s === s).sort((x, y) => y.normal - x.normal)[0];
+          return json({ success: true, pct: await promoPct(env), aviso: a.id, aviso_on: !!a.activo, ejemplos: ["ORD", "ESIM", "RENT"].map(uno).filter(Boolean) });
+        }
         if (action === "get_metodos_admin") {
           await prepararMetodos(env);
           const base = url.origin + url.pathname;
@@ -2532,6 +2574,25 @@ async function atender(request, env, ctx, interno) {
           enSegundoPlano(avisoTelegram((v ? "👑 *Nuevo cliente CEO:* " : "👑 *Ya no es CEO:* ") + (c.nombre || "") + " (" + c.celular + ")" + (v ? "\nPaga el precio del proveedor." : "")));
           if (v) enSegundoPlano(enviarPush(env, c.celular, { tipo: "ceo" }));
           return json({ success: true, id, is_ceo: v });
+        }
+        if (action === "promo_guardar") {
+          const p = Number(data.pct);
+          if (!Number.isInteger(p) || p < 0 || p > 100) return json({ success: false, error: "El descuento va de 1 a 100." }, 400);
+          await prepararAuto(env);
+          await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES ('promo', ?)").bind(String(p)).run();
+          return json({ success: true, pct: p });
+        }
+        if (action === "aviso_guardar") {
+          await prepararAviso(env);
+          if (data.img) {
+            const x = /^data:image\/jpeg;base64,(\/9j\/[A-Za-z0-9+/]+={0,2})$/.exec(String(data.img));
+            if (!x || x[1].length > 1200000) return json({ success: false, error: "Esa imagen no sirve. Prueba con otra." }, 400);
+            await env.DB.batch([env.DB.prepare("INSERT INTO aviso_web (img, creado) VALUES (?, ?)").bind(x[1], new Date().toISOString()), env.DB.prepare("DELETE FROM aviso_web WHERE id < (SELECT MAX(id) FROM aviso_web)")]);
+          } else {
+            const r = await env.DB.prepare("UPDATE aviso_web SET activo = ? WHERE id = (SELECT MAX(id) FROM aviso_web)").bind(data.ver ? 1 : 0).run();
+            if (!r.meta.changes) return json({ success: false, error: "Primero elige una imagen." }, 400);
+          }
+          return json({ success: true });
         }
         if (action === "bold_activo") {
           if (!modoB) return json({ success: false, error: "Bold no tiene llaves en Cloudflare." }, 400);

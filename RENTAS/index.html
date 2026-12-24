@@ -503,7 +503,8 @@
 
   <script src="https://zonagsm.site/js/medir.js?v=2"></script>
   <script src="https://zonagsm.site/js/visita.js?v=1" defer></script>
-  <script src="https://zonagsm.site/js/bold-pago.js?v=3.9"></script>
+  <script src="https://zonagsm.site/js/bold-pago.js?v=4.0"></script>
+  <script src="https://zonagsm.site/js/aviso.js?v=1" defer></script>
   <script src="https://zonagsm.site/js/metodos-pago.js?v=1" defer></script>
   <script src="https://zonagsm.site/js/foto-perfil.js?v=1" defer></script>
   <script>
@@ -585,6 +586,7 @@
     fetch(WORKER_URL + '?action=get_precios', { cache: 'no-store' }).then(r => r.json()).then(d => {
       if (!d.success) return;
       const off = (d.off && d.off.RENT) || [];
+      if (window.ZGBold && ZGBold.ponerPromo) ZGBold.ponerPromo(d.promo);
       TOOLS_CATALOG.forEach(t => { const n = String(t.name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim(), s = d.RENT[n]; if (s && t.baseUsd) t.baseUsd += s; if (off.includes(n)) t.online = false; });
       renderToolsCatalog();
     }).catch(() => {});
@@ -604,7 +606,10 @@
       const c = window.ZGBold && ZGBold.ceo ? ZGBold.ceo('RENT', nombre || (currentRentTool && currentRentTool.name)) : 0;
       if (c) return c;
       const cop = rentaListaCop(finalUsd);
-      return window.ZGBold && ZGBold.descontar ? ZGBold.descontar(cop, pct) : cop;
+      const n = window.ZGBold && ZGBold.descontar ? ZGBold.descontar(cop, pct) : cop;
+      // Descuento del dueño: paga lo menor de los dos (no se suman).
+      const r = window.ZGBold && ZGBold.rebaja ? ZGBold.rebaja('RENT', nombre || (currentRentTool && currentRentTool.name)) : 0;
+      return r ? Math.min(n, r) : n;
     }
     // === FIN VIP helpers ===
 
@@ -702,9 +707,10 @@
         const finalUsd = calcFinalUsd(t.baseUsd);
         const finalCop = calcToolPriceCop(finalUsd, undefined, t.name);
         const conDesc = finalCop < rentaListaCop(finalUsd), esCeo = !!(window.ZGBold && ZGBold.esCeo && ZGBold.esCeo());
-        const usdLabel = formatUsd(finalUsd);
+        // Con el descuento del dueño, los dólares también son los del precio nuevo.
+        const usdLabel = formatUsd(window.ZGBold && ZGBold.rebaja && ZGBold.rebaja('RENT', t.name) === finalCop ? finalCop / currentUsdToCop : finalUsd);
         const copLabel = conDesc
-          ? `<span style="text-decoration:line-through;color:#94a3b8;font-weight:600;">${formatCop(rentaListaCop(finalUsd))}</span> <span style="color:${esCeo ? '#7c3aed' : '#059669'};">${formatCop(finalCop)} ${esCeo ? '👑 CEO' : '⭐'}</span>`
+          ? `<span style="text-decoration:line-through;color:#94a3b8;font-weight:600;">${formatCop(rentaListaCop(finalUsd))}</span> <span style="color:${esCeo ? '#7c3aed' : '#059669'};">${formatCop(finalCop)} ${esCeo ? '👑 CEO' : window.ZGBold && ZGBold.pct && ZGBold.pct() > 0 ? '⭐' : ''}</span>`
           : formatCop(finalCop);
         return `
           <div class="card clickable-rent" onclick="openRentBoxById('${t.id}')">
@@ -781,6 +787,8 @@
       const pct = window.ZGBold && ZGBold.pct ? ZGBold.pct() : 0;
       if (window.ZGBold && ZGBold.esCeo && ZGBold.esCeo()) {
         pill.textContent = "Total 👑 CEO: " + formatCop(totalCop);
+      } else if (window.ZGBold && ZGBold.descontar && currentRentUnitCop < ZGBold.descontar(rentaListaCop(currentRentUnitUsd), pct)) {
+        pill.innerHTML = `Total: <strong>${formatCop(totalCop)}</strong> <span style="text-decoration:line-through;opacity:.6;">${formatCop(rentaListaCop(currentRentUnitUsd) * qty)}</span>`;
       } else if (pct > 0) {
         pill.innerHTML = `Total ⭐: <strong>${formatCop(totalCop)}</strong> (${formatUsd(totalUsd)}) <span style="font-size:10px;color:#b45309;">-${pct}%</span>`;
       } else {
@@ -1136,7 +1144,7 @@
           btn.textContent = "Abriendo el pago...";
           await ZGBold.pagar({
             action: "create_rental_order", nombre: cliente.nombre, celular: cliente.celular, pin: currentPin,
-            tool: currentRentTool.name, duracion: currentRentTool.duration, cantidad: qty, precio: totalCop, dato,
+            tool: currentRentTool.name, duracion: currentRentTool.duration, cantidad: qty, precio: totalCop, dato, visto: ZGBold.visto(zgbOpciones(), true),
           });
           return;
         }
@@ -1154,6 +1162,7 @@
             duracion: currentRentTool.duration,
             cantidad: qty,
             precio: totalCop,
+            visto: window.ZGBold && ZGBold.visto ? ZGBold.visto(zgbOpciones(), false) : 0,
             dato,
             comprobanteBase64: receiptBase64,
             usar_saldo: !!(window.ZGBold && ZGBold.conSaldo && ZGBold.conSaldo(document.getElementById("rentForm"))),
