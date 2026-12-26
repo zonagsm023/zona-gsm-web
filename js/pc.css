@@ -1,0 +1,120 @@
+/* Zona GSM — diseño para PC (barra arriba y portada ancha).
+ * Las páginas lo cargan con media="(min-width: 1000px)": en celular no aplica nada de esto.
+ * Lo usan Inicio, Pagos, No Registros, E-SIM, Rentas e iPhone. Al cambiarlo, subir el ?v= en las seis. */
+
+html body { display: block; padding: 0; background: #f4f7fa; }
+.solo-movil { display: none !important; }
+span.solo-pc { display: inline !important; }
+a.solo-pc { display: flex !important; }
+
+/* Columnas: margen, contenido, lado derecho, margen */
+html body .container { max-width: none; min-height: 100vh; padding: 0; border: 0; border-radius: 0; box-shadow: none; overflow: visible; text-align: left; }
+html body .content-box, html body > .container:has(> #forma) {
+  display: grid; grid-template-columns: minmax(48px, 1fr) minmax(0, 680px) minmax(0, 460px) minmax(48px, 1fr); padding: 0;
+}
+
+/* Barra de arriba */
+html body .cover-area { height: 72px; background: #ffffff; border-bottom: 1px solid #e2e8f0; }
+html body .mountain-divider, html body .pulse-ring { display: none; }
+html body .top-nav { top: 0; bottom: 0; left: max(48px, calc((100% - 1140px) / 2)); right: max(48px, calc((100% - 1140px) / 2)); padding: 0; gap: 2px; flex-wrap: nowrap; align-items: stretch; justify-content: flex-end; }
+html body .nav-pill:not(.app-pill) { display: flex; align-items: center; padding: 3px 14px 0; font-size: 15px; color: #334155; background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; white-space: nowrap; }
+html body .nav-pill:not(.app-pill):hover { color: #c81d4e; background: none; transform: none; }
+html body .nav-pill:not(.app-pill).active, html body .nav-pill:not(.app-pill)[aria-current] { color: #c81d4e; border-bottom-color: #c81d4e; }
+html body .nav-pill.app-pill { align-self: center; margin-left: 14px; padding: 10px 17px; font-size: 14px; white-space: nowrap; }
+
+/* Logo: la misma imagen redonda, recortada a lo ancho */
+html body .avatar-wrapper, html body .container > .avatar { border-radius: 0; box-shadow: none; position: absolute; top: 10px; left: max(48px, calc((100% - 1140px) / 2)); width: 150px; height: 52px; margin: 0; transform: none; z-index: 12; }
+html body .avatar-wrapper .avatar { width: 150px; height: 52px; border-radius: 0; box-shadow: none; }
+html body .avatar-wrapper .avatar img, html body .container > .avatar img { width: 100%; height: 100%; object-fit: cover; }
+
+/* Portada */
+html body .content-box { grid-template-rows: minmax(44px, 1fr) auto auto auto auto minmax(44px, 1fr); }
+html body .content-box::before, html body > .container:has(> #forma)::before { content: ""; grid-column: 1 / -1; background: linear-gradient(115deg, #8a0f33 0%, #c81d4e 60%, #e62e62 100%); }
+html body .content-box::before { grid-row: 1 / 7; }
+html body h1 { grid-column: 2; font-size: 44px; line-height: 1.1; letter-spacing: -0.8px; color: #ffffff; margin: 0; text-wrap: balance; }
+html body .bio { grid-column: 2; font-size: 18px; line-height: 1.5; color: #ffffff; max-width: 34em; margin: 12px 0 0; padding: 0; }
+html body .content-box h1 { grid-row: 2; }
+html body .content-box .bio { grid-row: 3; }
+html body .zg-session-bar { grid-column: 2; grid-row: 4; justify-self: start; margin: 18px 0 0; font-size: 14px; }
+html body .track-order-btn { grid-column: 2; grid-row: 5; justify-self: start; margin: 22px 0 0; padding: 14px 22px; font-size: 16px; border-radius: 12px; background: #ffffff; color: #8a0f33; }
+html body .track-order-btn:hover { background: #fce7ef; }
+
+html body .socials { grid-column: 3; grid-row: 1 / 7; align-self: center; margin: 28px 0 28px 48px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+html body .social-item { width: auto; flex-direction: row; gap: 10px; padding: 8px 14px 8px 8px; background: #ffffff; border-radius: 12px; animation: none; }
+html body .social-item:last-child:nth-child(odd) { grid-column: 1 / -1; }
+html body .social-item:hover { transform: none; background: #fdf2f5; }
+html body .social-circle { width: 36px; height: 36px; margin: 0; box-shadow: none; background: none; }
+html body .social-item:hover .social-circle { box-shadow: none; }
+html body .social-label { font-size: 14px; }
+
+/* Pasos para quien entra sin sesión: una franja debajo de la portada */
+html body .zg-pasos { grid-column: 2 / 4; grid-row: 7; justify-content: flex-start; gap: 10px; margin: 26px 0 0; font-size: 14px; }
+html body .zg-pasos[hidden] { display: none; }
+html body .zg-pasos .zp { padding: 9px 16px; }
+
+/* Títulos y tarjetas */
+html body .section-title { grid-column: 2; grid-row: 8; align-self: center; margin: 34px 0 18px; font-size: 20px; font-weight: 800; letter-spacing: 0; color: #0f172a; text-transform: none; }
+html body .cards { grid-column: 2 / 4; grid-row: 11; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 0; }
+html body .card { border-radius: 16px; padding: 18px; border-color: #e2e8f0; box-shadow: none; }
+html body .card:hover { border-color: #c81d4e; transform: none; box-shadow: none; }
+html body .op-name, html body .operator-name, html body .tool-name { font-size: 14.5px; }
+html body .op-name, html body .operator-name { white-space: normal; }
+html body .op-header-row { flex-wrap: wrap; }
+html body .op-service, html body .service-detail, html body .tool-meta { font-size: 13.5px; }
+html body .op-hint, html body .service-note { font-size: 12.5px; }
+html body .op-price-sub, html body .price-note { font-size: 16px; }
+html body .tool-price { font-size: 13px; }
+html body .op-time-sub { font-size: 12.5px; }
+html body .app-strip { grid-column: 2 / 4; grid-row: 12; justify-self: start; width: 100%; max-width: 480px; margin: 28px 0 0 !important; }
+html body .content-box::after { content: ""; grid-row: 13; height: 56px; }
+
+/* Inicio: 2 tarjetas grandes y 3 debajo */
+html body.pc-inicio .cards { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+html body.pc-inicio .card { grid-column: span 2; padding: 24px 20px; }
+html body.pc-inicio .card:nth-child(-n+2) { grid-column: span 3; }
+html body.pc-inicio .card-title { font-size: 17px; }
+html body.pc-inicio .card-subtitle { font-size: 14px; }
+
+/* Pagos */
+html body.pc-pagos .section-title { display: none; }
+html body.pc-pagos .cards { margin-top: 36px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html body.pc-pagos .card { padding: 24px; }
+html body.pc-pagos .bank-name { font-size: 14px; }
+html body.pc-pagos .account-number { font-size: 21px; font-weight: 800; color: #0f172a; }
+html body.pc-pagos .account-holder { font-size: 14px; }
+html body.pc-pagos .action-btn { width: 46px; height: 46px; }
+
+/* Rentas: buscador a la derecha del título */
+html body .trm-note { grid-column: 2; grid-row: 9; margin: -12px 0 18px; font-size: 14px; color: #475569; }
+html body .search-box { grid-column: 3; grid-row: 8 / 10; align-self: center; margin: 14px 0 0 48px; }
+html body .search-input { padding: 13px 40px 13px 18px; font-size: 15px; }
+html body .no-results { grid-column: 2 / 4; grid-row: 10; }
+
+/* Revisar iPhone */
+html body > .container:has(> #forma) { grid-template-rows: 72px minmax(44px, 1fr) auto auto auto minmax(44px, 1fr); align-content: start; }
+html body > .container:has(> #forma)::before { grid-row: 2 / 7; }
+html body.pc-iphone .cover-area { grid-column: 1 / -1; grid-row: 1; }
+html body.pc-iphone h1 { grid-row: 3; }
+html body.pc-iphone .bio { grid-row: 4; }
+html body.pc-iphone .estado { grid-column: 2; grid-row: 5; justify-self: start; margin: 20px 0 0; font-size: 14px; padding: 7px 16px; }
+html body.pc-iphone .caja { margin: 0; padding: 24px; border-color: #e2e8f0; box-shadow: none; }
+html body.pc-iphone #forma, html body.pc-iphone #cerrado { grid-column: 3; grid-row: 2 / 7; align-self: center; margin: 44px 0 44px 24px; }
+html body.pc-iphone #forma > .ayuda:last-child { margin-bottom: 0; }
+html body.pc-iphone #resultado { grid-column: 2 / 4; grid-row: 7; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 36px; scroll-margin-top: 20px; }
+html body.pc-iphone #historial { grid-column: 2 / 4; grid-row: 8; margin: 36px 0 56px; }
+html body.pc-iphone #resultado:not([hidden]) + #historial { margin-top: 20px; }
+html body.pc-iphone h2 { font-size: 20px; }
+html body.pc-iphone .ayuda { font-size: 14px; }
+html body.pc-iphone #entrar { display: grid; grid-template-columns: minmax(0, 1fr) 220px; column-gap: 12px; align-items: end; }
+html body.pc-iphone #entrar > .ayuda { grid-column: 1 / -1; margin-bottom: 0; }
+html body.pc-iphone #entrar .dos { margin: 14px 0 0; }
+html body.pc-iphone #entrar .boton { min-height: 50px; }
+html body.pc-iphone #lista { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 24px; }
+html body.pc-iphone #lista > .ayuda { grid-column: 1 / -1; }
+
+@media (max-width: 1180px) {
+  html body .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html body .nav-pill:not(.app-pill) { padding-left: 9px; padding-right: 9px; font-size: 14px; }
+  html body .socials, html body .search-box { margin-left: 24px; }
+  html body h1 { font-size: 36px; }
+}
