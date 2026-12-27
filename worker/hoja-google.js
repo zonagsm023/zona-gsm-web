@@ -23,9 +23,9 @@ export function comisionBold(o) {
 }
 function cerrar(f, bold = 0) {
   const [, , , , , estado, , costo, venta] = f;
-  f[9] = estado === "RECHAZADO" ? 0 : venta - costo - bold;
+  f[9] = estado === "RECHAZADO" ? 0 - bold : venta - costo - bold; // Bold cobra aunque el pedido se rechace
   f[10] = estado === "EXITOSO" && venta > 0 && !costo ? "FALTA COSTO" : "";
-  if (f[13] === "") f[12] = costo + bold; // tienda: L = comisión de Bold, M = costo total
+  if (f[13] === "") f[12] = (estado === "RECHAZADO" ? 0 : costo) + bold; // tienda: L = comisión de Bold, M = costo total
   return f;
 }
 // La web guarda el día en hora UTC: lo vendido después de las 7 pm quedaba con la fecha de mañana. Si el dueño corrigió la fecha, manda la suya.
