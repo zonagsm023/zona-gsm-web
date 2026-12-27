@@ -1,6 +1,7 @@
 // Libro de cuentas en Google Sheets: escribe las ventas de las dos webs en dos pestañas que solo toca el robot.
 // Apagado hasta que auto_config tenga 'hoja_id' (el libro) y 'hoja_desde' (desde cuándo se anota, en hora UTC).
 // Nunca toca las demás pestañas (ahí el dueño anota lo hecho a mano) y no manda IMEI, PIN ni celulares.
+// En WEB ZONA GSM las columnas L y M son COMISIÓN BOLD y COSTO TOTAL.
 export const COL = ["FECHA", "PEDIDO", "CLIENTE", "TIPO", "SERVICIO", "ESTADO", "PAGADO", "COSTO", "VENTA", "GANANCIA", "AVISO", "COSTO USD", "VENTA USD", "DÓLAR"];
 export const TIENDA = "WEB ZONA GSM", SERVER = "WEB SERVER", FILA1 = 4;
 const s = (v, n = 120) => String(v ?? "").trim().slice(0, n), num = (v) => Number(v) || 0;
@@ -11,16 +12,26 @@ const bogota = (iso) => new Date(Date.parse(iso) - 5 * 3600000).toISOString().sl
 const ESTADO = (e) => ["EXITOSO", "RECHAZADO"].includes(e) ? e : "EN PROCESO";
 const TIPO = { IMEI: "IMEI", SERVER: "Server", REMOTO: "Renta de tools", ARCHIVO: "Archivos" };
 
-function cerrar(f) {
+// Lo que Bold descuenta, visto en ventas reales (27/12/2026): Nequi, PSE y parecidos 3,59 % + $700; tarjeta 4,59 % + $700 + 2,2 % de retenciones.
+// o = { precio, m: cómo pagó, t: lo que cobró Bold, u: lo que puso con saldo a favor (no pasa por Bold) }. Si el cliente pagó recargo, se descuenta de la comisión.
+export function comisionBold(o) {
+  if (!o || !o.m || /SALDO/i.test(o.m)) return 0;
+  const parte = Math.max(0, num(o.precio) - num(o.u)), total = num(o.t) || parte;
+  if (!total) return 0;
+  const pct = /NEQUI|PSE|BANCOLOMBIA|QR|BRE|DAVIPLATA|LLAVE/i.test(o.m) ? 3.59 : 6.79;
+  return Math.max(0, Math.round(total * pct / 100 + 700 - (total - parte)));
+}
+function cerrar(f, bold = 0) {
   const [, , , , , estado, , costo, venta] = f;
-  f[9] = estado === "RECHAZADO" ? 0 : venta - costo;
+  f[9] = estado === "RECHAZADO" ? 0 : venta - costo - bold;
   f[10] = estado === "EXITOSO" && venta > 0 && !costo ? "FALTA COSTO" : "";
+  if (f[13] === "") f[12] = costo + bold; // tienda: L = comisión de Bold, M = costo total
   return f;
 }
 // La web guarda el día en hora UTC: lo vendido después de las 7 pm quedaba con la fecha de mañana. Si el dueño corrigió la fecha, manda la suya.
 const fechaTienda = (m) => m.creado_en && utc(m.creado_en).slice(0, 10) === s(m.fecha, 10) ? bogota(utc(m.creado_en)) : s(m.fecha, 10);
 export const filaTienda = (m, antes) => cerrar([dia(fechaTienda(m)), s(m.external_key).split(":").pop(), s(m.cliente, 60), m.origen === "NO REGISTRO" ? "No Registro" : m.origen === "E-SIM" ? "eSIM" : m.origen === "RENTA" ? "Renta de tools" : "Servicio",
-  s(m.operador || m.detalle), ESTADO(m.estado), m.pagado === "PAGADO" ? "PAGADO" : "NO PAGADO", Math.round(num(m.costo)) || (antes ? num(antes[7]) : 0), Math.round(num(m.venta)), 0, "", "", "", ""]);
+  s(m.operador || m.detalle), ESTADO(m.estado), m.pagado === "PAGADO" ? "PAGADO" : "NO PAGADO", Math.round(num(m.costo)) || (antes ? num(antes[7]) : 0), Math.round(num(m.venta)), 0, "", comisionBold(m.bold), 0, ""], comisionBold(m.bold));
 // El dólar queda fijo el primer día que llega el pedido: los meses cerrados no cambian cuando sube o baja.
 export const filaServer = (p, tasa, antes) => {
   const t = (antes && num(antes[13])) || num(tasa), usd = num(p.costo), costo = Math.round(usd * t) || (antes ? num(antes[7]) : 0);
@@ -74,9 +85,14 @@ export function clienteGoogle(id, token, pedir = fetch) {
 // Ventas desde el arranque. Antes de ese momento no hay nada que anotar.
 export async function datosHoja(db, inicio, ahora = Date.now()) {
   const desde = new Date(Math.max(Date.parse(inicio), ahora - 60 * 86400000)).toISOString().slice(0, 19).replace("T", " ");
-  const [m, x] = await db.batch([
+  const pago = (t) => `SELECT numero_orden n, precio, bold_metodo m, bold_total t, (SELECT -SUM(monto) FROM saldo_movs WHERE ref = numero_orden AND tipo = 'USO') u FROM ${t} WHERE bold_estado = 'APROBADO' AND fecha >= ?1`;
+  const [m, x, b] = await db.batch([
     db.prepare("SELECT external_key, origen, fecha, creado_en, cliente, operador, detalle, costo, venta, estado, pagado FROM cuentas_movimientos WHERE external_key IS NOT NULL AND COALESCE(lote, '') = '' AND creado_en >= ? ORDER BY creado_en").bind(desde),
-    db.prepare("SELECT v FROM auto_config WHERE k = 'server_pedidos'")]);
+    db.prepare("SELECT v FROM auto_config WHERE k = 'server_pedidos'"),
+    // El pedido puede ser de unos días antes de que se pagara y se anotara.
+    db.prepare(["ordenes", "ordenes_esim", "ordenes_rentas"].map(pago).join(" UNION ALL ")).bind(new Date(Date.parse(utc(desde)) - 15 * 86400000).toISOString().slice(0, 10))]);
+  const bold = new Map(b.results.map(o => [String(o.n), o]));
+  for (const v of m.results) v.bold = bold.get(s(v.external_key).split(":").pop());
   const server = x.results[0] ? JSON.parse(x.results[0].v) : null;
   if (server) server.pedidos = (server.pedidos || []).filter(p => Date.parse(p.fecha) >= Date.parse(inicio));
   return { movs: m.results, server };

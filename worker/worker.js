@@ -412,7 +412,7 @@ let boldListo = false;
 async function prepararBold(env) {
   if (boldListo) return;
   for (const t of ["ordenes", "ordenes_esim", "ordenes_rentas"]) {
-    for (const col of ["bold_link TEXT", "bold_url TEXT", "bold_estado TEXT", "bold_pago TEXT", "bold_metodo TEXT"]) {
+    for (const col of ["bold_link TEXT", "bold_url TEXT", "bold_estado TEXT", "bold_pago TEXT", "bold_metodo TEXT", "bold_total INTEGER"]) {
       try { await env.DB.prepare("ALTER TABLE " + t + " ADD COLUMN " + col).run(); } catch (_) { /* ya existe */ }
     }
   }
@@ -1489,6 +1489,7 @@ async function atender(request, env, ctx, interno) {
       const r = await env.DB.prepare("UPDATE " + sv.table + " SET pago = 'Pagado', bold_estado = 'APROBADO', bold_pago = ?, bold_metodo = ? WHERE numero_orden = ? AND COALESCE(bold_estado, '') <> 'APROBADO'")
         .bind(str(info.pagoId) || null, str(info.metodo) || null, nro).run();
       if (!r.meta || !r.meta.changes) return o; // otro aviso ya lo confirmó
+      try { if (num(info.total) > 0) await env.DB.prepare("UPDATE " + sv.table + " SET bold_total = ? WHERE numero_orden = ?").bind(Math.round(num(info.total)), nro).run(); } catch (_) { /* tabla vieja: el libro usa el precio */ }
       const rechazada = esRechazado(await env.DB.prepare("SELECT estado FROM " + sv.table + " WHERE numero_orden = ?").bind(nro).first()); // pagó un pedido que ya estaba rechazado: no se compra, el dinero queda en su saldo
       if (rechazada) await ajustarAbono({ ...o, estado: "Rechazado" }, { ...o, estado: "Rechazado", pago: "Pagado" });
 
