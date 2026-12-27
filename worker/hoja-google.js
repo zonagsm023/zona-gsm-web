@@ -1,0 +1,101 @@
+// Libro de cuentas en Google Sheets: escribe las ventas de las dos webs en dos pestañas que solo toca el robot.
+// Apagado hasta que auto_config tenga 'hoja_id' (el libro) y 'hoja_desde' (desde cuándo se anota, en hora UTC).
+// Nunca toca las demás pestañas (ahí el dueño anota lo hecho a mano) y no manda IMEI, PIN ni celulares.
+export const COL = ["FECHA", "PEDIDO", "CLIENTE", "TIPO", "SERVICIO", "ESTADO", "PAGADO", "COSTO", "VENTA", "GANANCIA", "AVISO", "COSTO USD", "VENTA USD", "DÓLAR"];
+export const TIENDA = "WEB ZONA GSM", SERVER = "WEB SERVER", FILA1 = 4;
+const s = (v, n = 120) => String(v ?? "").trim().slice(0, n), num = (v) => Number(v) || 0;
+// Las hojas de cálculo guardan la fecha como un número de días; así no depende del idioma de la hoja.
+export const dia = (f) => Math.round((Date.parse(f + "T00:00:00Z") - Date.UTC(1899, 11, 30)) / 86400000);
+const utc = (f) => /[TZ]/.test(f) ? f : s(f).replace(" ", "T") + "Z";
+const bogota = (iso) => new Date(Date.parse(iso) - 5 * 3600000).toISOString().slice(0, 10);
+const ESTADO = (e) => ["EXITOSO", "RECHAZADO"].includes(e) ? e : "EN PROCESO";
+const TIPO = { IMEI: "IMEI", SERVER: "Server", REMOTO: "Renta de tools", ARCHIVO: "Archivos" };
+
+function cerrar(f) {
+  const [, , , , , estado, , costo, venta] = f;
+  f[9] = estado === "RECHAZADO" ? 0 : venta - costo;
+  f[10] = estado === "EXITOSO" && venta > 0 && !costo ? "FALTA COSTO" : "";
+  return f;
+}
+// La web guarda el día en hora UTC: lo vendido después de las 7 pm quedaba con la fecha de mañana. Si el dueño corrigió la fecha, manda la suya.
+const fechaTienda = (m) => m.creado_en && utc(m.creado_en).slice(0, 10) === s(m.fecha, 10) ? bogota(utc(m.creado_en)) : s(m.fecha, 10);
+export const filaTienda = (m, antes) => cerrar([dia(fechaTienda(m)), s(m.external_key).split(":").pop(), s(m.cliente, 60), m.origen === "NO REGISTRO" ? "No Registro" : m.origen === "E-SIM" ? "eSIM" : m.origen === "RENTA" ? "Renta de tools" : "Servicio",
+  s(m.operador || m.detalle), ESTADO(m.estado), m.pagado === "PAGADO" ? "PAGADO" : "NO PAGADO", Math.round(num(m.costo)) || (antes ? num(antes[7]) : 0), Math.round(num(m.venta)), 0, "", "", "", ""]);
+// El dólar queda fijo el primer día que llega el pedido: los meses cerrados no cambian cuando sube o baja.
+export const filaServer = (p, tasa, antes) => {
+  const t = (antes && num(antes[13])) || num(tasa), usd = num(p.costo), costo = Math.round(usd * t) || (antes ? num(antes[7]) : 0);
+  return cerrar([dia(bogota(p.fecha)), s(p.nro), s(p.cliente, 60), TIPO[p.tipo] || s(p.tipo), s(p.servicio), ESTADO(p.estado), "PAGADO", costo, Math.round(num(p.venta) * t), 0, "", usd, num(p.venta), t]);
+};
+// Junta lo que ya estaba en la pestaña con lo nuevo. La llave es el número del pedido: nunca se repite.
+export function juntar(viejas, nuevas, hacer, seConserva) {
+  const antes = new Map(viejas.filter(f => f[1]).map(f => [String(f[1]), f])), out = new Map();
+  for (const [k, f] of antes) if (seConserva(f)) out.set(k, f);
+  for (const x of nuevas) { const k = x.external_key ? s(x.external_key).split(":").pop() : s(x.nro); if (k) out.set(k, hacer(x, antes.get(k))); }
+  return [...out.values()].sort((a, b) => a[0] - b[0] || String(a[1]).localeCompare(String(b[1])));
+}
+// google = { leer(rango), escribir(rango, filas), limpiar(rango) }. RAW: un nombre que empiece por «=» queda como texto, no como fórmula.
+async function pestana(google, hoja, nuevas, hacer, seConserva) {
+  const fin = String.fromCharCode(64 + COL.length), viejas = (await google.leer(`'${hoja}'!A${FILA1}:${fin}`)) || [];
+  if (!Array.isArray(nuevas) || (!nuevas.length && viejas.length)) throw new Error(hoja + ": la web no mandó datos; no se toca la hoja");
+  const filas = juntar(viejas, nuevas, hacer, seConserva);
+  if (JSON.stringify(filas) === JSON.stringify(viejas.map(f => COL.map((_, i) => f[i] ?? "")))) return { filas: filas.length, cambio: false };
+  await google.escribir(`'${hoja}'!A${FILA1}:${fin}${FILA1 + filas.length - 1}`, filas);
+  if (viejas.length > filas.length) await google.limpiar(`'${hoja}'!A${FILA1 + filas.length}:${fin}${FILA1 + viejas.length - 1}`);
+  return { filas: filas.length, cambio: true };
+}
+export async function sincronizarHoja(google, { movs, server }) {
+  // Cada pestaña va por su lado: si una falla, la otra se anota igual y el error se avisa al final.
+  // Solo se leen los últimos 60 días de la tienda y 120 del Server: lo más viejo se queda guardado en la hoja.
+  const hace = (d) => dia(bogota(new Date(((server && server.t) || Date.now()) - d * 86400000).toISOString()));
+  const desde = hace(119), desdeT = hace(59);
+  const [a, b] = await Promise.allSettled([pestana(google, TIENDA, movs, filaTienda, (f) => f[0] < desdeT),
+    pestana(google, SERVER, server && server.pedidos, (p, x) => filaServer(p, server.tasa, x), (f) => f[0] < desde)]);
+  const mal = [a, b].filter(x => x.status === "rejected").map(x => x.reason.message);
+  if (mal.length) throw new Error(mal.join(" | "));
+  return { tienda: a.value, server: b.value };
+}
+
+// ---------- conexión con Google y turno de cada minuto ----------
+const API = "https://sheets.googleapis.com/v4/spreadsheets/";
+export function clienteGoogle(id, token, pedir = fetch) {
+  const ir = async (ruta, op = {}) => {
+    const r = await pedir(API + id + "/values/" + ruta, { ...op, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, signal: AbortSignal.timeout(20000) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error("Google " + r.status + ": " + s(d.error && d.error.message, 160));
+    return d;
+  };
+  const u = encodeURIComponent;
+  return {
+    leer: async (r) => (await ir(u(r) + "?valueRenderOption=UNFORMATTED_VALUE")).values || [],
+    escribir: (r, values) => ir(u(r) + "?valueInputOption=RAW", { method: "PUT", body: JSON.stringify({ range: r, values }) }),
+    limpiar: (r) => ir(u(r) + ":clear", { method: "POST", body: "{}" }),
+  };
+}
+// Ventas desde el arranque. Antes de ese momento no hay nada que anotar.
+export async function datosHoja(db, inicio, ahora = Date.now()) {
+  const desde = new Date(Math.max(Date.parse(inicio), ahora - 60 * 86400000)).toISOString().slice(0, 19).replace("T", " ");
+  const [m, x] = await db.batch([
+    db.prepare("SELECT external_key, origen, fecha, creado_en, cliente, operador, detalle, costo, venta, estado, pagado FROM cuentas_movimientos WHERE external_key IS NOT NULL AND COALESCE(lote, '') = '' AND creado_en >= ? ORDER BY creado_en").bind(desde),
+    db.prepare("SELECT v FROM auto_config WHERE k = 'server_pedidos'")]);
+  const server = x.results[0] ? JSON.parse(x.results[0].v) : null;
+  if (server) server.pedidos = (server.pedidos || []).filter(p => Date.parse(p.fecha) >= Date.parse(inicio));
+  return { movs: m.results, server };
+}
+export async function turnoHoja(env, acceso, ahora = Date.now(), pedir = fetch) {
+  const c = {}; for (const r of (await env.DB.prepare("SELECT k, v FROM auto_config WHERE k IN ('hoja_id', 'hoja_desde', 'hoja_estado')").all()).results) c[r.k] = r.v;
+  if (!c.hoja_id || !c.hoja_desde || !(ahora >= Date.parse(c.hoja_desde))) return "apagado";
+  let est = {}; try { est = JSON.parse(c.hoja_estado) || {}; } catch (_) { /* primera vez */ }
+  let r, error = "";
+  try {
+    const google = clienteGoogle(c.hoja_id, await acceso(), pedir);
+    r = await sincronizarHoja(google, await datosHoja(env.DB, c.hoja_desde, ahora));
+    if (r.tienda.cambio || r.server.cambio || ahora - (est.sello || 0) > 9 * 60000) {
+      await google.escribir("'RESUMEN WEBS'!H3:H3", [["Robot al día: " + new Date(ahora - 5 * 3600000).toISOString().slice(0, 16).replace("T", " ")]]);
+      est.sello = ahora;
+    }
+  } catch (e) { error = s(e.message, 300); }
+  // Solo guarda cuando algo cambia, para no gastar escrituras cada minuto.
+  if (est.sello === ahora || error !== (est.error || "")) await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES ('hoja_estado', ?)").bind(JSON.stringify({ sello: est.sello || 0, error, t: ahora })).run();
+  if (error) throw new Error("hoja: " + error);
+  return r;
+}

@@ -22,6 +22,7 @@
 //    para la pantalla completa con «Pedir» (auto_enviar) y «Rechazar» (update_*_status RECHAZADO, que avisa al cliente).
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { rutaFinanzas, finPermitido, avisosFinanzas, prepararExcel } from "./finanzas.js";
+import { turnoHoja } from "./hoja-google.js";
 // Variables necesarias en Cloudflare (Settings > Variables and Secrets):
 //   ADMIN_TOKEN (secreto)  TELEGRAM_BOT_TOKEN (secreto)  TELEGRAM_CHAT_ID
 //   IMGBB_API_KEY (secreto)  GEMINI_API_KEY / NVIDIA_API_KEY / GROQ_API_KEY (secretos, opcionales: IA de Cuentas)
@@ -400,7 +401,7 @@ const hits = new Map(); // límite de intentos (por instancia)
 // ---------- Notificaciones push (Firebase Cloud Messaging) ----------
 // Necesita el secreto FCM_SERVICE_ACCOUNT (el JSON de la cuenta de servicio de Firebase).
 // Sin él todo funciona igual, solo que no se mandan avisos push.
-let fcmAcceso = { token: "", exp: 0, proyecto: "" };
+let fcmAcceso = { token: "", exp: 0, proyecto: "" }, hojaAcceso = { token: "", exp: 0 };
 let tablaPushLista = false;
 // Los teléfonos de la app Admin se guardan en push_tokens con este "celular" especial.
 const ADMIN_PUSH = "__admin__";
@@ -877,12 +878,20 @@ const b64url = (bytes) => {
 // Pide a Google un permiso de acceso (dura 1 h) firmando un JWT con la llave de la cuenta de servicio.
 async function accesoFcm(env) {
   if (fcmAcceso.token && Date.now() < fcmAcceso.exp - 120000) return fcmAcceso;
+  return (fcmAcceso = await accesoGoogle(env, "firebase.messaging"));
+}
+// El mismo robot escribe el libro de cuentas en Google Sheets (solo en la hoja que el dueño le compartió).
+async function accesoHoja(env) {
+  if (!hojaAcceso.token || Date.now() > hojaAcceso.exp - 120000) hojaAcceso = await accesoGoogle(env, "spreadsheets");
+  return hojaAcceso.token;
+}
+async function accesoGoogle(env, alcance) {
   const sa = JSON.parse(env.FCM_SERVICE_ACCOUNT);
   const ahora = Math.floor(Date.now() / 1000);
   const enc = new TextEncoder();
   const cabecera = b64url(enc.encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
   const datos = b64url(enc.encode(JSON.stringify({
-    iss: sa.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging",
+    iss: sa.client_email, scope: "https://www.googleapis.com/auth/" + alcance,
     aud: "https://oauth2.googleapis.com/token", iat: ahora, exp: ahora + 3600,
   })));
   const pem = String(sa.private_key).replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
@@ -895,9 +904,8 @@ async function accesoFcm(env) {
     body: "grant_type=" + encodeURIComponent("urn:ietf:params:oauth:grant-type:jwt-bearer") + "&assertion=" + jwt,
   });
   const d = await r.json();
-  if (!d.access_token) throw new Error("FCM OAuth " + r.status + ": " + JSON.stringify(d).slice(0, 200));
-  fcmAcceso = { token: d.access_token, exp: Date.now() + (Number(d.expires_in) || 3600) * 1000, proyecto: sa.project_id };
-  return fcmAcceso;
+  if (!d.access_token) throw new Error("Google OAuth " + r.status + ": " + JSON.stringify(d).slice(0, 200));
+  return { token: d.access_token, exp: Date.now() + (Number(d.expires_in) || 3600) * 1000, proyecto: sa.project_id };
 }
 
 // Manda un aviso de datos a todos los teléfonos del cliente. La app arma el texto y lo muestra
@@ -955,7 +963,11 @@ export class Interno extends WorkerEntrypoint {
 export default {
   fetch(request, env, ctx) { return atender(request, env, ctx, false); },
   // Cada hora: avisos del bot de finanzas del dueño (resumen del día y cierre del mes, a la hora que él eligió).
-  scheduled(controller, env, ctx) { ctx.waitUntil(avisosFinanzas(env, controller.scheduledTime).catch((e) => console.error("avisos", e))); },
+  // Cada minuto: las ventas nuevas al libro de cuentas en Google (apagado si no hay libro puesto).
+  scheduled(controller, env, ctx) {
+    if (controller.cron === "* * * * *") return ctx.waitUntil(turnoHoja(env, () => accesoHoja(env)).catch((e) => console.error(e.message)));
+    ctx.waitUntil(avisosFinanzas(env, controller.scheduledTime).catch((e) => console.error("avisos", e)));
+  },
 };
 
 async function atender(request, env, ctx, interno) {
