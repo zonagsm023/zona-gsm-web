@@ -2013,7 +2013,7 @@
           <td>${esc(c.id)}</td>
           <td><span class="cli-nombre">${avatarCli(c)}<strong>${esc(c.nombre || 'Sin nombre')}</strong>${isCeo ? ' <span class="chip-ceo">👑 CEO</span>' : ''}</span></td>
           <td>${esc(c.celular)}</td>
-          <td style="font-family: monospace; font-size: 14px; font-weight: bold;">${esc(c.pin)}</td>
+          <td style="font-family: monospace; font-size: 14px; font-weight: bold;">${esc(c.pin)}${Number(c.pin_bloqueado) === 1 ? `<br><button type="button" class="btn-mini" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;margin-top:6px;" data-id="${esc(c.id)}" onclick="desbloquearPin(this)">🔒 Desbloquear PIN</button>` : ''}</td>
           <td><button type="button" class="${vipBtnClass}" data-id="${esc(c.id)}" data-vip="${isVip ? 0 : 1}" onclick="toggleVip(this.dataset.id, Number(this.dataset.vip))">${vipLabel}</button>
             <button type="button" class="btn-mini" style="margin-top:6px;${Number(c.pago_despues) === 1 ? 'background:#dbeafe;color:#1e40af;border:1px solid #93c5fd;' : ''}" data-id="${esc(c.id)}" data-v="${Number(c.pago_despues) === 1 ? 0 : 1}" onclick="togglePagoDespues(this.dataset.id, Number(this.dataset.v))">${Number(c.pago_despues) === 1 ? '🤝 Paga después ✓' : '🤝 Dejar pagar después'}</button>
             <button type="button" class="btn-mini btn-ceo${isCeo ? ' is-ceo' : ''}" style="margin-top:6px;" data-id="${esc(c.id)}" data-v="${isCeo ? 0 : 1}" data-nombre="${esc(c.nombre || '')}" onclick="toggleCeo(this)">${isCeo ? '👑 CEO ✓' : '👑 Hacer CEO'}</button>
@@ -2047,6 +2047,16 @@
       } catch (err) {
         alert("Error de conexión al actualizar VIP.");
       }
+    }
+    // El botón solo sale si el cliente quedó frenado por fallar el PIN muchas veces
+    async function desbloquearPin(b) {
+      b.disabled = true;
+      try {
+        const data = await adminPost({ action: 'desbloquear_pin', id: b.dataset.id });
+        if (!data.success) throw new Error(data.error || 'error');
+        clientesCache = clientesCache.map(c => String(c.id) === String(b.dataset.id) ? { ...c, pin_bloqueado: 0 } : c);
+        renderClientes(clientesCache);
+      } catch (e) { b.disabled = false; alert('No se pudo desbloquear: ' + (e.message || e)); }
     }
     // Cliente de confianza: puede enviar pedidos y pagarlos después
     async function togglePagoDespues(id, valor) {

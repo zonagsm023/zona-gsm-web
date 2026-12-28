@@ -398,6 +398,24 @@ const MAX_QR_EN_DB = 1_500_000;
 const esperar = (ms) => new Promise(r => setTimeout(r, ms));
 const hits = new Map(); // límite de intentos (por instancia)
 
+// ---------- PIN equivocado: intentos guardados en la base ----------
+// Antes se contaban en la memoria del Worker y se perdían al reiniciarse. Solo cuentan los fallos: entrar bien no escribe nada.
+const HORA = 3600000;
+const TOPE_PIN = { equipo: [10, HORA], ip: [40, HORA], celular: [60, 24 * HORA], existe: [40, HORA] };
+let tablaPinLista = false;
+async function prepararPin(env) {
+  if (tablaPinLista) return;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS pin_intentos (k TEXT PRIMARY KEY, n INTEGER NOT NULL, vence INTEGER NOT NULL) WITHOUT ROWID").run();
+  tablaPinLista = true;
+}
+class PinBloqueado extends Error {}
+// En IPv6 una misma casa cambia de dirección a cada rato: se cuenta por su red (los primeros 4 grupos).
+function redDe(ip) {
+  if (!ip.includes(":")) return ip;
+  const [a, b] = ip.split("::"), x = a.split(":").filter(Boolean), y = (b || "").split(":").filter(Boolean);
+  return (b === undefined ? x : [...x, ...Array(Math.max(0, 8 - x.length - y.length)).fill("0"), ...y]).slice(0, 4).join(":");
+}
+
 // ---------- Notificaciones push (Firebase Cloud Messaging) ----------
 // Necesita el secreto FCM_SERVICE_ACCOUNT (el JSON de la cuenta de servicio de Firebase).
 // Sin él todo funciona igual, solo que no se mandan avisos push.
@@ -966,6 +984,7 @@ export default {
   // Cada minuto: las ventas nuevas al libro de cuentas en Google (apagado si no hay libro puesto).
   scheduled(controller, env, ctx) {
     if (controller.cron === "* * * * *") return ctx.waitUntil(turnoHoja(env, () => accesoHoja(env)).catch((e) => console.error(e.message)));
+    ctx.waitUntil(prepararPin(env).then(() => env.DB.prepare("DELETE FROM pin_intentos WHERE vence < ?").bind(Date.now()).run()).catch((e) => console.error("pin", e.message)));
     ctx.waitUntil(avisosFinanzas(env, controller.scheduledTime).catch((e) => console.error("avisos", e)));
   },
 };
@@ -1073,12 +1092,21 @@ async function atender(request, env, ctx, interno) {
 
     async function clienteValido(pin, celular) {
       if (!str(pin) || !str(celular)) return null;
-      // El PIN protege el saldo del cliente: con muchos intentos malos a un mismo celular se deja de responder 10 minutos.
-      const mal = "mal:" + str(celular), hace = Date.now() - 600000;
-      if ((hits.get(mal) || []).filter(x => x > hace).length >= 25) return null;
-      const c = await env.DB.prepare("SELECT * FROM clientes WHERE pin = ? AND celular = ?")
-        .bind(str(pin), str(celular)).first();
-      if (c) visita(c.celular); else limitado(mal, 25);
+      // El PIN protege el saldo del cliente. Todo va en un solo paso de la base: muchos intentos a la vez no se saltan el tope.
+      await prepararPin(env);
+      const p = str(pin), cel = str(celular), ahora = Date.now(), red = redDe(ip), num = cel.slice(0, 20);
+      const claves = [["celular", "c:" + num]];
+      if (ip !== "x") claves.push(["equipo", "e:" + red + "|" + num], ["ip", "i:" + red]);
+      const res = await env.DB.batch([
+        ...claves.map(([t, k]) => env.DB.prepare("SELECT n FROM pin_intentos WHERE k = ? AND vence > ? AND n >= ?").bind(k, ahora, TOPE_PIN[t][0])),
+        ...claves.map(([t, k]) => env.DB.prepare(`INSERT INTO pin_intentos (k, n, vence) SELECT ?1, 1, ?2 WHERE NOT EXISTS (SELECT 1 FROM clientes WHERE pin = ?3 AND celular = ?4)
+          ON CONFLICT(k) DO UPDATE SET n = CASE WHEN vence <= ?5 THEN 1 ELSE n + 1 END, vence = CASE WHEN vence <= ?5 THEN excluded.vence ELSE vence END WHERE vence <= ?5 OR n < ?6`)
+          .bind(k, ahora + TOPE_PIN[t][1], p, cel, ahora, TOPE_PIN[t][0])),
+        env.DB.prepare("SELECT * FROM clientes WHERE pin = ? AND celular = ?").bind(p, cel),
+      ]);
+      if (res.slice(0, claves.length).some(x => x.results.length)) throw new PinBloqueado();
+      const c = res[res.length - 1].results[0] || null;
+      if (c) visita(c.celular);
       return c;
     }
 
@@ -2267,7 +2295,15 @@ async function atender(request, env, ctx, interno) {
           await prepararFotos(env);
           const fotos = {}, base = url.origin + url.pathname;
           for (const f of await filas("SELECT celular, k FROM fotos_cliente")) fotos[f.celular] = urlFoto(base, f.k);
+          // Clientes frenados por fallar el PIN (solo lo ve el dueño): "c:celular" o "e:conexión|celular"
+          const frenados = new Set();
+          if (!socio) {
+            await prepararPin(env);
+            for (const b of await filas("SELECT k FROM pin_intentos WHERE vence > ? AND ((k LIKE 'c:%' AND n >= ?) OR (k LIKE 'e:%' AND n >= ?))", Date.now(), TOPE_PIN.celular[0], TOPE_PIN.equipo[0]))
+              frenados.add(b.k.startsWith("c:") ? b.k.slice(2) : b.k.split("|")[1]);
+          }
           for (const c of clientes) {
+            c.pin_bloqueado = frenados.has(str(c.celular)) ? 1 : 0;
             c.foto = fotos[c.celular] || "";
             c.servicios = cuenta[c.celular] || 0;
             c.pago_despues = Number(c.pago_despues) === 1 ? 1 : 0;
@@ -2352,6 +2388,12 @@ async function atender(request, env, ctx, interno) {
         }
         if (action === "pin_exists") {
           if (limitado("pin:" + ip, 30, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429);
+          await prepararPin(env);
+          const ya = Date.now();
+          const van = await env.DB.prepare(`INSERT INTO pin_intentos (k, n, vence) VALUES (?1, 1, ?2)
+            ON CONFLICT(k) DO UPDATE SET n = CASE WHEN vence <= ?3 THEN 1 ELSE n + 1 END, vence = CASE WHEN vence <= ?3 THEN excluded.vence ELSE vence END RETURNING n`)
+            .bind("x:" + redDe(ip), ya + TOPE_PIN.existe[1], ya).first();
+          if (van.n > TOPE_PIN.existe[0]) throw new PinBloqueado();
           const r = await env.DB.prepare("SELECT id FROM clientes WHERE pin = ?").bind(str(data.pin)).first();
           return json({ success: true, exists: !!r });
         }
@@ -2720,6 +2762,15 @@ async function atender(request, env, ctx, interno) {
           await env.DB.prepare("UPDATE clientes SET pago_despues = ? WHERE id = ?").bind(v, id).run();
           return json({ success: true, id, pago_despues: v });
         }
+        // Quita el bloqueo por fallar el PIN. No cambia el PIN ni quita el freno general de una conexión.
+        if (action === "desbloquear_pin") {
+          const c = await env.DB.prepare("SELECT celular FROM clientes WHERE id = ?").bind(str(data.id)).first();
+          if (!c) return json({ success: false, error: "Cliente no encontrado." }, 404);
+          await prepararPin(env);
+          const num = str(c.celular);
+          await env.DB.prepare("DELETE FROM pin_intentos WHERE k = ? OR (k LIKE 'e:%' AND substr(k, instr(k, '|') + 1) = ?)").bind("c:" + num, num).run();
+          return json({ success: true });
+        }
         if (action === "delete_client") {
           const borrado = await env.DB.prepare("SELECT celular FROM clientes WHERE id = ?").bind(str(data.id)).first();
           if (borrado && (await saldoDe(borrado.celular) > 0 || await env.DB.prepare("SELECT 1 FROM saldo_devoluciones WHERE celular = ? AND estado = 'PENDIENTE'").bind(str(borrado.celular)).first())) return json({ success: false, error: "Este cliente tiene saldo a favor o una devolución pendiente. Resuélvelo primero." }, 409);
@@ -2908,6 +2959,8 @@ async function atender(request, env, ctx, interno) {
 
       return new Response("Método no permitido", { status: 405, headers: cors });
     } catch (e) {
+      // 429 y no 401: con 401 las páginas cierran la sesión del cliente.
+      if (e instanceof PinBloqueado) return json({ success: false, error: "Demasiados intentos con el PIN. Espera un rato o escríbenos por WhatsApp." }, 429);
       console.error(e);
       return json({ success: false, error: "Error interno del servidor." }, 500);
     }

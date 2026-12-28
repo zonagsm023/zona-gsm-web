@@ -1,0 +1,32 @@
+# Carpetas de trabajo de este PC (no son de la web)
+.claude/
+.wrangler/
+node_modules/
+_tmp_prototipo/
+reports/
+research_notes/
+propuestas-*.html
+
+# Llaves, claves y copias: nunca se suben (este repositorio es público)
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+*.jks
+*.keystore
+*.p12
+*.pem
+key.properties
+*firebase-adminsdk*.json
+*recovery-codes*
+*.sql
+*.sqlite
+*.db
+*.zip
+*.apk
+*.aab
+
+# Archivos del sistema
+Thumbs.db
+desktop.ini
+.DS_Store
