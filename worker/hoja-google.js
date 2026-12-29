@@ -10,6 +10,8 @@ export const dia = (f) => Math.round((Date.parse(f + "T00:00:00Z") - Date.UTC(18
 const utc = (f) => /[TZ]/.test(f) ? f : s(f).replace(" ", "T") + "Z";
 const bogota = (iso) => new Date(Date.parse(iso) - 5 * 3600000).toISOString().slice(0, 10);
 const ESTADO = (e) => ["EXITOSO", "RECHAZADO"].includes(e) ? e : "EN PROCESO";
+// Si en la hoja ya dice PAGADO, se respeta: la web nunca lo devuelve a NO PAGADO.
+const PAGO = (si, antes) => si || (antes && s(antes[6]).toUpperCase() === "PAGADO") ? "PAGADO" : "NO PAGADO";
 const TIPO = { IMEI: "IMEI", SERVER: "Server", REMOTO: "Renta de tools", ARCHIVO: "Archivos" };
 
 // Lo que Bold descuenta, visto en ventas reales (27/12/2026): Nequi, PSE y parecidos 3,59 % + $700; tarjeta 4,59 % + $700 + 2,2 % de retenciones.
@@ -31,7 +33,7 @@ function cerrar(f, bold = 0) {
 // La web guarda el día en hora UTC: lo vendido después de las 7 pm quedaba con la fecha de mañana. Si el dueño corrigió la fecha, manda la suya.
 const fechaTienda = (m) => m.creado_en && utc(m.creado_en).slice(0, 10) === s(m.fecha, 10) ? bogota(utc(m.creado_en)) : s(m.fecha, 10);
 export const filaTienda = (m, antes) => cerrar([dia(fechaTienda(m)), s(m.external_key).split(":").pop(), s(m.cliente, 60), m.origen === "NO REGISTRO" ? "No Registro" : m.origen === "E-SIM" ? "eSIM" : m.origen === "RENTA" ? "Renta de tools" : "Servicio",
-  s(m.operador || m.detalle), ESTADO(m.estado), m.pagado === "PAGADO" ? "PAGADO" : "NO PAGADO", Math.round(num(m.costo)) || (antes ? num(antes[7]) : 0), Math.round(num(m.venta)), 0, "", comisionBold(m.bold), 0, ""], comisionBold(m.bold));
+  s(m.operador || m.detalle), ESTADO(m.estado), PAGO(m.pagado === "PAGADO", antes), Math.round(num(m.costo)) || (antes ? num(antes[7]) : 0), Math.round(num(m.venta)), 0, "", comisionBold(m.bold), 0, ""], comisionBold(m.bold));
 // El dólar queda fijo el primer día que llega el pedido: los meses cerrados no cambian cuando sube o baja.
 export const filaServer = (p, tasa, antes) => {
   const t = (antes && num(antes[13])) || num(tasa), usd = num(p.costo), costo = Math.round(usd * t) || (antes ? num(antes[7]) : 0);
@@ -40,7 +42,7 @@ export const filaServer = (p, tasa, antes) => {
 // Lo que el dueño pidió con su propia cuenta del Server: el costo sale del pedido y la venta es la que él escribió, en pesos.
 export const filaPropia = (p, tasa, antes) => {
   const t = (antes && num(antes[13])) || num(tasa), usd = num(p.costo), cop = Math.round(num(p.cop));
-  const f = cerrar([dia(bogota(p.fecha)), s(p.nro), s(p.cliente, 60) || "Sin nombre", TIPO[p.tipo] || s(p.tipo), s(p.servicio), ESTADO(p.estado), p.pagado ? "PAGADO" : "NO PAGADO", Math.round(usd * t) || (antes ? num(antes[7]) : 0), cop, 0, "", usd, t ? Math.round(cop * 100 / t) / 100 : 0, t]);
+  const f = cerrar([dia(bogota(p.fecha)), s(p.nro), s(p.cliente, 60) || "Sin nombre", TIPO[p.tipo] || s(p.tipo), s(p.servicio), ESTADO(p.estado), PAGO(p.pagado, antes), Math.round(usd * t) || (antes ? num(antes[7]) : 0), cop, 0, "", usd, t ? Math.round(cop * 100 / t) / 100 : 0, t]);
   if (!cop && f[5] !== "RECHAZADO") f[10] = "FALTA VENTA";
   return f;
 };
