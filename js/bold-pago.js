@@ -25,10 +25,10 @@
   var info = null, infoCel = "", ultimoO = null;
 
   function normalizar(d, conPin) {
-    var bold = !!(d && d.bold), rec = Number(d && d.bold_recargo) || 0;
-    if (!conPin || !d || !("ahora" in d)) return { bold: bold, ahora: bold ? 0 : null, despues: bold ? null : 0, cliente: null, saldo: 0, recargo: rec, ceo: null };
+    var bold = !!(d && d.bold), llave = !d || d.llave !== false, rec = Number(d && d.bold_recargo) || 0;
+    if (!conPin || !d || !("ahora" in d)) return { bold: bold, ahora: bold ? 0 : null, despues: bold ? null : 0, cliente: null, saldo: 0, recargo: rec, ceo: null, llave: llave };
     var n = function (v) { return v === null || v === undefined ? null : Number(v) || 0; };
-    return { bold: bold, ahora: n(d.ahora), despues: n(d.despues), cliente: d.cliente || null, saldo: Number(d.saldo) || 0, recargo: rec, ceo: d.ceo || null };
+    return { bold: bold, ahora: n(d.ahora), despues: n(d.despues), cliente: d.cliente || null, saldo: Number(d.saldo) || 0, recargo: rec, ceo: d.ceo || null, llave: llave };
   }
 
   function opciones(celular) {
@@ -154,14 +154,16 @@
       o.submitBtn.parentNode.insertBefore(pie, o.submitBtn.nextSibling);
       o.submitBtn.addEventListener("click", function () { delete o.form.dataset.zgbDespues; });
     }
+    var llave = !info || info.llave !== false;
     var ahora = info && info.ahora ? info.ahora : 0;
     if (ahora && precioCon(o, 0) > 0 && precioCon(o, ahora) >= precioCon(o, 0)) ahora = 0; // el descuento de la página ya es mejor
     var cli = info && info.cliente;
     var falta = cli && !Number(cli.is_vip) && !Number(cli.is_ceo) && cli.vip_meta ? Math.max(0, Number(cli.vip_meta) - Number(cli.servicios || 0)) : 0;
     caja.innerHTML = (ahora ? '<div class="zgb-desc">💡 Si pagas de una vez tienes <b>' + ahora + " % de descuento</b>.</div>" : "") +
-      '<div class="zgb-caja-t">💳 Toca «Pagar ahora» y elige cómo:</div>' +
-      '<div class="zgb-chips"><span>Llave Bre-B</span><span>Nequi</span><span>PSE</span><span>Bancolombia</span><span>Tarjeta</span></div>' +
-      '<div class="zgb-caja-n"><b>Por Bold</b> es automático' + (o.esim ? " y tu eSIM sale sola" : "") + ". <b>Por llave</b> subes el comprobante y lo revisamos.</div>" +
+      '<div class="zgb-caja-t">💳 ' + (llave ? "Toca «Pagar ahora» y elige cómo:" : "Pagas en línea, seguro y al instante:") + "</div>" +
+      '<div class="zgb-chips">' + (llave ? "<span>Llave Bre-B</span>" : "") + '<span>Nequi</span><span>PSE</span><span>Bancolombia</span><span>Tarjeta</span></div>' +
+      '<div class="zgb-caja-n">' + (llave ? "<b>Por Bold</b> es automático" + (o.esim ? " y tu eSIM sale sola" : "") + ". <b>Por llave</b> subes el comprobante y lo revisamos."
+        : "No tienes que enviar captura: apenas pagues, tu pedido queda confirmado" + (o.esim ? " y tu eSIM sale sola." : ".")) + "</div>" +
       (falta ? '<div class="zgb-meta">🎯 Te faltan <b>' + falta + (falta === 1 ? " servicio" : " servicios") + "</b> para ser VIP.</div>" : "");
 
     // Segundo botón: enviar el pedido y pagar después (solo si el Worker lo permite para este cliente)
@@ -266,7 +268,7 @@
   // La llave es la que el dueño tiene encendida en el admin («Formas de pago»). Si no hay o no carga, se sigue directo a Bold.
   function buscarLlave() {
     return fetch(WORKER + "?action=get_metodos", { cache: "no-store" }).then(function (r) { return r.json(); })
-      .then(function (d) { return (d && d.success && d.metodos || []).filter(function (m) { return m.dato && /llave|bre-?b/i.test(m.nombre); })[0] || null; })
+      .then(function (d) { return (d && d.success && d.llave !== false && d.metodos || []).filter(function (m) { return m.dato && /llave|bre-?b/i.test(m.nombre); })[0] || null; })
       .catch(function () { return null; });
   }
   // La foto se achica antes de enviarla: las capturas de los celulares pesan mucho.

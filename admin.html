@@ -221,7 +221,7 @@
       .api-tabla td:nth-child(n+3)::before { display: block; font-size: 11px; color: #475569; content: 'Costo'; } .api-tabla td:nth-child(4)::before { content: 'Venta'; } .api-tabla td:nth-child(5)::before { content: 'Ganancia'; }
     }
     /* Socio: se esconde lo que solo hace el dueño. El Worker igual lo rechaza. */
-    body.socio :is(#tab-apis-btn, div:has(> #boldEstado), #tab-inventario-btn, #tab-visitas-btn, #tab-saldos-btn, #tab-resumen-btn, #tab-metodos-btn, #chkBorrar, #chkBorrarTodo, [onclick^="salAjustar"], .btn-delete, .btn-vip, [onclick^="togglePagoDespues"], [onclick^="notificarSaldo"], .auto-pie label) { display: none; }
+    body.socio :is(#tab-apis-btn, div:has(> #boldEstado), div:has(> #llaveEstado), #tab-inventario-btn, #tab-visitas-btn, #tab-saldos-btn, #tab-resumen-btn, #tab-metodos-btn, #chkBorrar, #chkBorrarTodo, [onclick^="salAjustar"], .btn-delete, .btn-vip, [onclick^="togglePagoDespues"], [onclick^="notificarSaldo"], .auto-pie label) { display: none; }
     body.socio .pago-select { pointer-events: none; }
     .vis { background: #fff; border: 1px solid #cbd5e1; padding: 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 20px 34px; }
     .vis h3 { font-size: 15px; } .vis p { font-size: 12.5px; color: #475569; line-height: 1.5; margin-top: 8px; }
@@ -298,6 +298,11 @@
       <button type="button" id="boldRecargo" class="bold-recargo" onclick="cambiarRecargo()" title="Porcentaje que se suma al precio cuando el cliente paga con Bold">Recargo Bold: 0 %</button>
       <button type="button" id="boldRecargoCeo" class="bold-recargo" onclick="cambiarRecargoCeo()" title="Lo que se suma a los clientes CEO al pagar con Bold (su precio no deja ganancia)">Bold CEO: 0 %</button>
       <button type="button" id="boldBoton" class="bold-boton" onclick="cambiarBold()">…</button>
+    </div>
+    <div id="llaveBarra" class="bold-barra" hidden>
+      <span id="llaveEstado" class="bold-estado">Llave: …</span>
+      <span id="llaveTexto" class="bold-texto"></span>
+      <button type="button" id="llaveBoton" class="bold-boton" onclick="cambiarLlave()">…</button>
     </div>
     <div id="autoBarra" class="auto-barra" hidden></div>
     <details id="sinPagar" class="sin-pagar" hidden><summary></summary><p>El cliente los empezó y no terminó el pago en línea, por eso no salen en las listas. Al cancelar uno se le quita de «Pendiente» y no se cobra nada.</p><div></div></details>
@@ -963,14 +968,21 @@
     let boldEncendido = false;
     function pintarBold(d) {
       const barra = document.getElementById('boldBarra');
-      if (!d || !d.disponible) { barra.hidden = true; return; }
+      if (!d || !d.disponible) { barra.hidden = document.getElementById('llaveBarra').hidden = true; return; }
       boldEncendido = !!d.encendido;
       barra.hidden = false;
       barra.classList.toggle('on', boldEncendido);
       document.getElementById('boldEstado').textContent = boldEncendido ? 'Bold: ENCENDIDO' : 'Bold: APAGADO';
-      document.getElementById('boldTexto').textContent = boldEncendido
-        ? 'Los clientes pagan con Bold y el pedido sale solo.'
-        : 'Los clientes pagan con comprobante y tú apruebas cada pedido.';
+      llaveEncendida = d.llave !== false;
+      document.getElementById('llaveBarra').hidden = false;
+      document.getElementById('llaveBarra').classList.toggle('on', llaveEncendida);
+      document.getElementById('llaveEstado').textContent = llaveEncendida ? 'Llave: ENCENDIDA' : 'Llave: APAGADA';
+      document.getElementById('llaveTexto').textContent = llaveEncendida
+        ? 'Sale al pagar: el cliente sube el comprobante y tú apruebas.' : 'No sale al hacer un pedido.';
+      document.getElementById('llaveBoton').textContent = llaveEncendida ? 'Apagar llave' : 'Encender llave';
+      document.getElementById('boldTexto').textContent = boldEncendido ? 'Los clientes pagan con Bold y el pedido sale solo.'
+        : llaveEncendida ? 'Los clientes pagan con comprobante y tú apruebas cada pedido.'
+        : 'Las dos apagadas: el pedido te llega sin pago por llave ni Bold y tú lo apruebas.';
       document.getElementById('boldBoton').textContent = boldEncendido ? 'Apagar Bold' : 'Encender Bold';
       boldRecargo = Number(d.recargo) || 0;
       const rb = document.getElementById('boldRecargo');
@@ -1006,9 +1018,21 @@
     }
     async function cambiarBold() {
       const nuevo = !boldEncendido;
-      if (!confirm(nuevo ? '¿Encender Bold? Los clientes pagarán en línea y los pedidos saldrán solos.' : '¿Apagar Bold? Los clientes pagarán con comprobante y tendrás que aprobar cada pedido.')) return;
+      if (!confirm(nuevo ? '¿Encender Bold? Los clientes pagarán en línea y los pedidos saldrán solos.' : llaveEncendida ? '¿Apagar Bold? Los clientes pagarán con comprobante y tendrás que aprobar cada pedido.' : '¿Apagar Bold? La llave también está apagada: los pedidos te llegarán sin pago por llave ni Bold.')) return;
       const b = document.getElementById('boldBoton'); b.disabled = true;
       try { const r = await adminPost({ action: 'bold_activo', activo: nuevo }); if (!r.success) throw new Error(r.error || 'error'); await cargarBold(); }
+      catch (e) { alert('No se pudo cambiar: ' + (e.message || e)); }
+      finally { b.disabled = false; }
+    }
+    // Llave: se apaga solo al hacer pedidos; en la página Pagos se quita desde «Formas de pago».
+    let llaveEncendida = true;
+    async function cambiarLlave() {
+      const nuevo = !llaveEncendida;
+      if (!confirm(nuevo ? '¿Encender la llave? Los clientes podrán transferir y subir el comprobante; tú apruebas cada pedido.'
+        : boldEncendido ? '¿Apagar la llave? Los clientes solo podrán pagar por Bold.'
+        : '¿Apagar la llave? Bold también está apagado: los pedidos te llegarán sin pago por llave ni Bold.')) return;
+      const b = document.getElementById('llaveBoton'); b.disabled = true;
+      try { const r = await adminPost({ action: 'llave_activa', activo: nuevo }); if (!r.success) throw new Error(r.error || 'error'); await cargarBold(); }
       catch (e) { alert('No se pudo cambiar: ' + (e.message || e)); }
       finally { b.disabled = false; }
     }

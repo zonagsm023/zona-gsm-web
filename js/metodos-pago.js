@@ -27,6 +27,7 @@
   function pintar() {
     var cajas = document.querySelectorAll("#imeiPayBox .pay-btns, #esimPayBox .pay-btns, #rentPayBox .pay-btns");
     Array.prototype.forEach.call(cajas, function (c) {
+      if (!lista.length) { c.innerHTML = '<span style="font-size:13px;line-height:1.45;color:#334155">Envía tu pedido y te escribimos por WhatsApp para decirte cómo pagar.</span>'; return; }
       c.innerHTML = lista.map(function (m, i) {
         return (m.dato ? '<button type="button" class="pay-chip-btn" data-zgm-copiar="' + i + '">' + esc(m.nombre) + ": " + esc(m.dato) + (m.titular ? " (" + esc(m.titular) + ")" : "") + "</button>" : '<span class="pay-chip-btn">' + esc(m.nombre) + "</span>") +
           (m.qr ? '<button type="button" class="pay-qr-mini-btn" data-zgm-qr="' + i + '"><svg width="13" height="13"><use href="#icon-qr"/></svg><span>QR ' + esc(m.nombre) + "</span></button>" : "");
@@ -42,8 +43,9 @@
   fetch(WORKER + "?action=get_metodos", { cache: "no-store" })
     .then(function (r) { return r.json(); })
     .then(function (d) {
-      if (!d || !d.success || !Array.isArray(d.metodos) || !d.metodos.length) return;
-      lista = d.metodos;
+      if (!d || !d.success || !Array.isArray(d.metodos)) return;
+      // El dueño puede apagar la llave al pedir (interruptor del admin) sin quitarla de la página Pagos.
+      lista = d.metodos.filter(function (m) { return d.llave !== false || !/llave|bre-?b/i.test(m.nombre); });
       if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", pintar); else pintar();
     })
     .catch(function () {});

@@ -1328,6 +1328,9 @@ async function atender(request, env, ctx, interno) {
       } catch (_) {}
     }
     const modoBC = boldEncendido ? modoB : "";
+    // Interruptor de la llave (auto_config llave_activa; sin fila = encendida). Solo la esconde al pedir: si un cliente
+    // ya transfirió y envía el comprobante después de apagarla, el pedido entra igual y espera al dueño.
+    const llaveOn = async () => { try { const r = await env.DB.prepare("SELECT v FROM auto_config WHERE k = 'llave_activa'").first(); return !r || r.v !== "0"; } catch (_) { return true; } };
     // Recargo manual de Bold (% que el dueño pone en el admin). Se suma solo al cobro en línea con Bold.
     let boldRecargo = 0;
     if (modoB) {
@@ -2115,7 +2118,7 @@ async function atender(request, env, ctx, interno) {
         if (action === "get_metodos") {
           await prepararMetodos(env);
           const base = url.origin + url.pathname;
-          return json({ success: true, metodos: (await filas("SELECT id, nombre, dato, titular, nota, color, logo, qr, activo, orden, actualizado FROM metodos_pago WHERE activo = 1 ORDER BY orden, id")).map(m => metodoPublico(base, m)) });
+          return json({ success: true, llave: await llaveOn(), metodos: (await filas("SELECT id, nombre, dato, titular, nota, color, logo, qr, activo, orden, actualizado FROM metodos_pago WHERE activo = 1 ORDER BY orden, id")).map(m => metodoPublico(base, m)) });
         }
         if (action === "foto") {
           await prepararFotos(env);
@@ -2138,10 +2141,10 @@ async function atender(request, env, ctx, interno) {
             const cli = await clienteValido(pin, celular);
             if (!cli) return json({ success: false, error: "PIN o celular incorrectos." }, 401);
             const cuenta = await cuentaCliente(cli);
-            return json({ success: true, modo: modo || "apagado", ...opcionesPago(cli), bold_recargo: recargoDe(cli), cliente: cuenta, saldo: await saldoDe(cli.celular),
+            return json({ success: true, modo: modo || "apagado", ...opcionesPago(cli), llave: await llaveOn(), bold_recargo: recargoDe(cli), cliente: cuenta, saldo: await saldoDe(cli.celular),
               ...(esCeoCli(cli) ? { ceo: await preciosCeo(env) } : {}) });
           }
-          return json({ success: true, bold: boldPermitido(cel ? { celular: cel } : null), bold_recargo: boldRecargo, modo: modo || "apagado" });
+          return json({ success: true, bold: boldPermitido(cel ? { celular: cel } : null), llave: await llaveOn(), bold_recargo: boldRecargo, modo: modo || "apagado" });
         }
 
         // Saldo a favor del cliente, sus movimientos y sus devoluciones
@@ -2190,7 +2193,7 @@ async function atender(request, env, ctx, interno) {
         // Pedidos que aún esperan el pago de Bold (o lo abandonaron) no se muestran al admin.
         const SIN_BOLD_PENDIENTE = " WHERE COALESCE(bold_estado, '') NOT IN ('PENDIENTE', 'RECHAZADO') ORDER BY id DESC";
         if (["get_orders", "get_esim_orders", "get_rental_orders"].includes(action)) { await prepararBold(env); enSegundoPlano(conciliarPendientes()); }
-        if (action === "get_bold") return json({ success: true, encendido: !!modoBC, disponible: !!modoB, modo: modoB || "apagado", recargo: boldRecargo, recargo_ceo: boldRecargoCeo });
+        if (action === "get_bold") return json({ success: true, encendido: !!modoBC, disponible: !!modoB, modo: modoB || "apagado", recargo: boldRecargo, recargo_ceo: boldRecargoCeo, llave: await llaveOn() });
         // Pedidos que el cliente empezó y no terminó de pagar en línea: no salen en las listas. Solo el dueño (no está en SOCIO_VE).
         if (action === "get_sin_pagar") {
           await prepararBold(env); await prepararSaldo(env);
@@ -2657,6 +2660,13 @@ async function atender(request, env, ctx, interno) {
             if (!r.meta.changes) return json({ success: false, error: "Primero elige una imagen." }, 400);
           }
           return json({ success: true });
+        }
+        if (action === "llave_activa") {
+          await prepararAuto(env);
+          await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES ('llave_activa', ?)").bind(data.activo ? "1" : "0").run();
+          enSegundoPlano(enviarPush(env, ADMIN_PUSH, { tipo: "admin_bold", encendido: modoBC ? "1" : "0" }).catch(() => {}));
+          enSegundoPlano(avisoTelegram(data.activo ? "🔑 *Llave ENCENDIDA*: los clientes pueden pagar por llave y tú apruebas." : "✋ *Llave APAGADA*: ya no sale al hacer un pedido."));
+          return json({ success: true, llave: !!data.activo });
         }
         if (action === "bold_activo") {
           if (!modoB) return json({ success: false, error: "Bold no tiene llaves en Cloudflare." }, 400);
