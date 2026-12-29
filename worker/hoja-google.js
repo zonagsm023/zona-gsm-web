@@ -37,6 +37,13 @@ export const filaServer = (p, tasa, antes) => {
   const t = (antes && num(antes[13])) || num(tasa), usd = num(p.costo), costo = Math.round(usd * t) || (antes ? num(antes[7]) : 0);
   return cerrar([dia(bogota(p.fecha)), s(p.nro), s(p.cliente, 60), TIPO[p.tipo] || s(p.tipo), s(p.servicio), ESTADO(p.estado), "PAGADO", costo, Math.round(num(p.venta) * t), 0, "", usd, num(p.venta), t]);
 };
+// Lo que el dueño pidió con su propia cuenta del Server: el costo sale del pedido y la venta es la que él escribió, en pesos.
+export const filaPropia = (p, tasa, antes) => {
+  const t = (antes && num(antes[13])) || num(tasa), usd = num(p.costo), cop = Math.round(num(p.cop));
+  const f = cerrar([dia(bogota(p.fecha)), s(p.nro), s(p.cliente, 60) || "Sin nombre", TIPO[p.tipo] || s(p.tipo), s(p.servicio), ESTADO(p.estado), p.pagado ? "PAGADO" : "NO PAGADO", Math.round(usd * t) || (antes ? num(antes[7]) : 0), cop, 0, "", usd, t ? Math.round(cop * 100 / t) / 100 : 0, t]);
+  if (!cop && f[5] !== "RECHAZADO") f[10] = "FALTA VENTA";
+  return f;
+};
 // Junta lo que ya estaba en la pestaña con lo nuevo. La llave es el número del pedido: nunca se repite.
 export function juntar(viejas, nuevas, hacer, seConserva) {
   const antes = new Map(viejas.filter(f => f[1]).map(f => [String(f[1]), f])), out = new Map();
@@ -60,7 +67,7 @@ export async function sincronizarHoja(google, { movs, server }) {
   const hace = (d) => dia(bogota(new Date(((server && server.t) || Date.now()) - d * 86400000).toISOString()));
   const desde = hace(119), desdeT = hace(59);
   const [a, b] = await Promise.allSettled([pestana(google, TIENDA, movs, filaTienda, (f) => f[0] < desdeT),
-    pestana(google, SERVER, server && server.pedidos, (p, x) => filaServer(p, server.tasa, x), (f) => f[0] < desde)]);
+    pestana(google, SERVER, server && server.pedidos && [...server.pedidos, ...(server.propios || []).map(p => ({ ...p, propio: true }))], (p, x) => (p.propio ? filaPropia : filaServer)(p, server.tasa, x), (f) => f[0] < desde)]);
   const mal = [a, b].filter(x => x.status === "rejected").map(x => x.reason.message);
   if (mal.length) throw new Error(mal.join(" | "));
   return { tienda: a.value, server: b.value };
@@ -95,6 +102,8 @@ export async function datosHoja(db, inicio, ahora = Date.now()) {
   for (const v of m.results) v.bold = bold.get(s(v.external_key).split(":").pop());
   const server = x.results[0] ? JSON.parse(x.results[0].v) : null;
   if (server) server.pedidos = (server.pedidos || []).filter(p => Date.parse(p.fecha) >= Date.parse(inicio));
+  // Un pedido propio de antes del arranque entra solo si el dueño le puso la venta.
+  if (server) server.propios = (server.propios || []).filter(p => p.cop > 0 || Date.parse(p.fecha) >= Date.parse(inicio));
   return { movs: m.results, server };
 }
 export async function turnoHoja(env, acceso, ahora = Date.now(), pedir = fetch) {
