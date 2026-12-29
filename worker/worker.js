@@ -1662,7 +1662,8 @@ async function atender(request, env, ctx, interno) {
 
       // Pago con Bold: el pedido queda esperando el pago y se confirma solo (webhook / consulta a Bold).
       // Sin Bold: solo los clientes de confianza (o todos si el pago en línea está apagado) envían sin pagar.
-      const usarBold = str(data.metodo_pago).toLowerCase() === "bold";
+      // Por llave: el cliente transfiere, sube el comprobante y el admin lo aprueba a mano (nunca sale solo).
+      const usarBold = str(data.metodo_pago).toLowerCase() === "bold", porLlave = str(data.metodo_pago).toLowerCase() === "llave";
       const opc = opcionesPago(cli);
       if (usarBold && !opc.bold) return json({ success: false, error: "El pago en línea no está disponible ahora." }, 400);
       // Con saldo a favor: si alcanza se paga todo; si no, se aparta y el resto va por el pago de siempre.
@@ -1671,12 +1672,13 @@ async function atender(request, env, ctx, interno) {
       const quiereSaldo = data.usar_saldo === true || (canal === "A" && data.usar_saldo === undefined);
       if (quiereSaldo) await liberarReservas(cli.celular, 0);
       const saldo = quiereSaldo ? await saldoDe(cli.celular) : 0;
-      if (!usarBold && opc.despues === null && saldo <= 0) {
+      if (porLlave && !data.comprobanteBase64) return json({ success: false, error: "Falta la foto del comprobante." }, 400);
+      if (!usarBold && !porLlave && opc.despues === null && saldo <= 0) {
         return json({ success: false, error: "Este pedido se paga en línea. Actualiza la página (o la app) e intenta de nuevo." }, 400);
       }
       if (usarBold) await prepararBold(env);
-      const descuento = usarBold || (saldo > 0 && opc.ahora !== null) ? opc.ahora : opc.despues;
-      const pagaDespues = !usarBold && opc.bold; // cliente de confianza que paga luego
+      const descuento = usarBold || ((porLlave || saldo > 0) && opc.ahora !== null) ? opc.ahora : opc.despues;
+      const pagaDespues = !usarBold && !porLlave && opc.bold; // cliente de confianza que paga luego
 
       const calc = await calcularPrecio(env, pref, data, descuento, cantidad), visto = Math.round(num(data.visto)) || 0;
       if (calc.error) return json({ success: false, error: calc.error }, 400);
@@ -1699,13 +1701,14 @@ async function atender(request, env, ctx, interno) {
       if (calc.duracion) data.duracion = calc.duracion;
       const conTodo = saldo > 0 && saldo >= precio;
       let usar = Math.min(saldo, Math.round(precio));
-      if (!conTodo && !usarBold && opc.despues === null) return json({ success: false, error: "Tu saldo no alcanza para este pedido. Paga el resto en línea." }, 400);
+      if (!conTodo && !usarBold && !porLlave && opc.despues === null) return json({ success: false, error: "Tu saldo no alcanza para este pedido. Paga el resto en línea." }, 400);
       if (!conTodo && usarBold && usar > 0 && precio - usar < 1000) usar = Math.max(0, precio - 1000); // Bold no cobra menos de $1.000
       const numeroOrden = pref + "-" + rid();
       const nombre = limpio(cli.nombre || data.nombre);
 
       let comprobante = null;
       if (!usarBold && !conTodo && data.comprobanteBase64) comprobante = (await subirImagen(data.comprobanteBase64)).url;
+      if (porLlave && !conTodo && !comprobante) return json({ success: false, error: "No se pudo subir el comprobante. Intenta de nuevo: el pedido no se ha creado." }, 502);
       // Nadie se marca "Pagado" solo: con captura el admin la revisa; con Bold se confirma con Bold.
       const pago = "No Pagado";
 
@@ -1764,25 +1767,26 @@ async function atender(request, env, ctx, interno) {
       // Fiado dentro del cupo sale solo; fuera del cupo o con captura espera al admin.
       let auto = "", deuda = 0;
       try {
-        if (esConfianza(cli)) {
+        if (porLlave) auto = await encolar(pref, numeroOrden, "APROBAR", "Pago por llave: revisa el comprobante.");
+        else if (esConfianza(cli)) {
           deuda = await deudaDe(cli.celular);
           if (deuda <= CUPO_FIADO && await autoActivo(pref) && await esimDelInventario(pref, numeroOrden, "fiado")) auto = "INVENTARIO";
           else auto = await encolar(pref, numeroOrden, deuda <= CUPO_FIADO ? "COLA" : "APROBAR", deuda <= CUPO_FIADO ? "" : "Fiado: con este pedido debe $" + Math.round(deuda) + " y el cupo es $" + CUPO_FIADO + ".");
         } else auto = await encolar(pref, numeroOrden, "APROBAR", comprobante ? "Revisa la captura del pago." : "Pedido sin pagar.");
       } catch (e) { console.error("Auto:", e && e.message); }
 
-      let m = "🚨 *NUEVA SOLICITUD (" + sv.origen + ")* 🚨\n\n*Orden N°:* " + numeroOrden +
+      let m = (porLlave ? "🔑 *PAGO POR LLAVE: REVISA Y APRUEBA*\n" : "") + "🚨 *NUEVA SOLICITUD (" + sv.origen + ")* 🚨\n\n*Orden N°:* " + numeroOrden +
         "\n*Cliente:* " + nombre + (esCeoCli(cli) ? " 👑 CEO" : esVip ? " ⭐ VIP" : "") + "\n*Cel:* " + cli.celular + "\n" + extra +
         "*Total:* " + precio + (descuento ? " (-" + descuento + "%)" : "") + "\n*Pago:* " + pago +
-        (pagaDespues ? " (paga después)" : "") + "\n" + (usar > 0 ? "*Usó saldo a favor:* $" + usar + " · *falta* $" + (precio - usar) + "\n" : "") + (fuente ? "*Vino de:* " + fuente + "\n" : "");
+        (pagaDespues ? " (paga después)" : porLlave ? " (dice que pagó por llave: revisa el comprobante)" : "") + "\n" + (usar > 0 ? "*Usó saldo a favor:* $" + usar + " · *falta* $" + (precio - usar) + "\n" : "") + (fuente ? "*Vino de:* " + fuente + "\n" : "");
       if (auto) m += auto === "INVENTARIO" ? "📲 *eSIM entregada del inventario* (fiado).\n" : auto === "COLA" ? "🤖 *Se procesa solo* (fiado).\n" : "✋ *Espera tu aprobación* en el Admin.\n";
       if (comprobante) m += "*Comprobante:* [Ver Foto](" + comprobante + ")";
       await avisoTelegram(m, comprobante);
 
       // Aviso a la app Admin (aunque esté cerrada)
-      const servicio = pref === "ORD" ? "NO REGISTRO " + str(data.operador)
+      const servicio = (porLlave ? "🔑 PAGO POR LLAVE · " : "") + (pref === "ORD" ? "NO REGISTRO " + str(data.operador)
         : pref === "ESIM" ? "E-SIM " + str(data.operador) + " x" + cantidad
-        : str(data.tool) + " x" + cantidad;
+        : str(data.tool) + " x" + cantidad);
       const tareaAdmin = enviarPush(env, ADMIN_PUSH, {
         tipo: "admin_pedido", seccion: pref, numero_orden: numeroOrden, servicio, cliente: nombre,
         vip: esVip ? "1" : "0", precio, pago, comprobante: comprobante ? "1" : "0", despues: pagaDespues ? "1" : "0",
@@ -2531,10 +2535,15 @@ async function atender(request, env, ctx, interno) {
           await prepararAuto(env);
           const nro = str(data.numero_orden), pref = nro.split("-")[0];
           if (!SERVICES[pref]) return json({ success: false, error: "Pedido no válido." }, 400);
-          const espera = await env.DB.prepare("SELECT 1 FROM auto_pedidos WHERE numero_orden = ? AND estado IN ('APROBAR', 'REVISAR', 'SIN_SALDO')").bind(nro).first();
-          if (espera && await esimDelInventario(pref, nro, "Enviar al proveedor")) return json({ success: true, inventario: true });
+          const espera = await env.DB.prepare("SELECT motivo FROM auto_pedidos WHERE numero_orden = ? AND estado IN ('APROBAR', 'REVISAR', 'SIN_SALDO')").bind(nro).first();
+          // Pago por llave: si el dueño lo aprueba es porque ya vio la plata, así que queda Pagado.
+          const cobrado = async () => { if (espera && str(espera.motivo).startsWith("Pago por llave")) await env.DB.batch([
+            env.DB.prepare("UPDATE " + SERVICES[pref].table + " SET pago = 'Pagado' WHERE numero_orden = ?").bind(nro),
+            env.DB.prepare("UPDATE cuentas_movimientos SET pagado = 'PAGADO' WHERE external_key = ?").bind(pref + ":" + nro)]); };
+          if (espera && await esimDelInventario(pref, nro, "Enviar al proveedor")) { await cobrado(); return json({ success: true, inventario: true }); }
           const a = await env.DB.prepare("UPDATE auto_pedidos SET estado = 'COLA', motivo = '', actualizado = ? WHERE numero_orden = ? AND estado IN ('APROBAR', 'REVISAR', 'SIN_SALDO')").bind(new Date().toISOString(), nro).run();
           if (!a.meta || !a.meta.changes) return json({ success: false, error: "Ese pedido ya salió o ya lo atendiste." }, 409);
+          await cobrado();
           await enProceso(pref, nro);
           return json({ success: true });
         }

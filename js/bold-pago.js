@@ -150,7 +150,7 @@
       o.submitBtn.parentNode.insertBefore(caja, o.submitBtn);
       var pie = document.createElement("div");
       pie.className = "zgb-pie";
-      pie.textContent = "Pago seguro con Bold";
+      pie.textContent = "Pago seguro";
       o.submitBtn.parentNode.insertBefore(pie, o.submitBtn.nextSibling);
       o.submitBtn.addEventListener("click", function () { delete o.form.dataset.zgbDespues; });
     }
@@ -159,10 +159,9 @@
     var cli = info && info.cliente;
     var falta = cli && !Number(cli.is_vip) && !Number(cli.is_ceo) && cli.vip_meta ? Math.max(0, Number(cli.vip_meta) - Number(cli.servicios || 0)) : 0;
     caja.innerHTML = (ahora ? '<div class="zgb-desc">💡 Si pagas de una vez tienes <b>' + ahora + " % de descuento</b>.</div>" : "") +
-      '<div class="zgb-caja-t">💳 Pagas en línea, seguro y al instante:</div>' +
-      '<div class="zgb-chips"><span>Nequi</span><span>PSE</span><span>Bancolombia</span><span>Bre-B</span><span>Tarjeta</span></div>' +
-      '<div class="zgb-caja-n">No tienes que enviar captura: apenas pagues, tu pedido queda confirmado' +
-      (o.esim ? " y tu eSIM sale sola." : ".") + "</div>" +
+      '<div class="zgb-caja-t">💳 Toca «Pagar ahora» y elige cómo:</div>' +
+      '<div class="zgb-chips"><span>Llave Bre-B</span><span>Nequi</span><span>PSE</span><span>Bancolombia</span><span>Tarjeta</span></div>' +
+      '<div class="zgb-caja-n"><b>Por Bold</b> es automático' + (o.esim ? " y tu eSIM sale sola" : "") + ". <b>Por llave</b> subes el comprobante y lo revisamos.</div>" +
       (falta ? '<div class="zgb-meta">🎯 Te faltan <b>' + falta + (falta === 1 ? " servicio" : " servicios") + "</b> para ser VIP.</div>" : "");
 
     // Segundo botón: enviar el pedido y pagar después (solo si el Worker lo permite para este cliente)
@@ -263,8 +262,105 @@
     if (ses) opciones(ses.celular);
   }
 
-  // Crea el pedido con pago Bold y lleva al cliente a la pantalla de pago.
+  // ---------- Pagar ahora: por llave (con comprobante, lo aprueba el dueño) o por Bold (automático) ----------
+  // La llave es la que el dueño tiene encendida en el admin («Formas de pago»). Si no hay o no carga, se sigue directo a Bold.
+  function buscarLlave() {
+    return fetch(WORKER + "?action=get_metodos", { cache: "no-store" }).then(function (r) { return r.json(); })
+      .then(function (d) { return (d && d.success && d.metodos || []).filter(function (m) { return m.dato && /llave|bre-?b/i.test(m.nombre); })[0] || null; })
+      .catch(function () { return null; });
+  }
+  // La foto se achica antes de enviarla: las capturas de los celulares pesan mucho.
+  function achicar(archivo) {
+    return new Promise(function (si, no) {
+      var u = URL.createObjectURL(archivo), im = new Image();
+      im.onload = function () {
+        var e = Math.min(1, 1800 / Math.max(im.width, im.height)), c = document.createElement("canvas");
+        c.width = Math.round(im.width * e); c.height = Math.round(im.height * e);
+        var x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(u); si(c.toDataURL("image/jpeg", 0.85));
+      };
+      im.onerror = function () { URL.revokeObjectURL(u); no(new Error("Esa foto no se pudo abrir. Elige una captura de pantalla.")); };
+      im.src = u;
+    });
+  }
   function pagar(datos) {
+    var o = ultimoO, f = o && o.form;
+    if (!f || f.dataset.zgbActivo !== "1" || f.dataset.zgbTodo === "1") return pagarBold(datos);
+    return buscarLlave().then(function (m) { return m ? elegirPago(o, datos, m) : pagarBold(datos); });
+  }
+  function elegirPago(o, datos, m) {
+    ponerCss();
+    var s = pintarSaldo(o), rec = info && info.recargo || 0;
+    var porLlave = s.usa ? Math.max(0, s.total - (info.saldo || 0)) : s.total, porBold = rec ? Math.round(s.resto * (1 + rec / 100)) : s.resto;
+    return new Promise(function (si, no) {
+      function inicio() {
+        var ov = mostrar('<div class="zgb-h">¿Cómo quieres pagar?</div>' +
+          '<button type="button" class="zgb-op" data-op="llave"><i>🔑</i><span><b>Pagar por llave · ' + cop(porLlave) + "</b><small>Transfieres y subes el comprobante. Lo revisamos y sale tu pedido.</small></span></button>" +
+          '<button type="button" class="zgb-op" data-op="bold"><i>⚡</i><span><b>Pagar por Bold · ' + cop(porBold) + "</b><small>Automático: Nequi, PSE, Bancolombia o tarjeta. Sin enviar comprobante." + (rec ? " Incluye " + String(rec).replace(".", ",") + " % de Bold." : "") + "</small></span></button>" +
+          '<button type="button" class="zgb-btn zgb-btn2" data-zgb-cerrar="1">Volver</button>', function () { si(null); });
+        ov.querySelector('[data-op="llave"]').addEventListener("click", llave);
+        ov.querySelector('[data-op="bold"]').addEventListener("click", function (e) {
+          Array.prototype.forEach.call(ov.querySelectorAll("button"), function (b) { b.disabled = true; });
+          e.currentTarget.querySelector("small").textContent = "Abriendo el pago…";
+          pagarBold(datos).then(si, function (x) { cerrar(); no(x); });
+        });
+        ov.querySelector('[data-op="llave"]').focus();
+      }
+      function llave() {
+        var foto = "", ov = mostrar('<div class="zgb-h">🔑 Pagar por llave</div>' +
+          '<div class="zgb-monto"><small>Transfiere exactamente</small>' + cop(porLlave) + "</div>" +
+          '<div class="zgb-num"><b>' + esc(m.dato) + '</b><button type="button" data-copiar>Copiar</button></div>' +
+          (m.titular ? '<div class="zgb-p" style="text-align:center">A nombre de <b>' + esc(m.titular) + "</b></div>" : "") +
+          (m.qr ? '<img class="zgb-qr" src="' + esc(m.qr) + '" alt="QR para pagar por llave">' : "") +
+          '<label class="zgb-subir"><input type="file" accept="image/*"><span>📷 Subir comprobante</span></label>' +
+          '<div class="zgb-err" role="alert"></div>' +
+          '<button type="button" class="zgb-btn" data-enviar disabled>Enviar pedido</button>' +
+          '<button type="button" class="zgb-btn zgb-btn2" data-atras>Volver</button>');
+        var q = function (x) { return ov.querySelector(x); }, caja = q(".zgb-subir"), err = q(".zgb-err"), env = q("[data-enviar]");
+        q("[data-atras]").addEventListener("click", inicio);
+        q("[data-copiar]").addEventListener("click", function (e) {
+          var b = e.currentTarget, ya = function () { b.textContent = "✓ Copiada"; };
+          if (navigator.clipboard) navigator.clipboard.writeText(m.dato).then(ya, function () {}); else if (window.copyText) { window.copyText(m.dato, m.nombre); ya(); }
+        });
+        q("input").addEventListener("change", function (e) {
+          var a = e.target.files && e.target.files[0]; if (!a) return;
+          err.textContent = ""; env.disabled = true; foto = "";
+          achicar(a).then(function (d) {
+            foto = d; env.disabled = false; caja.classList.add("ok");
+            var im = caja.querySelector("img") || caja.insertBefore(document.createElement("img"), caja.firstChild);
+            im.src = d; im.alt = "Tu comprobante"; caja.querySelector("span").textContent = "✓ Comprobante listo · cambiar";
+          }, function (x) { err.textContent = x.message; });
+        });
+        env.addEventListener("click", function () {
+          if (!foto) return;
+          Array.prototype.forEach.call(ov.querySelectorAll("button,input"), function (b) { b.disabled = true; });
+          env.textContent = "Enviando…"; err.textContent = "";
+          var d = Object.assign({}, datos, { metodo_pago: "llave", comprobanteBase64: foto, usar_saldo: s.usa });
+          fetch(WORKER, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) })
+            .then(function (r) { return r.json(); })
+            .then(function (r) {
+              if (!r || !r.success) throw new Error((r && r.error) || "No se pudo enviar el pedido.");
+              // El formulario se cierra: así nadie envía el mismo pedido dos veces.
+              ["closeEsimBox", "closeImeiBox", "closeRentBox"].forEach(function (n) { if (typeof window[n] === "function") window[n](); });
+              cacheDisp = {};
+              mostrar('<div class="zgb-card zgb-c" style="padding:0;box-shadow:none;gap:14px"><div class="zgb-check">✓</div><div class="zgb-h">Recibimos tu pedido</div>' +
+                '<span class="zgb-nro">' + esc(r.numero_orden) + '</span><div class="zgb-p">Vamos a revisar tu comprobante. Apenas lo aprobemos, tu pedido sale y lo ves en tu historial.</div>' +
+                '<button type="button" class="zgb-btn" data-zgb-cerrar="1">Listo</button></div>', function () { opciones(datos.celular); });
+              si(r);
+            })
+            .catch(function (x) {
+              Array.prototype.forEach.call(ov.querySelectorAll("button,input"), function (b) { b.disabled = false; });
+              env.textContent = "Enviar pedido";
+              err.textContent = x instanceof TypeError ? "Se cortó la conexión. Mira en tu historial si el pedido quedó antes de enviarlo otra vez." : x.message;
+            });
+        });
+      }
+      inicio();
+    });
+  }
+
+  // Crea el pedido con pago Bold y lleva al cliente a la pantalla de pago.
+  function pagarBold(datos) {
     var f = ultimoO && ultimoO.form;
     if (!f || f.dataset.zgbActivo === "1") datos.metodo_pago = "bold";
     if (f && f.dataset.zgbConSaldo === "1") datos.usar_saldo = true;
@@ -331,6 +427,11 @@
     ".zgb-pct{display:flex;justify-content:space-between;font-size:11.5px;font-weight:800;color:#047857;margin-top:-6px}" +
     ".zgb-cred{background:#0f172a;color:#e2e8f0;border-radius:12px;padding:11px;font-family:monospace;font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-all;text-align:left}" +
     ".zgb-ya::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#c81d4e;margin-right:6px;animation:zgbLate 1s infinite}" +
+    ".zgb-op{width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:14px;border:1.5px solid #cbd5e1;border-radius:16px;background:#fff;font-family:inherit;cursor:pointer;min-height:64px}.zgb-op:hover,.zgb-op:focus-visible{border-color:#c81d4e;background:#fff7f9}" +
+    ".zgb-op i{font-style:normal;font-size:26px;flex:none}.zgb-op span{flex:1}.zgb-op b{display:block;font-size:15.5px;color:#0f172a}.zgb-op small{display:block;font-size:12.5px;color:#475569;line-height:1.4;margin-top:2px}" +
+    ".zgb-monto{text-align:center;font-size:28px;font-weight:900;color:#0f172a}.zgb-monto small{display:block;font-size:12.5px;font-weight:700;color:#475569}" +
+    ".zgb-subir{display:flex;flex-direction:column;align-items:center;gap:8px;border:2px dashed #94a3b8;border-radius:14px;padding:14px;cursor:pointer;font-size:14px;font-weight:800;color:#334155;text-align:center}.zgb-subir.ok{border-color:#059669;border-style:solid;color:#047857;background:#ecfdf5}.zgb-subir img{max-width:100%;max-height:150px;border-radius:8px}.zgb-subir input{position:absolute;opacity:0;width:1px;height:1px}" +
+    ".zgb-err{color:#b91c1c;font-size:13px;font-weight:700;text-align:center}.zgb-err:empty{display:none}.zgb-btn:disabled{opacity:.5;cursor:default}" +
     "@keyframes zgbLate{50%{opacity:.25}}";
 
   function ponerCss() {
