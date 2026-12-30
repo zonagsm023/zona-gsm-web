@@ -1,6 +1,7 @@
 // Libro de cuentas en Google Sheets: escribe las ventas de las dos webs en dos pestañas que solo toca el robot.
 // Apagado hasta que auto_config tenga 'hoja_id' (el libro) y 'hoja_desde' (desde cuándo se anota, en hora UTC).
-// Nunca toca las demás pestañas (ahí el dueño anota lo hecho a mano) y no manda IMEI, PIN ni celulares.
+// En las demás pestañas (ahí el dueño anota lo hecho a mano) solo agrega, en DATA - GASTOS PERSONALES, la plata que entra por la tienda.
+// No manda IMEI, PIN ni celulares.
 // En WEB ZONA GSM las columnas L y M son COMISIÓN BOLD y COSTO TOTAL.
 export const COL = ["FECHA", "PEDIDO", "CLIENTE", "TIPO", "SERVICIO", "ESTADO", "PAGADO", "COSTO", "VENTA", "GANANCIA", "AVISO", "COSTO USD", "VENTA USD", "DÓLAR"];
 export const TIENDA = "WEB ZONA GSM", SERVER = "WEB SERVER", FILA1 = 4;
@@ -63,6 +64,31 @@ async function pestana(google, hoja, nuevas, hacer, seConserva) {
   if (viejas.length > filas.length) await google.limpiar(`'${hoja}'!A${FILA1 + filas.length}:${fin}${FILA1 + viejas.length - 1}`);
   return { filas: filas.length, cambio: true };
 }
+// La plata de cada pedido pagado en la tienda entra sola a Gastos Personales, una vez por pedido y ya sin la comisión de Bold.
+// `ya` son los pedidos anotados antes: si el dueño borra o corrige la fila, el robot no la vuelve a poner.
+export const GASTOS = "DATA - GASTOS PERSONALES", G1 = 9, GFIN = 1489;
+export function ingresosTienda(movs, ya, filas) {
+  const enHoja = filas.map(f => s(f[7], 400)).join("\n"), out = [];
+  for (const m of movs || []) {
+    const nro = s(m.external_key).split(":").pop(), o = m.bold || {}, com = comisionBold(m.bold), monto = Math.round(num(m.venta) - num(o.u)) - com;
+    if (!nro || m.pagado !== "PAGADO" || monto <= 0 || ya.includes(nro) || enHoja.includes(nro)) continue;
+    // Bold: lo que confirmó Bold. Si no, la cuenta de la llave que está encendida (o.c).
+    const cuenta = !o.b && /nequi/i.test(o.c || "") ? "Nequi" : "Bold";
+    out.push({ nro, fila: [dia(fechaTienda(m)), "INGRESO", "Ganancias Negocio", "Pago web " + (s(m.cliente, 60) || "Sin nombre"), cuenta, monto, null, "zonagsm.site " + nro + " · " + s(m.operador || m.detalle, 60) + (com ? " · ya sin la comisión de Bold ($" + com + ")" : "")] });
+  }
+  return out;
+}
+export async function anotarIngresos(google, movs, ya) {
+  if (!(movs || []).some(m => m.pagado === "PAGADO" && !ya.includes(s(m.external_key).split(":").pop()))) return [];
+  const filas = await google.leer(`'${GASTOS}'!A${G1}:H${GFIN}`), nuevos = ingresosTienda(movs, ya, filas), hechos = [];
+  // La columna G (4x1000) es una fórmula del libro: null = Google no la toca.
+  for (let i = 0; i < GFIN - G1 && hechos.length < nuevos.length; i++) {
+    if ((filas[i] || []).some((v, j) => j !== 6 && v !== "" && v !== null && v !== undefined)) continue;
+    const n = nuevos[hechos.length]; await google.escribir(`'${GASTOS}'!A${G1 + i}:H${G1 + i}`, [n.fila]); hechos.push(n.nro);
+  }
+  if (hechos.length < nuevos.length) throw new Error(GASTOS + ": no hay filas libres");
+  return hechos;
+}
 export async function sincronizarHoja(google, { movs, server }) {
   // Cada pestaña va por su lado: si una falla, la otra se anota igual y el error se avisa al final.
   // Solo se leen los últimos 60 días de la tienda y 120 del Server: lo más viejo se queda guardado en la hoja.
@@ -94,13 +120,14 @@ export function clienteGoogle(id, token, pedir = fetch) {
 // Ventas desde el arranque. Antes de ese momento no hay nada que anotar.
 export async function datosHoja(db, inicio, ahora = Date.now()) {
   const desde = new Date(Math.max(Date.parse(inicio), ahora - 60 * 86400000)).toISOString().slice(0, 19).replace("T", " ");
-  const pago = (t) => `SELECT numero_orden n, precio, bold_metodo m, bold_total t, (SELECT -SUM(monto) FROM saldo_movs WHERE ref = numero_orden AND tipo = 'USO') u FROM ${t} WHERE bold_estado = 'APROBADO' AND fecha >= ?1`;
-  const [m, x, b] = await db.batch([
+  const pago = (t) => `SELECT numero_orden n, precio, CASE WHEN bold_estado = 'APROBADO' THEN bold_metodo END m, CASE WHEN bold_estado = 'APROBADO' THEN bold_total END t, bold_estado = 'APROBADO' b, (SELECT -SUM(monto) FROM saldo_movs WHERE ref = numero_orden AND tipo = 'USO') u FROM ${t} WHERE fecha >= ?1`;
+  const [m, x, b, l] = await db.batch([
     db.prepare("SELECT external_key, origen, fecha, creado_en, cliente, operador, detalle, costo, venta, estado, pagado FROM cuentas_movimientos WHERE external_key IS NOT NULL AND COALESCE(lote, '') = '' AND creado_en >= ? ORDER BY creado_en").bind(desde),
     db.prepare("SELECT v FROM auto_config WHERE k = 'server_pedidos'"),
     // El pedido puede ser de unos días antes de que se pagara y se anotara.
-    db.prepare(["ordenes", "ordenes_esim", "ordenes_rentas"].map(pago).join(" UNION ALL ")).bind(new Date(Date.parse(utc(desde)) - 15 * 86400000).toISOString().slice(0, 10))]);
-  const bold = new Map(b.results.map(o => [String(o.n), o]));
+    db.prepare(["ordenes", "ordenes_esim", "ordenes_rentas"].map(pago).join(" UNION ALL ")).bind(new Date(Date.parse(utc(desde)) - 15 * 86400000).toISOString().slice(0, 10)),
+    db.prepare("SELECT dato FROM metodos_pago WHERE activo = 1 AND nombre LIKE '%llave%' ORDER BY orden LIMIT 1")]);
+  const llave = l.results[0] ? s(l.results[0].dato) : "", bold = new Map(b.results.map(o => [String(o.n), { ...o, c: llave }]));
   for (const v of m.results) v.bold = bold.get(s(v.external_key).split(":").pop());
   const server = x.results[0] ? JSON.parse(x.results[0].v) : null;
   if (server) server.pedidos = (server.pedidos || []).filter(p => Date.parse(p.fecha) >= Date.parse(inicio));
@@ -109,13 +136,17 @@ export async function datosHoja(db, inicio, ahora = Date.now()) {
   return { movs: m.results, server };
 }
 export async function turnoHoja(env, acceso, ahora = Date.now(), pedir = fetch) {
-  const c = {}; for (const r of (await env.DB.prepare("SELECT k, v FROM auto_config WHERE k IN ('hoja_id', 'hoja_desde', 'hoja_estado')").all()).results) c[r.k] = r.v;
+  const c = {}; for (const r of (await env.DB.prepare("SELECT k, v FROM auto_config WHERE k IN ('hoja_id', 'hoja_desde', 'hoja_estado', 'hoja_plata')").all()).results) c[r.k] = r.v;
   if (!c.hoja_id || !c.hoja_desde || !(ahora >= Date.parse(c.hoja_desde))) return "apagado";
   let est = {}; try { est = JSON.parse(c.hoja_estado) || {}; } catch (_) { /* primera vez */ }
   let r, error = "";
   try {
     const google = clienteGoogle(c.hoja_id, await acceso(), pedir);
-    r = await sincronizarHoja(google, await datosHoja(env.DB, c.hoja_desde, ahora));
+    const datos = await datosHoja(env.DB, c.hoja_desde, ahora);
+    r = await sincronizarHoja(google, datos);
+    let ya = []; try { ya = JSON.parse(c.hoja_plata) || []; } catch (_) { /* primera vez */ }
+    const nuevos = await anotarIngresos(google, datos.movs, ya);
+    if (nuevos.length) await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES ('hoja_plata', ?)").bind(JSON.stringify([...ya, ...nuevos].slice(-3000))).run();
     if (r.tienda.cambio || r.server.cambio || ahora - (est.sello || 0) > 9 * 60000) {
       await google.escribir("'RESUMEN WEBS'!H3:H3", [["Robot al día: " + new Date(ahora - 5 * 3600000).toISOString().slice(0, 16).replace("T", " ")]]);
       est.sello = ahora;
