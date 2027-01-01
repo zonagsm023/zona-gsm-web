@@ -1,6 +1,6 @@
 // Libro de cuentas en Google Sheets: escribe las ventas de las dos webs en dos pestañas que solo toca el robot.
 // Apagado hasta que auto_config tenga 'hoja_id' (el libro) y 'hoja_desde' (desde cuándo se anota, en hora UTC).
-// En las demás pestañas (ahí el dueño anota lo hecho a mano) solo agrega, en DATA - GASTOS PERSONALES, la plata que entra por la tienda.
+// En las demás pestañas (ahí el dueño anota lo hecho a mano) solo agrega, en DATA - GASTOS PERSONALES, la plata que entra por la tienda y por las recargas del Server.
 // No manda IMEI, PIN ni celulares.
 // En WEB ZONA GSM las columnas L y M son COMISIÓN BOLD y COSTO TOTAL.
 export const COL = ["FECHA", "PEDIDO", "CLIENTE", "TIPO", "SERVICIO", "ESTADO", "PAGADO", "COSTO", "VENTA", "GANANCIA", "AVISO", "COSTO USD", "VENTA USD", "DÓLAR"];
@@ -78,9 +78,23 @@ export function ingresosTienda(movs, ya, filas) {
   }
   return out;
 }
-export async function anotarIngresos(google, movs, ya) {
-  if (!(movs || []).some(m => m.pagado === "PAGADO" && !ya.includes(s(m.external_key).split(":").pop()))) return [];
-  const filas = await google.leer(`'${GASTOS}'!A${G1}:H${GFIN}`), nuevos = ingresosTienda(movs, ya, filas), hechos = [];
+// Las recargas de saldo aprobadas en el Server. Llave: la cuenta de la llave que ve el cliente; Bold: sin su comisión (o lo que el dueño anotó que llegó).
+// Binance y cripto son dólares y los vouchers se cobran por fuera: el libro no tiene esa cuenta y no se anotan.
+export function ingresosServer(server, ya, filas) {
+  const enHoja = filas.map(f => s(f[7], 400)).join("\n"), out = [];
+  for (const r of (server && server.recargas) || []) {
+    const nro = s(r.nro), cop = Math.round(num(r.cop)), cuenta = r.metodo === "BOLD" ? "Bold" : r.metodo === "LLAVE" ? s(server.llave) : "";
+    if (!nro || !r.ap || !cuenta || cop <= 0 || ya.includes(nro) || enHoja.includes(nro)) continue;
+    const com = r.metodo !== "BOLD" ? 0 : num(r.neto) > 0 ? Math.max(0, cop - Math.round(num(r.neto))) : comisionBold({ precio: cop, m: r.m || "BOLD" });
+    if (cop - com <= 0) continue;
+    out.push({ nro, fila: [dia(bogota(r.ap)), "INGRESO", "Otros Ingresos", "Recarga Server " + (s(r.cliente, 60) || "Sin nombre"), cuenta, cop - com, null, "zonagsmserver.com " + nro + " · saldo de cliente, US$" + num(r.usd) + (com ? " · ya sin la comisión de Bold ($" + com + ")" : "")] });
+  }
+  return out;
+}
+export async function anotarIngresos(google, movs, ya, server) {
+  // Sin nada nuevo no se lee la hoja de Google.
+  if (!ingresosTienda(movs, ya, []).length && !ingresosServer(server, ya, []).length) return [];
+  const filas = await google.leer(`'${GASTOS}'!A${G1}:H${GFIN}`), nuevos = [...ingresosTienda(movs, ya, filas), ...ingresosServer(server, ya, filas)], hechos = [];
   // La columna G (4x1000) es una fórmula del libro: null = Google no la toca.
   for (let i = 0; i < GFIN - G1 && hechos.length < nuevos.length; i++) {
     if ((filas[i] || []).some((v, j) => j !== 6 && v !== "" && v !== null && v !== undefined)) continue;
@@ -131,6 +145,7 @@ export async function datosHoja(db, inicio, ahora = Date.now()) {
   for (const v of m.results) v.bold = bold.get(s(v.external_key).split(":").pop());
   const server = x.results[0] ? JSON.parse(x.results[0].v) : null;
   if (server) server.pedidos = (server.pedidos || []).filter(p => Date.parse(p.fecha) >= Date.parse(inicio));
+  if (server) server.recargas = (server.recargas || []).filter(r => Date.parse(r.fecha) >= Date.parse(inicio));
   // Un pedido propio de antes del arranque entra solo si el dueño le puso la venta.
   if (server) server.propios = (server.propios || []).filter(p => p.cop > 0 || Date.parse(p.fecha) >= Date.parse(inicio));
   return { movs: m.results, server };
@@ -145,7 +160,7 @@ export async function turnoHoja(env, acceso, ahora = Date.now(), pedir = fetch) 
     const datos = await datosHoja(env.DB, c.hoja_desde, ahora);
     r = await sincronizarHoja(google, datos);
     let ya = []; try { ya = JSON.parse(c.hoja_plata) || []; } catch (_) { /* primera vez */ }
-    const nuevos = await anotarIngresos(google, datos.movs, ya);
+    const nuevos = await anotarIngresos(google, datos.movs, ya, datos.server);
     if (nuevos.length) await env.DB.prepare("INSERT OR REPLACE INTO auto_config (k, v) VALUES ('hoja_plata', ?)").bind(JSON.stringify([...ya, ...nuevos].slice(-3000))).run();
     if (r.tienda.cambio || r.server.cambio || ahora - (est.sello || 0) > 9 * 60000) {
       await google.escribir("'RESUMEN WEBS'!H3:H3", [["Robot al día: " + new Date(ahora - 5 * 3600000).toISOString().slice(0, 16).replace("T", " ")]]);
