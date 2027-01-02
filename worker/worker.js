@@ -409,6 +409,63 @@ async function prepararPin(env) {
   tablaPinLista = true;
 }
 class PinBloqueado extends Error {}
+
+// ---------- Clave del administrador ----------
+// La clave para entrar es aparte de ADMIN_TOKEN y solo se guarda su huella, hecha con ADMIN_TOKEN: con la base sola no se puede adivinar.
+// ADMIN_TOKEN queda como llave interna (cifra lo de Cuentas) y solo sirve para entrar mientras no haya una clave propia.
+// La clave se pone o se recupera en el administrador de zonagsmserver.com, que pide Google Authenticator.
+const SESION_ADMIN = 30 * 24 * HORA, CLAVE_ADMIN = /^[\x21-\x7e]{12,100}$/;
+let tablaAdminLista = false;
+async function prepararAdmin(env) {
+  if (tablaAdminLista) return;
+  await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_clave (id INTEGER PRIMARY KEY CHECK (id = 1), sal TEXT NOT NULL, huella TEXT NOT NULL, cambiada INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_sesiones (huella TEXT PRIMARY KEY, vence INTEGER NOT NULL) WITHOUT ROWID"),
+  ]);
+  tablaAdminLista = true;
+}
+const enHex = (b) => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+const azarHex = (n) => enHex(crypto.getRandomValues(new Uint8Array(n)));
+async function huellaAdmin(env, texto) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode("admin:" + env.ADMIN_TOKEN), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return enHex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(texto)));
+}
+function mismoTexto(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+async function claveAdminBuena(env, dado) {
+  const real = String(env.ADMIN_TOKEN || "").trim();
+  if (!real || !dado) return false;
+  await prepararAdmin(env);
+  const c = await env.DB.prepare("SELECT sal, huella FROM admin_clave WHERE id = 1").first();
+  return c ? mismoTexto(await huellaAdmin(env, "clave:" + c.sal + ":" + dado), c.huella) : mismoTexto(dado, real);
+}
+async function sesionAdminBuena(env, t) {
+  if (!env.ADMIN_TOKEN || !/^a_[0-9a-f]{64}$/.test(t)) return false;
+  await prepararAdmin(env);
+  return !!await env.DB.prepare("SELECT 1 FROM admin_sesiones WHERE huella = ? AND vence > ?").bind(await huellaAdmin(env, "sesion:" + t), Date.now()).first();
+}
+async function abrirSesionAdmin(env) {
+  const t = "a_" + azarHex(32);
+  await env.DB.batch([env.DB.prepare("DELETE FROM admin_sesiones WHERE vence <= ?").bind(Date.now()),
+    env.DB.prepare("INSERT INTO admin_sesiones (huella, vence) VALUES (?, ?)").bind(await huellaAdmin(env, "sesion:" + t), Date.now() + SESION_ADMIN)]);
+  return t;
+}
+// Al cambiarla se cierran todas las sesiones, en un solo paso.
+async function ponerClaveAdmin(env, clave) {
+  if (!env.ADMIN_TOKEN) return "Falta la llave interna de la página.";
+  if (!CLAVE_ADMIN.test(clave)) return "Usa entre 12 y 100 letras, números o signos, sin espacios, tildes ni ñ.";
+  if (mismoTexto(clave, String(env.ADMIN_TOKEN).trim())) return "Esa es la clave vieja. Escribe una distinta.";
+  await prepararAdmin(env);
+  const sal = azarHex(16);
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO admin_clave (id, sal, huella, cambiada) VALUES (1, ?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET sal = ?1, huella = ?2, cambiada = ?3").bind(sal, await huellaAdmin(env, "clave:" + sal + ":" + clave), Date.now()),
+    env.DB.prepare("DELETE FROM admin_sesiones"),
+  ]);
+  return "";
+}
 // En IPv6 una misma casa cambia de dirección a cada rato: se cuenta por su red (los primeros 4 grupos).
 function redDe(ip) {
   if (!ip.includes(":")) return ip;
@@ -1061,15 +1118,12 @@ async function atender(request, env, ctx, interno) {
       return arr.length > max;
     }
 
-    function esAdmin(data) {
-      const real = str(env.ADMIN_TOKEN);
-      if (!real) return false;
+    // Vale la sesión de la página (a_…) o la clave, que es lo que manda la app del celular.
+    async function esAdmin(data) {
       const h = request.headers.get("Authorization") || "";
       const dado = h.startsWith("Bearer ") ? h.slice(7).trim() : str(data && data.admin_token);
-      if (dado.length !== real.length) return false;
-      let diff = 0;
-      for (let i = 0; i < real.length; i++) diff |= real.charCodeAt(i) ^ dado.charCodeAt(i);
-      return diff === 0;
+      if (!dado || dado.startsWith("s_")) return false; // s_ = pase de un socio
+      return dado.startsWith("a_") && await sesionAdminBuena(env, dado) || claveAdminBuena(env, dado);
     }
     const noAuth = () => json({ success: false, error: "No autorizado" }, 401);
 
@@ -2062,7 +2116,7 @@ async function atender(request, env, ctx, interno) {
     try {
       // ------------------------ Finanzas del dueño (/fin/...) y su bot de Telegram ------------------------
       if (!interno && url.pathname.startsWith("/fin/")) {
-        const fr = await rutaFinanzas(request, env, url, { json, esAdmin: () => esAdmin(null), socio: socioActual, ip, limitado, tasa: tasaUsdCop, base: url.origin });
+        const dueno = await esAdmin(null), fr = await rutaFinanzas(request, env, url, { json, esAdmin: () => dueno, socio: socioActual, ip, limitado, tasa: tasaUsdCop, base: url.origin });
         if (fr) return fr;
       }
       // ------------------------ Webhook de Bold ------------------------
@@ -2185,9 +2239,10 @@ async function atender(request, env, ctx, interno) {
           return json({ success: true, ordenes: await conSaldo(cli.celular, results || []), cliente: await cuentaCliente(cli) });
         }
 
-        if (!esAdmin(null)) socio = await socioActual();
+        const dueno = await esAdmin(null);
+        if (!dueno) socio = await socioActual();
         if (socio && !SOCIO_VE.includes(action)) return soloDueno();
-        if (!socio && !esAdmin(null)) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
+        if (!socio && !dueno) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
 
         if (action === "admin_check") return json(socio ? { success: true, rol: "SOCIO", nombre: socio.usuario, tope_cop: socio.tope_cop } : { success: true, rol: "DUENO" });
         // Pedidos que aún esperan el pago de Bold (o lo abandonaron) no se muestran al admin.
@@ -2371,6 +2426,12 @@ async function atender(request, env, ctx, interno) {
         // zona-gsm-server avisa: pedido entregado, o algo que debe ver el admin
         if (interno) {
           if (action === "push_server") return json({ success: true, estados: await pushServer(env, (Array.isArray(data.envios) ? data.envios : []).slice(0, 20)) });
+          if (action === "admin_clave") {
+            const error = await ponerClaveAdmin(env, String(data.clave || ""));
+            if (error) return json({ success: false, error }, 400);
+            enSegundoPlano(avisoTelegram("🔐 *Se cambió la clave del administrador de zonagsm.site*\nSe cerraron todas las sesiones. Si no fuiste tú, cambia ya tu contraseña de zonagsmserver.com."));
+            return json({ success: true });
+          }
           if (action === "auto_rechazo") return rechazarSolo(str(data.numero_orden), str(data.texto));
           if (action !== "auto_aviso") return json({ success: false, error: "Acción no válida" }, 400);
           const nro = str(data.numero_orden), pref = nro.split("-")[0], sv = SERVICES[pref];
@@ -2479,10 +2540,18 @@ async function atender(request, env, ctx, interno) {
           return json({ success: true, push: !!env.FCM_SERVICE_ACCOUNT });
         }
 
+        // La página cambia la clave por una sesión: la clave no queda guardada en el navegador.
+        if (action === "admin_entrar") {
+          if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos. Espera 10 minutos." }, 429);
+          if (!await claveAdminBuena(env, str(data.clave).slice(0, 300))) return json({ success: false, error: "Clave incorrecta" }, 401);
+          return json({ success: true, sesion: await abrirSesionAdmin(env) });
+        }
+
         // a partir de aquí todo es admin
-        if (!esAdmin(data)) socio = await socioActual();
+        const dueno = await esAdmin(data);
+        if (!dueno) socio = await socioActual();
         if (socio && !SOCIO_HACE.includes(action)) return soloDueno();
-        if (!socio && !esAdmin(data)) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
+        if (!socio && !dueno) { if (limitado("adm:" + ip, 20, 600000)) return json({ success: false, error: "Demasiados intentos." }, 429); return noAuth(); }
         if (["set_cuadre", "create_cuenta_gasto", "delete_cuenta_gasto", "add_cuenta_movimiento", "patch_cuenta_movimiento", "delete_cuenta_movimiento", "save_cuenta_registro", "delete_cuenta_registro", "delete_cuentas_lote", "import_cuentas", "reset_cuentas", "asistente_cuentas"].includes(action) && !(await finPermitido(env, request))) return json({ success: false, error: "Escribe el código de Google Authenticator.", fin: "codigo" }, 423);
 
         if (socio) {

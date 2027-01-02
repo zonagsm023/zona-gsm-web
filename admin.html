@@ -12,6 +12,7 @@
     .login-box { max-width: 340px; margin: 100px auto; background: white; padding: 35px 30px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); text-align: center; border: 1px solid #cbd5e1; }
     .login-box input { width: 100%; padding: 10px; margin-bottom: 15px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; outline: none; }
     .login-box input:focus { border-color: #c81d4e; }
+    .olvide { margin-top: 18px; font-size: 14px; color: #475569; text-align: left; } .olvide summary { text-align: center; color: #c81d4e; font-weight: bold; cursor: pointer; } .olvide ol { padding-left: 20px; margin: 12px 0; line-height: 1.5; } .olvide p { margin: 0; font-size: 13px; }
     .login-box button { width: 100%; padding: 11px; background: #c81d4e; color: white; border: none; border-radius: 6px; font-size: 15px; font-weight: bold; cursor: pointer; }
 
     .panel { display: none; max-width: 1400px; margin: 0 auto; }
@@ -270,6 +271,9 @@
     <input type="text" id="userInput" placeholder="Usuario" autocomplete="username">
     <input type="password" id="passwordInput" placeholder="Clave de administrador" autocomplete="current-password">
     <button onclick="login()">Ingresar</button>
+    <details class="olvide"><summary>Olvidé mi clave</summary>
+      <ol><li>Entra al administrador de <b>zonagsmserver.com</b> con tu Google Authenticator.</li><li>Abre <b>Ajustes</b> y busca <b>Clave de zonagsm.site</b>.</li><li>Escribe una clave nueva y vuelve aquí para entrar.</li></ol>
+      <p>Por seguridad, la clave nunca se envía por correo ni por WhatsApp.</p></details>
   </div>
 
   <div id="adminPanel" class="panel">
@@ -1041,13 +1045,14 @@
       const p = document.getElementById('passwordInput').value.trim();
       if (!p) { alert('Escribe la clave de administrador'); return; }
       try {
-        const r = await fetch(WORKER_URL + '?action=admin_check', { headers: { 'Authorization': 'Bearer ' + p } });
+        const r = await fetch(WORKER_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'admin_entrar', clave: p }) });
         const d = await r.json();
         if (d.success) {
-          localStorage.setItem('zg_admin_token', p);
+          localStorage.setItem('zg_admin_token', d.sesion); // una sesión de 30 días, no la clave
+          document.getElementById('passwordInput').value = '';
           abrirPanelAdmin();
         } else {
-          alert('Clave incorrecta');
+          alert(d.error || 'Clave incorrecta');
         }
       } catch (e) {
         alert('No se pudo conectar con el servidor');
